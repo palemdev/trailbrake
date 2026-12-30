@@ -5,9 +5,9 @@ use math::{clamp, vec3, Vec3};
 use race::{Dice, Digest, Fate, Order, Runner, Wish, MOST_CARS};
 use tb_types::{Aids, ControlInput, DT};
 
-use super::circuit::{Circuit, TARGETS};
+use super::circuit::{Circuit, TARGETS, WAYS};
 use super::field_of::{LEAST_SHARE, MOST_SHARE, SPREAD};
-use super::future::{Future, Rival, CRAWLS};
+use super::future::{Future, Rival, CRAWLS, LEADS};
 use super::sights::Sight;
 use super::ways::{Book, Desk, Shortlist, Situation, Way, MOVE_TIMES};
 use super::Form;
@@ -143,8 +143,8 @@ pub struct Reason {
     /// It is on the way across the road, and it defends.
     pub is_moving: bool,
     pub defends: bool,
-    /// The worth in m of each way at the last decision: first the line, then the lanes from right to left.
-    pub scores: [Option<f64>; TARGETS],
+    /// The worth in m of each way at the last decision: first the line, then the lanes from right to left, then the dive.
+    pub scores: [Option<f64>; WAYS],
 }
 
 impl Reason {
@@ -155,7 +155,7 @@ impl Reason {
         most: f64::MAX,
         is_moving: false,
         defends: false,
-        scores: [None; TARGETS],
+        scores: [None; WAYS],
     };
 }
 
@@ -350,7 +350,7 @@ impl Pilot {
                 };
                 let book = Book { circuit: view.circuit, limits: &self.limits, lap: &self.lap, caps: &self.caps };
                 // The ways that only the first part looked at keep its score.
-                let mut before = [None; TARGETS];
+                let mut before = [None; WAYS];
                 if is_first {
                     self.shortlist = desk.shortlist(&book, &situation, &self.way);
                 } else {
@@ -599,6 +599,47 @@ pub(super) fn close_guessed(length: f64, speed: f64, its_speed: f64) -> f64 {
     CLOSE.max(length + CLOSE_GUESSED * speed) + CLOSE_SAME_WAY * its_speed.max(0.0)
 }
 
+/// So much of its width in m may a car have behind another one and still get past beside it, and so many steps of `TURNS_IN.1` s
+/// it looks ahead for that. With its nose beside them already, but behind by more than `LEADS` m, it leaves them so much instead:
+/// a touch at the rear wheel turns a car round.
+const GRAZES: f64 = 0.15;
+const QUARTER: f64 = 0.05;
+/// That only counts if it goes at least so many m across towards them itself. Whoever turns in on a car that has its nose
+/// inside takes the risk, or no attack ever got through.
+const CLOSES: f64 = 0.3;
+const RUNS_INTO: usize = 7;
+
+/// Whether a car on its way gets to the back of a person who races or into their rear wheel, and not beside them. `made` is how far it says that it gets.
+fn runs_into(
+    circuit: &Circuit,
+    rival: &Rival,
+    distance: f64,
+    offsets: &[f64],
+    error: f64,
+    speed: f64,
+    made: &impl Fn(f64) -> f64,
+) -> bool {
+    let Form { length, width, .. } = circuit.form;
+    let mut before = rival.gap;
+    let from = offsets[circuit.station(distance)] + error;
+    let side = (rival.offset - from).signum();
+    for step in 0..RUNS_INTO + 1 {
+        let time = step as f64 * TURNS_IN.1;
+        let way = made(time).max(0.8 * speed * time);
+        let (its, its_offset, _) = rival.after(time);
+        let gap = its - way;
+        let is_behind = before > LEADS;
+        let room = if before > 0.7 * length { -GRAZES } else { QUARTER };
+        let offset = offsets[circuit.station(distance + way)] + error * (1.0 - time).max(0.0);
+        let closes = before > 0.7 * length || (offset - from) * side > CLOSES;
+        if is_behind && closes && gap < length + 1.0 + 0.1 * speed && (its_offset - offset).abs() < width + room {
+            return true;
+        }
+        before = gap;
+    }
+    false
+}
+
 /// `offsets` are where the car goes, and `own` is what it said that it is up to. `has_waited` is for `WAITS_LONG`.
 pub(super) fn look(
     view: &View<'_>,
@@ -634,6 +675,15 @@ pub(super) fn look(
             continue;
         }
         let its_speed = rival.speed.max(0.0);
+        if rival.is_fought() {
+            // A person who races gets no room as a present. Who is level with them goes on, and who comes from behind brakes
+            // only if it would run into their back or their rear wheel.
+            if gap > LEADS && runs_into(view.circuit, rival, place.distance, offsets, error, speed, &made) {
+                let lost = view.circuit.brakes_lose(place.distance, speed);
+                look.allow(rival.most_behind_fought(&form, lost, speed, 0.0, 0.0), Yields::Behind(i));
+            }
+            continue;
+        }
         if gap < 0.6 * length || (gap < length && aside > 0.8 * width) {
             // Beside each other: with right of way against a racing person, hold line unless they actually steer into us.
             if rival.stands && aside > width + rival.reaches + PASSES {

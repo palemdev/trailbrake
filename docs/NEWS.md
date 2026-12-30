@@ -4,7 +4,7 @@ Each release has a section here, the newest first, written for the people who te
 
 ## Stronger opponents
 
-- **Stronger AI opponents:** tighter pack pace, cleaner side-by-side racing, and firmer attacks and defence.
+- **Much more aggressive AI opponents:** they no longer brake or make room just because you are there. They dive for the inside, close the door, and touch you if you turn in on them.
 - Older AI race recordings can't be watched any more.
 - **Practising a corner waits for you:** after each attempt you see where the time went, and the next one begins when you press the button.
 - **Your own AI agent as a coach can show you more:** pages with charts of your laps, right in the game. Before each of its exercises, the car waits while you read what to do.

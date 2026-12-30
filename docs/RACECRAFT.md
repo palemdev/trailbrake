@@ -311,6 +311,50 @@ Variants that make the ways beside the line quicker were tried, on the same seed
 
 None of them went in. What makes the opponents harder to pass comes with the grip that also runs them off the road and into people, and even the best of them costs the owner only 1 to 1.5 places. A ghost doesn't react, so these places only compare variants. The next step has to begin at the pack instead: sort themselves into one row before a fast bend that two can't take side by side, as people do, so that fewer have to brake for a lane.
 
+### The aggressive prototype
+
+Built on 2026-12-30 on the branch `racecraft-aggressive`. The owner approved the second version below the same day. They wanted opponents who don't brake for a person, turn in, and may cause a crash. So a person who races gets no room as a present (`Rival::is_fought`). That is anybody at more than 8 m/s who drives the right way round and doesn't slide. Whoever laps an opponent still gets room. Among themselves the opponents still give each other room and brake for each other, but three things have changed: they dive past each other, don't defend against each other, and may close the door on one who isn't beside them yet, at more than 30 m/s (`DOOR_SPEED`), so neither at the start nor in slow bends.
+
+- **Beside a person it doesn't lift,** and turns in as if nobody were there.
+- **Behind a person it brakes only for their bumper,** as late as it can, and in the first version it always pushed a little.
+- **It thinks less ill of them.** A tap on the brakes counts for 0.35 s instead of 1 s, and somebody who brakes for a bend is taken to be nearly as quick there as one could be. Before, the ones behind left the line for a slower lane at each bend.
+- **A seventh way, the dive:** the inside of a bend that needs hard braking, and the whole road out of it. Close behind somebody it dives before the brakes, and then it goes through with it up to the slowest place. Close ahead of a person it takes the same way to keep the door shut.
+
+**What `races fight` says,** with the GT3 on the Falkenbruchring at strength 100. It drives the way of a recorded race of the owner from the last place, without giving way to those beside it. The way is fixed, so it only compares versions. 60 s a race, 4 races with the old drivers and 8 to 12 with the new ones.
+
+| | Old | New |
+|---|---|---|
+| Place after 60 s, from 12th, on two recorded ways | 8.2 and 9.0 | 11.4 to 11.5, and 10.9 to 11.5 |
+| Opponents near the person are slowed down by them | 2.6% of the time | 0.3 to 1.7% |
+| Contacts above 2 m/s with the person, a race | 0.8 to 1.0 | 1.5 to 3.2 |
+| Somebody a little slower who begins third, after 60 s | 1.5 | 3.6 to 3.8 |
+
+**What the first version broke:**
+
+- **15 of the 61 tests of `sim/racecraft`,** 14 in the first version: mostly those that want room for a person, braking for them early, the old way to defend, or races without a contact.
+- **`races limits`** on the GT3, in 2 races: 6.5 contacts a race after the first bend where 1 is allowed, up to 9.3 m/s where 5 are, and a stranger hit from behind 13 times where that may never happen.
+- **`races rude`:** whoever brakes for nothing is hit in all 8 trials, at up to 5.7 m/s. 1 of 8 before.
+- **`races strangers`:** 4.9 m/s for each trial with somebody who brakes early, and 0.5 are allowed.
+- **Points:** two strangers got 26 incident points in two races, and 6 before. One got 22, and 19 end a race with penalties.
+
+`starts`, `chase` and `check` pass. `pileup` and `lapping` fail in short runs, with the old drivers too. Not run: long races, most pairs of a car and a track, and the judge's trials.
+
+**The second version,** after the owner's drive on 2026-12-30: "way, way better in that direction", especially in front, but maybe too aggressive from behind. Seven of their starts were looked at. Of the 12 hits, 6 came from cars beside them but 1 to 4 m further back, which touched their rear quarter. None was straight into their tail. In the other 6 the opponent was level or ahead.
+
+- **Whoever is beside a person but behind them leaves them room** at the rear wheel, and lifts if it is the one that closes in (`LEADS`, `QUARTER_GAP`). A dive is exempt: it is on the inside already.
+- **No more pushing** (`EASES`), 0.4 m instead of 0.15 m to the bumper, and 0.90 instead of 0.93 of the brakes counted on.
+- **A dive that isn't beside them soon after the brakes is given up** (`DIVES_LATE`).
+
+In `races fight`, 14 races a kind on fresh seeds, first version / second: hits above 2 m/s by somebody behind the person 2.0 / 0.9 a race for the slower car, 1.4 / 0.6 and 0.9 / 0.9 on the two recorded ways. Opponents get past the slower car 1.3 / 0.9 times. The owner's place after 60 s stays 10.9 and 11.4.
+
+Tried and dropped: reckoning that a person on the brakes goes on with that for 0.8 to 1.5 s, also with cars on their way past left out. It cost nearly all attacks. So whoever brakes hard or early for no reason still gets hit: in `rude` 4 of 8 trials instead of 8, but at up to 7.9 m/s, and `strangers` stays at 5.2 m/s. `limits` breaks the same three limits, with 6 contacts a race, up to 7.2 m/s and 11 hits from behind.
+
+**What the owner allowed for the merge,** on 2026-12-30: the stranger of `races limits` may be hit from behind 6 times a race, and at up to 10 m/s. Between opponents all limits stay. The 15 tests now ask for the new driving: no room for a person who races, but still for whoever slides, crawls or stands. Of two opponents on the oval, the quicker one has two laps to get past instead of one, since in about a third of the races it needs the second. Behind a person who brakes to a stop, an opponent has 15 s to get past instead of 8: after a bump it stands right behind them, and goes back first.
+
+They changed for opponents too where the driving did: closing the door on one 9 m behind is no longer dear, only on one 4.5 m behind, and they don't defend against each other.
+
+**Still open, before the next release:** `rude` (whoever brakes, and in "Stands" whoever is about to stop, 4 of 8 trials each), `strangers` and the 1 contact a race of `limits` break in the full `tools/check_races`. The owner decides on them then, with the numbers of every car on every track. The GT3 on the Möwenkai still hits a person hard from behind, nearly twice a race. The touring car there touches another opponent at 1.5 m/s in one of 12 `starts` behind a car that stands.
+
 ### What the inside costs
 
 A rough calculation, for a car that is on another lane from 100 m before the slowest place to 10 m after it. In brackets is what the opponents believe today.

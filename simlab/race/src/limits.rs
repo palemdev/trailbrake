@@ -441,6 +441,10 @@ struct Limit {
 /// A group's greatest may be so many times what is allowed, if those of the other groups are within it.
 const MOST_ALONE: f64 = 2.0;
 const MOST_HARD: f64 = 5.0;
+/// Of hits with the stranger, by the owner's word of 2026-12-30: the opponents don't give way to a person any more. How hard
+/// one may be in m/s, in any race, and how many a race may come from behind.
+const STRANGER_HARD: f64 = 10.0;
+const STRANGER_RAMMED: f64 = 6.0;
 const MOST_OFF: f64 = 1.0;
 
 /// Whether an opponent drove into the stranger's tail.
@@ -453,16 +457,16 @@ fn single_race_breaks(found: &Findings, first_bend: f64, groups: usize) -> Optio
     if found.faults > 0 {
         return Some("faults");
     }
-    if found.contacts.iter().any(is_run_into) {
-        return Some("the stranger was hit from behind");
-    }
     let scale = if groups > 1 { MOST_ALONE } else { 1.0 };
     if found.worst_off > scale * MOST_OFF {
         return Some("s off the road, of any opponent");
     }
-    let hardest = fastest(hard(found).into_iter().filter(|contact| contact.at >= first_bend));
-    if hardest > scale * MOST_HARD {
-        return Some("m/s, the hardest one after the first bend");
+    let (theirs, own) = hardest(&hard(found), first_bend);
+    if own > scale * MOST_HARD {
+        return Some("m/s, the hardest one between opponents after the first bend");
+    }
+    if theirs > STRANGER_HARD {
+        return Some("m/s, the hardest one with the stranger after the first bend");
     }
     None
 }
@@ -612,6 +616,15 @@ fn fastest<'a>(contacts: impl Iterator<Item = &'a Contact>) -> f64 {
     contacts.fold(0.0_f64, |most, contact| most.max(contact.speed))
 }
 
+/// The hardest one after the first bend with the stranger, and between opponents.
+fn hardest(hard: &[&Contact], first_bend: f64) -> (f64, f64) {
+    let of = |is_theirs: bool| {
+        let is_it = move |contact: &&Contact| contact.at >= first_bend && (contact.ahead == STRANGER) == is_theirs;
+        fastest(hard.iter().copied().filter(is_it))
+    };
+    (of(true), of(false))
+}
+
 /// What so many races were like, besides the limits.
 fn told(all: &Findings, count: u64) -> String {
     let races = count as f64;
@@ -655,11 +668,13 @@ fn judged(all: &Findings, count: u64, first_bend: f64) -> Vec<Limit> {
     let limit = |what: &'static str, found: f64, most: f64| Limit { what, found, most, is_greatest: false };
     let greatest = |what: &'static str, found: f64, most: f64| Limit { what, found, most, is_greatest: true };
     let run_into = all.contacts.iter().filter(|contact| is_run_into(contact)).count();
+    let (theirs, own) = hardest(&hard, first_bend);
     let mut limits = vec![
         limit("contacts a race up to the end of the first bend", (hard.len() - late.len()) as f64 / races, 2.0),
         limit("contacts a race after it", late.len() as f64 / races, 1.0),
-        greatest("m/s, the hardest one after it", fastest(late.iter().copied()), MOST_HARD),
-        limit("times the stranger was hit from behind", run_into as f64, 0.0),
+        greatest("m/s, the hardest one between opponents after it", own, MOST_HARD),
+        limit("m/s, the hardest one with the stranger after it", theirs, STRANGER_HARD),
+        limit("times a race the stranger was hit from behind", run_into as f64 / races, STRANGER_RAMMED),
         limit("changes of mind there and back, a minute and car", all.back_and_forth as f64 / minutes, 4.0),
         greatest("s off the road, of any opponent", all.worst_off, MOST_OFF),
         limit("of the cars out", all.out as f64 / races / CARS as f64, 0.01),
@@ -747,11 +762,16 @@ mod tests {
         let found = Findings { contacts: vec![hit], worst_off: 0.5, time: 60.0, ..Findings::default() };
         let limits = judged(&found, 1, 550.0);
         let greatest: Vec<f64> = limits.iter().filter(|limit| limit.is_greatest).map(|limit| limit.found).collect();
-        assert!(greatest == [3.0, 0.5]);
-        assert!(limits.iter().any(|limit| limit.most == 0.0 && limit.found == 1.0 && !limit.is_greatest));
+        assert!(greatest == [0.0, 0.5]);
+        assert!(limits.iter().any(|limit| limit.most == STRANGER_HARD && limit.found == 3.0 && !limit.is_greatest));
+        assert!(limits.iter().any(|limit| limit.most == STRANGER_RAMMED && limit.found == 1.0 && !limit.is_greatest));
+        let own = Findings { contacts: vec![Contact { ahead: 4, ..hit }], ..Findings::default() };
+        assert!(judged(&own, 1, 550.0).iter().any(|limit| limit.most == MOST_HARD && limit.found == 3.0 && limit.is_greatest));
         let mut two = found.clone();
-        two.add(found);
-        assert!(judged(&two, 2, 550.0).iter().any(|limit| limit.most == 0.0 && limit.found == 2.0));
+        two.add(Findings { faults: 2, ..found });
+        let limits = judged(&two, 2, 550.0);
+        assert!(limits.iter().any(|limit| limit.most == STRANGER_RAMMED && limit.found == 1.0));
+        assert!(limits.iter().any(|limit| limit.most == 0.0 && limit.found == 2.0));
     }
 
     /// `--fail-fast` only stops on single-race outcomes that are guaranteed to break the group's limits.
@@ -773,6 +793,14 @@ mod tests {
         assert!(single_race_breaks(&Findings { contacts: vec![mid_hit], ..Findings::default() }, 550.0, 3).is_none());
         let extreme_hit = Contact { at: 900.0, speed: 10.5, ..early_hit };
         assert!(single_race_breaks(&Findings { contacts: vec![extreme_hit], ..Findings::default() }, 550.0, 3).is_some());
+
+        // The stranger may be hit harder, and from behind, but no more than so hard in any race.
+        let rams = |speed: f64| Findings { contacts: vec![Contact { ahead: STRANGER, speed, ..mid_hit }], ..Findings::default() };
+        assert!(single_race_breaks(&rams(9.5), 550.0, 1).is_none() && single_race_breaks(&rams(10.5), 550.0, 3).is_some());
+        // How often from behind is a mean over the races.
+        let many = Findings { contacts: rams(9.5).contacts.repeat(13), ..Findings::default() };
+        let is_kept = |count: u64| judged(&many, count, 550.0).iter().all(|it| !it.what.contains("from behind") || it.found <= it.most);
+        assert!(!is_kept(2) && is_kept(3));
 
         // Off-road: 1.5 s fails 1-group, >2.0 s fails multi-group.
         assert!(single_race_breaks(&Findings { worst_off: 1.5, ..Findings::default() }, 550.0, 1).is_some());

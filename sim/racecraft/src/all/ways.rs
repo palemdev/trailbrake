@@ -7,8 +7,8 @@ use race::MOST_CARS;
 use math::{blend, clamp, divide_or, vec3, Vec3, FORWARD};
 use tb_types::DT;
 
-use super::circuit::{bend, Circuit, CORRIDORS, TARGETS};
-use super::future::{Future, Rival, CRAWLS, STEP, STEPS};
+use super::circuit::{bend, Circuit, CORRIDORS, DIVE, TARGETS, WAYS};
+use super::future::{Future, Rival, CRAWLS, LEADS, STEP, STEPS};
 use super::pilot::{close_guessed, is_near, is_wrong_way, TURNS_IN_GUESSED};
 use super::Form;
 
@@ -88,13 +88,32 @@ const CHANGE_LAPPED: f64 = 20.0;
 const LETS_BY: f64 = 2.0;
 /// Defending a place is worth so many m, against somebody this close behind in m, while so many m are left until the
 /// brakes at least and at most.
-const GUARD: f64 = 10.0;
-const GUARD_GAP: f64 = 35.0;
-const GUARD_ROOM: (f64, f64) = (60.0, 220.0);
+const GUARD: f64 = 20.0;
+const GUARD_GAP: f64 = 18.0;
+const GUARD_ROOM: (f64, f64) = (20.0, 240.0);
+/// A dive is worth so many m. It begins at most so many s before the brakes and at the latest so many s after them, with less
+/// than so many m from its nose to the other one's tail, and is over once there are so many.
+const ATTACK: f64 = 25.0;
+const DIVES: (f64, f64) = (2.6, 0.3);
+/// It is on the inside so many m before the slowest place, and goes at least so many m forward for each m across.
+const THERE: f64 = 50.0;
+const DIVES_ACROSS: f64 = 9.0;
+const DIVES_OVER: f64 = 9.0;
+const DIVES_TOLD: f64 = 2.5;
+const DIVES_ON: f64 = 14.0;
+/// And once it brakes, so many: whoever isn't there by then comes too late.
+const DIVES_LATE: f64 = 5.0;
 /// For each m/s at the end.
 const SPEED_WORTH: f64 = 1.2;
 /// A way into the place of another car costs so much for each step, and more the earlier that is.
 const CLASH: f64 = 40.0;
+/// The same for a way into the side of a person who races.
+const LEANS: f64 = 3.0;
+/// And for one into their rear wheel.
+const TURNS_ROUND: f64 = 20.0;
+/// What is left there between the two, in m, and how long ahead it looks for that, in s.
+const QUARTER_GAP: f64 = 0.25;
+const QUARTER_SOON: f64 = 0.3;
 /// Where a stranger will be is only guessed. That counts in full up to the first of these times, in s, and no more from the
 /// second one on.
 const CLASH_GUESSED: (f64, f64) = (1.5, 4.0);
@@ -104,6 +123,11 @@ const TURNS_IN: [f64; 4] = [0.6, 1.2, 1.8, 2.4];
 /// What a car that comes across leaves behind it, in m, and for each m/s that the other one is quicker.
 const CUT_GAP: f64 = 2.0;
 const CUT_TIME: f64 = 0.6;
+/// It may go in front of an opponent with so many m from its tail to their nose, and so many more for each m/s that they are
+/// quicker.
+const DOOR: (f64, f64) = (1.0, 0.6);
+/// But only at more than so many m/s. At a start behind a car that stood, they shut each other in until some got stuck.
+const DOOR_SPEED: f64 = 30.0;
 /// How far ahead a car looks to see if its braking has begun, in s.
 const BRAKES_SOON: f64 = 0.5;
 /// What it costs for each m/s to have to brake harder than `Form::gentle` for the car that one moves behind.
@@ -189,7 +213,14 @@ impl Way {
             self.before = Some((from.target, own.tick));
             return;
         }
-        let length = (speed * time).max(STEEPEST * across);
+        let mut length = (speed * time).max(STEEPEST * across);
+        if target == DIVE {
+            // Whoever goes for the inside has to be there before the bend, and is slower by then.
+            if let Some((_, ahead)) = circuit.entry(near) {
+                let room = (ahead.saturating_sub(lag) as f64 * spacing - THERE).max(DIVES_ACROSS * across);
+                length = length.min(room);
+            }
+        }
         for k in lag..count * 3 / 4 {
             let i = (near + k) % count;
             let share = ((k - lag) as f64 * spacing / length).min(1.0);
@@ -281,7 +312,7 @@ impl Way {
         let is_beside = low != f64::MIN || high != f64::MAX;
         // Whoever closes the inside has to be there before the other one, and not at the end of a gentle bend. Whoever is lapped
         // makes all the room that it can. An even way also turns out too gently for whoever is suddenly in the way.
-        let is_guard = self.guard.is_some_and(|(lane, _)| lane == self.target);
+        let is_guard = self.target == DIVE || self.guard.is_some_and(|(lane, _)| lane == self.target);
         if is_guard || own.is_lapped || self.left <= 0.0 && !is_beside || is_blocked(circuit, own) {
             return;
         }
@@ -298,7 +329,6 @@ impl Way {
             return;
         }
         let first = (circuit.station(own.distance) + count - ENDS) % count;
-        let (from, to) = PARTS[self.target];
         // Once ahead beside a lone racing person on exit, track their predicted trajectory `rival.after(t).1` station
         // by station so our car unwinds smoothly in parallel formation instead of staying pinned at the apex for 2 s.
         // Never activate when another car also constrains our sides (3-wide or multi-car battles).
@@ -334,6 +364,7 @@ impl Way {
         for k in 0..all {
             let i = (first + k) % count;
             let (right, left) = circuit.room(i);
+            let (from, to) = circuit.part(self.target, i);
             let part = if unwinds { (right, left) } else { (blend(right, left, from), blend(right, left, to)) };
             room.offsets.push(self.offsets[i]);
             let step_k = k.saturating_sub(ENDS);
@@ -468,6 +499,20 @@ pub(super) fn sides(circuit: &Circuit, own: &Situation, way: &Way) -> (f64, f64)
         if rival.waits_behind(length) {
             continue;
         }
+        if rival.is_fought() {
+            // Nobody makes room for a person who races, or waits with turning in until they are past. But as long as they are
+            // the one ahead, nobody turns into their rear wheel. Whoever dives is on the inside already, and stays there.
+            let aside = rival.offset - own.offset;
+            if way.target != DIVE && rival.gap > LEADS && rival.gap < length + 0.5 && aside.abs() > 0.7 * width {
+                let its = rival.offset + rival.aside * QUARTER_SOON;
+                if aside > 0.0 {
+                    high = high.min((its - width - QUARTER_GAP).clamp(right, left));
+                } else {
+                    low = low.max((its + width + QUARTER_GAP).clamp(right, left));
+                }
+            }
+            continue;
+        }
         let is_racing_guess = rival.is_racing_guess();
         let half = 0.5 * width
             + match rival.future.is_guess {
@@ -567,9 +612,10 @@ pub(super) fn sides(circuit: &Circuit, own: &Situation, way: &Way) -> (f64, f64)
     (low, high)
 }
 
-/// The lane to defend on, before a bend with somebody close behind. It is chosen once for each bend, and kept until there.
+/// How to defend, before a braking bend with somebody close behind: on the way that keeps to its inside. It is chosen once for
+/// each bend, and kept until there.
 pub(super) fn guard(book: &Book, own: &Situation, way: &Way) -> Option<(usize, usize)> {
-    let Book { circuit, caps, .. } = book;
+    let circuit = book.circuit;
     let (count, near) = (circuit.count(), circuit.station(own.distance));
     let length = circuit.form.length;
     if let Some((lane, bend)) = way.guard {
@@ -577,30 +623,45 @@ pub(super) fn guard(book: &Book, own: &Situation, way: &Way) -> Option<(usize, u
             return Some((lane, bend));
         }
     }
+    // Opponents don't do that to each other: a train of cars that all defend is slow, and whoever is ahead of it gets away.
     let is_chased = own.rivals.iter().any(|rival| {
-        rival.gap < -(length + 1.0) && rival.gap > -GUARD_GAP && rival.speed > own.speed - 1.0
+        rival.is_fought() && rival.gap < -(length + 0.5) && rival.gap > -GUARD_GAP && rival.speed > own.speed - 1.0 && !rival.laps
     });
-    let is_beside = own.rivals.iter().any(|rival| rival.gap.abs() < length + 1.0);
+    let is_beside = own.rivals.iter().any(|rival| rival.gap.abs() < length + 0.5);
     if !is_chased || is_beside {
         return None;
     }
-    // Where the brakes come, and the slowest place after it.
-    let caps = &caps[0];
-    let first = (GUARD_ROOM.0 / circuit.spacing()) as usize;
-    let brakes = (0..(GUARD_ROOM.1 / circuit.spacing()) as usize).find(|k| caps[(near + k) % count] < own.speed + 1.0)?;
-    if brakes < first {
-        return None;
+    let (entry, ahead) = circuit.entry(near)?;
+    let brakes = ahead as f64 - (entry.apex - entry.brakes) as f64;
+    let room = brakes * circuit.spacing();
+    (room > GUARD_ROOM.0 && room < GUARD_ROOM.1).then_some((DIVE, entry.apex % count))
+}
+
+/// Whether it goes for the inside of the next braking bend, past somebody close ahead. That is decided before the brakes, and
+/// then it goes through with it up to the slowest place, as long as they are anywhere near.
+fn dives(circuit: &Circuit, own: &Situation, way: &Way) -> bool {
+    let near = circuit.station(own.distance);
+    let Some((entry, ahead)) = circuit.entry(near) else { return false };
+    let room = (ahead as f64 - (entry.apex - entry.brakes) as f64) * circuit.spacing();
+    let is_on = way.target == DIVE;
+    if room > DIVES.0 * own.speed || !is_on && room < -DIVES.1 * own.speed {
+        return false;
     }
-    let mut bend = near + brakes;
-    while caps[(bend + 1) % count] <= caps[bend % count] && bend < near + count / 2 {
-        bend += 1;
-    }
-    let bend = bend % count;
-    if caps[bend] > 0.75 * own.speed {
-        return None;
-    }
-    let (right, left) = circuit.room(bend);
-    Some((if circuit.targets[0][bend] > 0.5 * (left + right) { 5 } else { 1 }, bend))
+    let Form { length, width, .. } = circuit.form;
+    own.rivals.iter().any(|rival| {
+        // At opponents only from close by: when all of a train dived, they held each other up in the bend.
+        let over = if rival.is_fought() { DIVES_OVER } else { DIVES_TOLD };
+        let (least, most) = if is_on { (-length, length + if room > 0.0 { DIVES_ON } else { DIVES_LATE }) } else { (0.2 * length, length + over) };
+        if rival.laps || rival.stands || rival.speed < CRAWLS || rival.gap < least || rival.gap > most {
+            return false;
+        }
+        // The inside is still open where they begin to brake. A person may close it all the same, and gets hit then.
+        let time = clamp(room.max(0.0) / own.speed.max(CRAWLS) + 0.4, 0.0, 2.0);
+        let (its, its_offset, _) = rival.after(time);
+        let there = circuit.targets[DIVE][circuit.station(own.distance + its)];
+        let open = if rival.future.is_guess { 0.45 } else { 1.0 } * width;
+        is_on || (its_offset - there).abs() > open
+    })
 }
 
 /// How far a target is off the line on the way ahead, in m.
@@ -671,7 +732,7 @@ pub(super) struct Desk {
     tried: Way,
     best: Way,
     /// What each target was worth in the last choice, and `None` for those that weren't looked at. Only for `Reason`.
-    pub(super) scores: [Option<f64>; TARGETS],
+    pub(super) scores: [Option<f64>; WAYS],
 }
 
 impl Desk {
@@ -692,7 +753,7 @@ impl Desk {
             others: Vec::with_capacity(MOST_CARS),
             tried: Way::along(circuit, 0),
             best: Way::along(circuit, 0),
-            scores: [None; TARGETS],
+            scores: [None; WAYS],
         }
     }
 
@@ -787,6 +848,10 @@ impl Desk {
             let mut lost = None;
             let can_pass = circuit.can_pass(own.distance + made);
             let mut most_behind = |rival: &Rival, gap: f64, its_speed: f64| {
+                if rival.is_fought() {
+                    let lost = *lost.get_or_insert_with(|| circuit.brakes_lose(own.distance + made, speed));
+                    return rival.most_behind_fought(&form, lost, speed, time, made);
+                }
                 if rival.is_racing_guess() && can_pass {
                     let lost = *lost.get_or_insert_with(|| circuit.brakes_lose(own.distance + made, speed));
                     let bends_pad = 0.2 * circuit.turn_takes(own.distance + made, speed) * speed;
@@ -801,6 +866,20 @@ impl Desk {
             for (idx, (rival, other)) in own.rivals.iter().zip(&self.others).enumerate() {
                 let (its, mut its_offset, its_speed) = other[step - 1];
                 let gap = its - made;
+                if rival.is_fought() {
+                    let aside = (its_offset - offset).abs();
+                    if aside > width - 0.1 {
+                        continue;
+                    }
+                    let prev_gap = if step >= 2 { other[step - 2].0 - future.way[step - 2] } else { rival.gap };
+                    if prev_gap > 0.7 * length {
+                        wanted = wanted.min(most_behind(rival, gap, its_speed));
+                    } else if gap.abs() < length {
+                        // Into their side. They may give way, so that costs little, and less the later it is.
+                        cost += if gap > LEADS { TURNS_ROUND } else { LEANS } * (1.0 - time / (STEPS as f64 * STEP));
+                    }
+                    continue;
+                }
                 if rival.stands && rival.is_passed(circuit, &way.offsets, own.distance, 0.0, ROUND) {
                     continue;
                 }
@@ -889,8 +968,9 @@ impl Desk {
                 }
                 // An opponent (or racing person) behind has to look out for itself, so we hold our own line and
                 // defending lane instead of jumping out of their way for free.
-                let looks_out =
-                    is_kept && (!rival.future.is_guess || racing_guess) && !rival.laps && rival.gap < -0.6 * length;
+                // So does one who isn't beside it yet when it closes the door.
+                let closes = own.speed > DOOR_SPEED && rival.gap < -(length + DOOR.0 + DOOR.1 * (rival.speed - own.speed).max(0.0));
+                let looks_out = (is_kept || closes) && !rival.future.is_guess && !rival.laps && rival.gap < -0.6 * length;
                 // Compare against this way at the rival's station, not our own offset far back around a bend.
                 // Never treat a wrong-way or standing car as `same_lane`, otherwise head-on steps skip `CLASH`.
                 let own_at_rival = way.offsets[circuit.station(own.distance + rival.gap)];
@@ -920,7 +1000,7 @@ impl Desk {
                         cost += HURRY * (gentle(rival.future.is_guess).min(planned) - most).max(0.0);
                     }
                     wanted = wanted.min(most);
-                } else if !(looks_out && brakes)
+                } else if !(looks_out && (brakes || closes))
                     && gap > -(length + CUT_GAP + CUT_TIME * (its_speed - speed).max(0.0))
                     && !same_lane
                 {
@@ -948,7 +1028,7 @@ impl Desk {
                 score += worth * clamp((made - its + length) / (2.0 * length), 0.0, 1.0);
                 // Reward closing on a rival within striking distance so the AI pulls out of the rear-bumper shadow
                 // early instead of waiting behind them at 20 m.
-                if !rival.laps && rival.gap < 30.0 {
+                if rival.is_fought() && rival.gap < 30.0 {
                     let closed = (rival.gap - (its - made)).max(0.0);
                     score += (0.35 * closed).min(PAST);
                 }
@@ -960,7 +1040,7 @@ impl Desk {
     /// The first part of a decision, a tick before `choose`: the best of the first ways that it could change to. Each way
     /// takes a while to work out, so all in one tick made that tick too long.
     pub(super) fn shortlist(&mut self, book: &Book, own: &Situation, way: &Way) -> Shortlist {
-        self.scores = [None; TARGETS];
+        self.scores = [None; WAYS];
         if own.rivals.is_empty() {
             return Shortlist::None;
         }
@@ -975,7 +1055,8 @@ impl Desk {
         let prices = Prices::of(circuit, own, &from);
         let mut found = Shortlist::None;
         let mut most = f64::MIN;
-        for target in others(way.target).take(SHORTLISTED) {
+        let is_out = prices.goes_through(own, &from);
+        for target in others(way.target).take(SHORTLISTED).filter(|_| !is_out) {
             let score = self.try_out(book, own, &from, target, sides, &prices).0;
             if score > most {
                 (most, found) = (score, Shortlist::Best(target));
@@ -1002,10 +1083,11 @@ impl Desk {
         let prices = Prices::of(circuit, own, way);
         let (mut most, mut future) = self.judge(book, own, way, true);
         most += prices.worth(circuit, own, way.target);
-        self.scores = [None; TARGETS];
+        self.scores = [None; WAYS];
         self.scores[way.target] = Some(most);
         let mut has_changed = false;
-        for (k, target) in others(way.target).enumerate() {
+        let goes_through = prices.goes_through(own, way);
+        for (k, target) in others(way.target).enumerate().filter(|_| !goes_through) {
             let is_out = matches!(shortlist, Shortlist::Best(best) if k < SHORTLISTED && best != target);
             // Without anybody near, there is only the way back to the line.
             if is_out || (own.rivals.is_empty() && target != 0) {
@@ -1080,7 +1162,7 @@ impl Desk {
 
 /// The targets that a car could change to. The line is the last one, since it matters most and `choose` always looks at it.
 fn others(own: usize) -> impl Iterator<Item = usize> {
-    (0..TARGETS).rev().filter(move |target| *target != own)
+    (0..WAYS).rev().filter(move |target| *target != own)
 }
 
 /// What a decision found a tick before.
@@ -1094,6 +1176,7 @@ pub(super) enum Shortlist {
 /// What the ways are worth and cost beside what `Desk::judge` says.
 pub(super) struct Prices {
     guarded: Option<usize>,
+    dives: bool,
     /// Of any change.
     price: f64,
     /// Lower price when returning to `way 0` once clear of a side-by-side fight.
@@ -1137,6 +1220,7 @@ impl Prices {
         };
         Prices {
             guarded: way.guard.map(|(lane, _)| lane),
+            dives: blue == 0.0 && dives(circuit, own, way),
             price,
             return_price,
             skip_swerve_to_line: passed_racing,
@@ -1144,14 +1228,19 @@ impl Prices {
         }
     }
 
+    /// Whoever is on the inside before a bend, to dive or to defend, stays there. A driver that thinks again on the brakes
+    /// loses the place and leaves the door open. Only somebody who stands or crawls ahead is a reason to.
+    fn goes_through(&self, own: &Situation, way: &Way) -> bool {
+        let is_on = way.target == DIVE && (self.dives || self.guarded == Some(DIVE));
+        is_on && !own.is_lapped && !own.rivals.iter().any(|rival| rival.gap > 0.0 && rival.speed < CRAWLS)
+    }
+
     fn worth(&self, circuit: &Circuit, own: &Situation, target: usize) -> f64 {
         if own.is_lapped {
-            ASIDE * aside(circuit, own, target)
-        } else if self.guarded == Some(target) {
-            GUARD
-        } else {
-            0.0
+            return ASIDE * aside(circuit, own, target);
         }
+        let guards = if self.guarded == Some(target) { GUARD } else { 0.0 };
+        if self.dives && target == DIVE { guards.max(ATTACK) } else { guards }
     }
 
     pub(super) fn change(&self, circuit: &Circuit, own: &Situation, target: usize) -> f64 {

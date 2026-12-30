@@ -28,6 +28,7 @@ usage: game [OPTION]...
   --watch N        watch a race of 2 to 12 of the computer's drivers
   --laps N         how many laps a race has, up to 20: 3 if left out
   --strength N     of the opponents, from 0 to 100: 70 if left out
+  --rules NAME     off, warnings or penalties, for races, whatever the settings say
   --hour H         the time of day from 0 to 24, such as 18.5, whatever the settings say
   --join ADDRESS   drive with others on this server at once: a name or an address, with a colon and the port if that isn't
                    47800
@@ -115,6 +116,8 @@ pub struct Options {
     pub size: Option<(u32, u32)>,
     /// The time of day. `None` leaves it to the settings.
     pub hour: Option<f64>,
+    /// The number of `Setting::Rules`.
+    pub rules: Option<f64>,
     /// For `--measure`: three monitors.
     pub has_three: bool,
     /// The content's folder for the images of the world.
@@ -195,6 +198,7 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
         player: None,
         size: None,
         hour: None,
+        rules: None,
         has_three: false,
         images: String::new(),
         cars: String::new(),
@@ -318,7 +322,7 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
             }
             "--track" | "--weather" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--data" | "--recordings"
             | "--frames" | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" | "--quality"
-            | "--scale" | "--fail-upload" | "--fail-track" | "--join" | "--code" | "--player" | "--race" | "--weekend" | "--watch" | "--laps" | "--strength" | "--hour" => {}
+            | "--scale" | "--fail-upload" | "--fail-track" | "--join" | "--code" | "--player" | "--race" | "--weekend" | "--watch" | "--laps" | "--strength" | "--rules" | "--hour" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -368,6 +372,10 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
             }
             "--laps" => laps = within(name, &value, 1, MOST_LAPS)?,
             "--strength" => strength = within(name, &value, 0, 100)?,
+            "--rules" => match ["off", "warnings", "penalties"].iter().position(|rules| *rules == value) {
+                Some(rules) => options.rules = Some(rules as f64),
+                None => return Err(format!("--rules needs off, warnings or penalties, and not {value}")),
+            },
             "--hour" => options.hour = Some(value.parse().ok().filter(|h| (0.0..=24.0).contains(h)).ok_or(format!("--hour needs a number from 0 to 24, not {value}"))?),
             "--stall" => options.stall_ms = number(name, &value)?,
             _ => match Script::named(&value) {

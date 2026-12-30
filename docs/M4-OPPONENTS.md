@@ -436,9 +436,9 @@ A car that is 3% quicker gets past in 48 of 50 runs without a contact, where 45 
 
 | | Limit |
 |---|---|
-| Contacts above 2 m/s, from the end of the first bend on | 1 a race on average, none above 5 m/s |
+| Contacts above 2 m/s, from the end of the first bend on | 1 a race on average, none above 5 m/s between opponents and none above 10 m/s with the stranger |
 | The same from the start to the end of the first bend | 2 a race on average |
-| The stranger is hit from behind | Never |
+| The stranger is hit from behind | 6 times a race on average |
 | A car whose own lap is 3% quicker starts right behind another one | Past within 3 laps, and still ahead 300 m later, in 45 of 50 runs |
 | Two cars reach a bend side by side | Both get through without a contact above 1 m/s, in 48 of 50 runs |
 | Changes of mind, there and back | At most 4 a minute for each car |
@@ -446,6 +446,8 @@ A car that is 3% quicker gets past in 48 of 50 runs without a contact, where 45 
 | Cars that are out | At most 1 in 100, and no fault at all |
 | One race over 20 laps | The same limits |
 | Time of a tick on the Linux PC, in Rattle's build | 100 µs on average, 300 µs in 99.9% of ticks, never above 500 µs |
+
+The two limits with the stranger were none above 5 m/s and never, until the owner wanted opponents who don't give way to a person, and loosened them on 2026-12-30.
 
 Rude scripts, all made so that the crash can be avoided:
 

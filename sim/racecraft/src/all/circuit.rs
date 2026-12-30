@@ -13,6 +13,24 @@ use super::Form;
 
 /// The ways to drive: 0 is the practised line, and the others are corridors from the right edge to the left one.
 pub(super) const TARGETS: usize = 6;
+/// One more way beside the targets: into each braking bend it keeps to the inside, and out of it it takes the whole road. It
+/// is for whoever dives past somebody on the brakes, and for whoever keeps that door shut.
+pub(super) const DIVE: usize = TARGETS;
+pub(super) const WAYS: usize = TARGETS + 1;
+/// That inside, as a share of the usable width. It begins at most so many m before the brakes, and the way there leaves the
+/// line so many m earlier. But it stays on the line as long as that turns with more than so many m/s^2: beside it, a fast bend
+/// cost 8 m/s, and whoever was to be kept behind drove past. The line comes back so many m after the slowest place, over so
+/// many m.
+const INSIDE: f64 = 0.22;
+const COMES_IN: f64 = 100.0;
+const LEAVES: f64 = 130.0;
+const TURNS: f64 = 7.0;
+const GOES_OUT: (f64, f64) = (90.0, 60.0);
+/// A bend is a braking bend if it takes at least this share of the speed, looking so many m back, and the line brakes for it
+/// with at least this share of what the brakes can do. Where bends follow each other it does less, and there the inside only
+/// costs time.
+const BRAKING: (f64, f64) = (0.3, 320.0);
+const HARD: f64 = 0.42;
 /// Where the lanes sit on straights, by the half of the width that a car's middle has.
 const LANES: [f64; TARGETS - 1] = [-1.0, -0.5, 0.0, 0.5, 1.0];
 /// Each target's share of the usable width from right to left. The outer corridors stay strictly apart so two cars
@@ -25,6 +43,17 @@ const MARGIN: f64 = 0.38;
 /// Of `Circuit::brakes_lose`. With all that the bend takes, they braked too early for each other.
 const BEND_TAKES: f64 = 0.5;
 
+/// A bend for which one has to brake: the stations where its inside begins to count, where the brakes come on the line, and
+/// where it is slowest. Each is counted from the start line on and may be more than a lap.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Entry {
+    leaves: usize,
+    pub(super) begins: usize,
+    pub(super) brakes: usize,
+    pub(super) apex: usize,
+    is_left: bool,
+}
+
 /// It takes some ms to make, and all races on this track can use it.
 #[derive(Clone, Debug)]
 pub struct Circuit {
@@ -35,8 +64,10 @@ pub struct Circuit {
     pub(super) limits: Limits,
     pub(super) form: Form,
     pub(super) line: PractisedLine,
-    /// The offset of each target at each station.
+    /// The offset of each target at each station, and then of `DIVE`.
     pub(super) targets: Vec<Vec<f64>>,
+    /// Its braking bends, from the start line on.
+    entries: Vec<Entry>,
     /// The usable right and left asphalt limits for a car's middle at each station.
     edges: Vec<(f64, f64)>,
     /// How far apart the stations are.
@@ -82,8 +113,12 @@ impl Circuit {
             ((one.x * two.y - one.y * two.x) / (long * long * long)).abs()
         };
         let bends = (0..count).map(bend).collect();
+        let lap = line.plan(&course, &limits, 1.0);
+        let entries = entries(&lap, &limits, spacing);
+        let dive = dive(&course, &edges, &line.offsets, &entries, spacing);
+        targets.push(dive);
         let heights = (0..count).map(|i| at(i).z).collect();
-        Circuit { form: Form::of(&limits), limits, car: car.clone(), track, course, line, targets, edges, spacing, bends, heights }
+        Circuit { form: Form::of(&limits), limits, car: car.clone(), track, course, line, targets, entries, edges, spacing, bends, heights }
     }
 
     pub fn track(&self) -> &Track {
@@ -129,6 +164,23 @@ impl Circuit {
     /// The offsets between which a car's middle may be at a station.
     pub(super) fn room(&self, station: usize) -> (f64, f64) {
         self.edges[station]
+    }
+
+    /// The part of the usable width that a target keeps to at a station, from right to left.
+    pub(super) fn part(&self, target: usize, station: usize) -> (f64, f64) {
+        if target < TARGETS {
+            return CORRIDORS[target];
+        }
+        match self.entry(station).filter(|(entry, ahead)| *ahead <= entry.apex - entry.begins) {
+            Some((entry, _)) => inside(entry.is_left),
+            None => (0.0, 1.0),
+        }
+    }
+
+    /// The next braking bend whose slowest place isn't behind a station yet, and how many stations it is to that.
+    pub(super) fn entry(&self, station: usize) -> Option<(&Entry, usize)> {
+        let count = self.count();
+        self.entries.iter().map(|entry| (entry, (entry.apex + 2 * count - station) % count)).min_by_key(|(_, ahead)| *ahead)
     }
 
     /// Whether two cars can fit side by side inside the usable asphalt at this distance.
@@ -247,6 +299,79 @@ fn corridor_lane(course: &Course, edges: &[(f64, f64)], lane: f64, (from, to): (
     }
     let shifted = Course { length: course.length, stations };
     driver::racing_line(&shifted, 0.0).into_iter().zip(bases).map(|(offset, base)| offset + base).collect()
+}
+
+fn inside(is_left: bool) -> (f64, f64) {
+    if is_left { (1.0 - INSIDE, 1.0) } else { (0.0, INSIDE) }
+}
+
+/// The braking bends of a lap.
+fn entries(lap: &Plan, limits: &Limits, spacing: f64) -> Vec<Entry> {
+    let count = lap.marks.len();
+    let speed = |i: usize| lap.marks[i % count].speed;
+    let near = (40.0 / spacing) as usize + 1;
+    let back = ((BRAKING.1 / spacing) as usize).min(count / 2);
+    let mut found: Vec<Entry> = Vec::new();
+    for apex in count..2 * count {
+        let own = speed(apex);
+        if (1..near + 1).any(|k| speed(apex - k) <= own || speed(apex + k) < own) {
+            continue;
+        }
+        // Back to where it was quickest, but not over the bend before.
+        let mut brakes = apex;
+        while brakes + back > apex && speed(brakes - 1) >= speed(brakes) - 0.01 {
+            brakes -= 1;
+        }
+        let (from, long) = (speed(brakes), (apex - brakes) as f64 * spacing);
+        let slows = math::divide_or(0.5 * (from * from - own * own), long, 0.0);
+        if from * (1.0 - BRAKING.0) < own || slows < HARD * limits.at(from).brake {
+            continue;
+        }
+        let turn = (0..2 * near / 4 + 1).map(|k| lap.marks[(apex + k - near / 4) % count].bend).sum::<f64>();
+        let turns = |k: usize| lap.marks[k % count].bend.abs() * speed(k) * speed(k) > TURNS;
+        let (comes_in, leaves) = ((COMES_IN / spacing) as usize, (LEAVES / spacing) as usize);
+        let first = brakes.saturating_sub(comes_in + leaves);
+        let leaves_at = (first..brakes + 1).rev().find(|k| turns(*k)).unwrap_or(first);
+        let begins = (leaves_at + leaves).min(brakes + (apex - brakes) / 2);
+        found.push(Entry { leaves: leaves_at, begins, brakes, apex, is_left: turn > 0.0 });
+    }
+    found
+}
+
+/// The offsets of `DIVE`: a way of its own around the braking bends, and the line everywhere else.
+fn dive(course: &Course, edges: &[(f64, f64)], line: &[f64], entries: &[Entry], spacing: f64) -> Vec<f64> {
+    let count = line.len();
+    let mut parts = vec![(0.0, 1.0); count];
+    // How much of the way is its own at each station.
+    let mut owns = vec![0.0_f64; count];
+    let (goes_out, over) = ((GOES_OUT.0 / spacing) as usize, (GOES_OUT.1 / spacing) as usize + 1);
+    for entry in entries {
+        for k in entry.begins..entry.apex + 1 {
+            parts[k % count] = inside(entry.is_left);
+        }
+        for k in entry.leaves..entry.apex + goes_out + over {
+            let to_begin = (entry.begins as f64 - k as f64) / (entry.begins - entry.leaves).max(1) as f64;
+            let from_end = (k as f64 - (entry.apex + goes_out) as f64) / over as f64;
+            let share = clamp(1.0 - to_begin.max(from_end), 0.0, 1.0);
+            owns[k % count] = owns[k % count].max(share * share * (3.0 - 2.0 * share));
+        }
+    }
+    let mut bases = Vec::with_capacity(count);
+    let mut stations = Vec::with_capacity(count);
+    for (i, station) in course.stations.iter().enumerate() {
+        let (right, left) = edges[i];
+        let (low, high) = (math::blend(right, left, parts[i].0), math::blend(right, left, parts[i].1));
+        let base = clamp(line[i], low, high);
+        bases.push(base);
+        stations.push(Station {
+            position: station.position + station.left * base,
+            width_right: (base - low).max(0.0),
+            width_left: (high - base).max(0.0),
+            ..*station
+        });
+    }
+    let own = driver::racing_line(&Course { length: course.length, stations }, 0.0);
+    (0..count).map(|i| math::blend(line[i], own[i] + bases[i], owns[i])).collect()
 }
 
 /// Of the circle through three places in 1/m as seen from above, positive to the left.

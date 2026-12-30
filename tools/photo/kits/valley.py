@@ -134,6 +134,8 @@ def top_of(x, y):
     fall = (1 - smooth(0, 1, along)) * (1 - 0.0 * along)
     body = 11.2 * fall * (1 - smooth(0.30, 1.0, across))
     body = np.where(back < 6, np.minimum(body, crest(y) + 0.10 * np.maximum(back, 0)), body)
+    # The brook has cut itself in.
+    body = body - 1.3 * np.exp(-(((y - FALL) / 3.2) ** 2)) * smooth(2, 6, back) * (1 - smooth(18, 45, back)) * (body > 1.5)
     rough = 0.35 * wave(x + 0.4 * y, 11, 9) * smooth(0, 3, body)
     return land(x, y) + np.where(back > -0.5, np.maximum(body + rough, 0) - 0.3 * (body <= 0.02), -0.3)
 
@@ -245,7 +247,7 @@ def water_sheet(k):
         left, top, right, bottom = (int(round(v * SIDE)) for v in part)
         # Thin water shows the wet rock behind it, thick water is white with a little blue in its shade.
         shade = np.clip(white, 0, 1)[..., None]
-        colour[top:bottom, left:right] = np.array((0.085, 0.095, 0.092)) * (1 - shade) + np.array((0.80, 0.83, 0.84)) * shade
+        colour[top:bottom, left:right] = np.array((0.070, 0.080, 0.080)) * (1 - shade) + np.array((0.44, 0.47, 0.485)) * shade
         alpha[top:bottom, left:right] = np.clip(solid, 0, 1)
 
     size = lambda part: (int(round(part[3] * SIDE)) - int(round(part[1] * SIDE)), int(round(part[2] * SIDE)) - int(round(part[0] * SIDE)))
@@ -253,7 +255,7 @@ def water_sheet(k):
     x = np.linspace(-1, 1, wide)[None]
     streaks = 0.6 * noise(70, 2.2, high, wide) + 0.5 * noise(28, 1.1, high, wide) + 0.35 * noise(5, 3, high, wide)
     side = 1 - np.abs(x + 0.10 * noise(60, 30, high, wide)) ** 3.0
-    put(MASS, 0.62 + 0.23 * streaks, 0.55 + 0.85 * (side - 0.42) + 0.20 * streaks)
+    put(MASS, 0.60 + 0.30 * streaks, 0.55 + 0.85 * (side - 0.42) + 0.20 * streaks)
     high, wide = size(THREADS_)
     streaks = 0.75 * noise(90, 2.0, high, wide) + 0.45 * noise(30, 1.2, high, wide) + 0.25 * noise(4, 2, high, wide)
     x = np.linspace(-1, 1, wide)[None]
@@ -362,7 +364,7 @@ class Valley(Solids):
                 uv[i, j] = (-y / WIDE, -(z * 0.95 - 0.45 * (x - foot(y))) / WIDE)
             # The turf hangs over the edge, and goes back below the other shape.
             x, _, top = p[i, -3]
-            for j, by, up in ((-2, -0.10, 0.16), (-1, 1.6, 0.30)):
+            for j, by, up in ((-2, -0.10, 0.12), (-1, 1.2, 0.02)):
                 p[i, j], colour[i, j], sees[i, j] = (x + by, y, top + up * smooth(0, 1, high)), self.moss * 0.7 + self.earth * 0.25, 0.85
                 uv[i, j] = (-y / WIDE, -(high + by) / WIDE)
         p -= o
@@ -376,10 +378,10 @@ class Valley(Solids):
         p, sees, colour = np.zeros((len(back), len(ys), 3)), np.zeros((len(back), len(ys), 1)), np.zeros((len(back), len(ys), 3))
         for i, b in enumerate(back):
             high = crest(ys)
-            x = np.array([self.face_at(y, h, 0)[0] for y, h in zip(ys, high)]) + 0.5 + b
+            x = np.array([self.face_at(y, h, 0)[0] for y, h in zip(ys, high)]) + 0.12 + b
             z = top_of(x, ys)
             if b < 6:
-                edge = land(foot(ys), ys) + high + 0.12
+                edge = land(foot(ys), ys) + high + 0.16
                 z = edge * (1 - smooth(0, 6, b)) + z * smooth(0, 6, b) - 0.5 * (high < 0.1)
             p[i] = np.column_stack([x, ys, z])
             dry = 0.5 + 0.35 * wave(x + 1.7 * ys, 41, 8) + 0.3 * wave(ys - 0.6 * x, 42, 3.5)
@@ -416,15 +418,15 @@ class Valley(Solids):
 
     # ---- Water
 
-    def sheet_of_water(self, line, wide, part, shift=0.0, long=5.0, bright=1.0, bulge=0.25):
+    def sheet_of_water(self, line, wide, part, shift=0.0, long=5.0, bright=1.0, bulge=0.25, columns=5):
         """Falling water along a line of places from the top down, `wide` for each: it bends round a little at its sides. The picture
         turns back at its end, so that it can go on for any length."""
         left, top, right, bottom = part
         line, wide = np.asarray(line, float), np.broadcast_to(np.asarray(wide, float), len(line))
         far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))] / long + shift
         there = 1 - np.abs(far % 2 - 1)
-        across = np.linspace(-0.5, 0.5, 5)
-        p, uv = np.zeros((5, len(line), 3)), np.zeros((5, len(line), 2))
+        across = np.linspace(-0.5, 0.5, columns)
+        p, uv = np.zeros((columns, len(line), 3)), np.zeros((columns, len(line), 2))
         for i, a in enumerate(across):
             # From the south to the north, as one looks at it from the track with the north on the left.
             p[i] = line + np.column_stack([bulge * wide * (2 * a) ** 2, -a * wide, np.zeros(len(line))])
@@ -449,26 +451,27 @@ class Valley(Solids):
         o, ground, out = origin("water"), float(land(foot(FALL), FALL)), []
         rock = lambda z, y=FALL: self.face_at(y, z, 0)[0]
         lip = float(crest(FALL))
-        steps = 9 if fine else 5
-        def drop(y, begin, end, throw, lift=0.25):
-            s = np.linspace(0, 1, steps)
-            z = begin + (end - begin) * s
-            x = np.array([min(rock(one, y) for one in (z_, max(z_ - 0.4, 0), z_ + 0.4)) for z_ in z])
-            free = x[0] - throw * np.sqrt(s)
-            return np.column_stack([np.minimum(x - lift, free), np.full(steps, y), ground + z])
         # The brook on the top, out of the wood, and over the edge.
-        brook = [(rock(lip) + b, FALL + 0.5 * np.sin(b / 4), float(top_of(rock(lip) + b, FALL)) + 0.15) for b in (0.2, 3, 7, 12, 18)]
+        brook = [(rock(lip) + b, FALL, min(float(top_of(rock(lip) + b, FALL)), ground + lip + 0.05 * b) + 0.12) for b in (0.2, 2.5, 5)]
         for (ax, ay, az), (bx, by, bz) in zip(brook[:-1], brook[1:]):
             out.append(shape([(ax, ay + 0.9, az), (ax, ay - 0.9, az), (bx, by - 0.8, bz), (bx, by + 0.8, bz)], np.full((4, 2), 0.5), (0, 0, 1), 1, (0.10, 0.12, 0.09), WATER, 1, [[0, 1, 2], [0, 2, 3]]))
         upper, middle = 0.73 * 11.2, 0.40 * 11.2
-        for shift, wide, by, off, bright, part in ((0.0, 2.9, 0.0, 0.25, 1.0, MASS), (0.63, 1.7, 0.45, 0.42, 1.05, THREADS_), (0.3, 4.0, -0.2, 0.14, 0.85, THREADS_)):
-            out.append(self.sheet_of_water(drop(FALL + by, lip + 0.12, upper - 0.1, 0.9, off), np.linspace(0.8, 1.15, steps) * wide, part, shift, 4.2, bright))
-        for shift, wide, by, off, bright, part in ((0.2, 3.4, -0.5, 0.22, 1.0, MASS), (0.9, 1.7, 1.2, 0.34, 1.0, MASS), (0.5, 6.0, 0.1, 0.13, 0.85, THREADS_)):
-            out.append(self.sheet_of_water(drop(FALL + by, upper + 0.05, middle - 0.1, 0.6, off), np.linspace(0.9, 1.2, steps) * wide, part, shift, 4.6, bright))
-        for shift, wide, by, off, bright, part in ((0.1, 2.6, -1.0, 0.24, 1.0, MASS), (0.7, 1.9, 1.5, 0.27, 1.0, MASS), (0.4, 8.0, 0.2, 0.13, 0.85, THREADS_)):
-            out.append(self.sheet_of_water(drop(FALL + by, middle + 0.05, POOL - ground - 0.15, 0.5, off), np.linspace(0.95, 1.25, steps) * wide, part, shift, 4.9, bright))
+        # Strands from the edge to the pool, which lie close to the rock, spread on each step and let wet rock show between them.
+        rng = np.random.default_rng(31)
+        count, bottom_ = 26 if fine else 14, POOL - ground - 0.2
+        for i in range(17):
+            aside = (i / 16 - 0.5) * 2 + rng.uniform(-0.05, 0.05)
+            begin = lip + 0.12 - 1.2 * (abs(aside) > 0.75) * rng.uniform(0.6, 2.2)
+            z = np.linspace(begin, bottom_, count)
+            spread = 0.85 + 0.75 * (1 - smooth(upper - 0.9, upper + 0.3, z)) + 0.95 * (1 - smooth(middle - 0.9, middle + 0.3, z))
+            y = FALL + aside * spread + 0.18 * wave(z, 700 + i, 1.4)
+            # Smoother than the rock, so that it falls clear of what is hollow.
+            x = np.array([min(rock(np.clip(one + by, 0, lip), at) for by in (-0.5, 0, 0.5, 1.0)) for one, at in zip(z, y)])
+            x = np.minimum(x, np.convolve(np.pad(x, 1, "edge"), (0.3, 0.4, 0.3), "valid")) - 0.12 - 0.10 * rng.random()
+            wide = (0.50 - 0.16 * abs(aside)) * (1 + 0.45 * wave(z, 740 + i, 0.9)) * (0.85 + 0.35 * (1 - smooth(middle, upper, z)))
+            part = MASS if i % 3 else THREADS_
+            out.append(self.sheet_of_water(np.column_stack([x, y, ground + z]), np.maximum(wide, 0.12), part, rng.uniform(0, 1), 4.0, rng.uniform(0.72, 1.05), 0.12, 3))
         # Where it lands.
-        rng = np.random.default_rng(5)
         for z, wide, count in ((upper, 2.6, 3), (middle, 4.0, 5)):
             for i in range(count):
                 y = FALL + rng.uniform(-0.5, 0.5) * wide
@@ -557,7 +560,7 @@ class Valley(Solids):
                     corners = [(*ends[0], level[i] + 0.05 + 0.03 * shift), (*ends[1], level[i] + 0.05 + 0.03 * shift), (*ends[2], level[i + 1] + 0.05 + 0.03 * shift), (*ends[3], level[i + 1] + 0.05 + 0.03 * shift)]
                     flat = [(left + 0.004, down(v)), (right - 0.004, down(v)), (right - 0.004, down(v + 0.45)), (left + 0.004, down(v + 0.45))]
                     order = [0, 1, 2, 3] if np.cross(np.subtract(corners[1], corners[0]), np.subtract(corners[2], corners[0]))[2] > 0 else [3, 2, 1, 0]
-                    out.append(shape([corners[q] for q in order], [flat[q] for q in order], (0, 0, 1), 0.95, (0.48,) * 3, self.white, 1, [[0, 1, 2], [0, 2, 3]]))
+                    out.append(shape([corners[q] for q in order], [flat[q] for q in order], (0, 0, 1), 0.95, (0.8,) * 3, self.white, 1, [[0, 1, 2], [0, 2, 3]]))
             if rng.random() < (0.75 if fine else 0.5):
                 sign = rng.choice((-1, 1))
                 spot = line[i, :2] + aside[i] * sign * (half[i] + rng.uniform(-0.5, 0.35)) + way[i] * rng.uniform(-1.4, 1.4)

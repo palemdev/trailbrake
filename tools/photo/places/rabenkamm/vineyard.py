@@ -67,7 +67,7 @@ def walls(land):
             kind = special.get(i) or ("c" if i in named else None)
             if kind is None:
                 # Not the same twice in a row, and of those that fit this slope rather one that wasn't there lately.
-                fit = [one for one in "abcde" if one != before[-1] and abs(nearest(made[one], slope) - slope) <= 1.3] or ["a" if before[-1] != "a" else "b"]
+                fit = [one for one in "abcde" if one != before[-1] and abs(nearest(made[one], slope) - slope) <= 1.7] or ["a" if before[-1] != "a" else "b"]
                 share = np.array([OFTEN[one] * (0.25 if one in before else 1) for one in fit])
                 kind = str(land.rng.choice(fit, p=share / share.sum()))
             before = [*before[-1:], kind]

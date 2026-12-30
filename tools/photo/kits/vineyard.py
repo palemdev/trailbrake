@@ -14,7 +14,7 @@ from lib.solids import FOOT, Solids, whole
 LONG, HIGH, DEEP = 5.0, 1.5, 0.46  # of a piece of wall, without its coping
 PATH, WIDE_PATH = 0.98, 2.25  # how high the path behind a wall is, and how far from the face it ends in the slope
 # The slopes that walls are made for: the common ones in all kinds, the others in a few.
-SLOPES = {"a": (0, 2, 4, 6, 8, 10), "b": (0, 2, 4, 6, 8, 10), "c": (0, 2, 4, 6, 8), "d": (2, 4, 6), "e": (2, 6), "steps": (0, 2, 4, 6, 8)}
+SLOPES = {"a": (3, 5, 7, 9), "b": (3, 5, 9), "c": (5, 7, 9), "d": (5, 7), "e": (7,), "steps": (5, 7, 9), "end_up": (3, 5, 7), "end_down": (5, 8)}
 NAMES = ("RABENKAMMER", "KRÄHENSTIEGE", "HOHLER REBSTOCK", "AM KAPELLENRAIN")
 # Of the sheet with plants, in 1024ths: left, top, right, bottom. Ivy hangs from its top, the others stand on their foot.
 IVY, GRASS, CUSHION, WEEDS = (0, 0, 512, 512), (512, 0, 1024, 512), (0, 512, 512, 1024), (512, 512, 1024, 1024)
@@ -26,7 +26,8 @@ class Vineyard(Solids):
         self.rock, self.dry, self.rubble = (k.surface(name) for name in ("stone_steps", "stone_dry", "stone_rubble"))
         self.tiles, self.planks, self.dark_planks = k.surface("tiles_clay"), k.surface("planks_grey"), k.surface("planks_grey")
         self.painted, self.steel, self.rubber, self.iron = (k.surface(name) for name in ("planks_painted", "steel_painted", "rubber_old", "rust"))
-        self.stone = np.array(k.colour("vineyard_stone"))
+        self.stone = np.array(k.colour("vineyard_stone", 0.86))
+        self.coped = 0
         # Which part of a sheet a stone shows. It has its own dice, so that a wall has the same stones from near and from afar.
         self.part = dice(43)
         k.dice(41)
@@ -80,16 +81,17 @@ class Vineyard(Solids):
         heads, blades = scan("Foliage002", ""), scan("grass_medium_02", "grass_medium_02", "jpg")
         for i in range(26):
             c = rng.integers(4)
-            lay(GRASS, heads, (0.02 + 0.25 * c, 0.05, 0.25 + 0.25 * c, 0.97), (768 + rng.normal(0, 38), 510), (0.5, 1), rng.uniform(300, 480), rng.normal(0, 0.24), np.array((1.15, 1.02, 0.80)) * rng.uniform(0.65, 1.0))
+            lay(GRASS, heads, (0.02 + 0.25 * c, 0.05, 0.25 + 0.25 * c, 0.97), (768 + rng.normal(0, 38), 510), (0.5, 1), rng.uniform(300, 480), rng.normal(0, 0.24), np.array((0.98, 0.95, 0.84)) * rng.uniform(0.6, 0.95))
         cuts = [(0.045, 0.02, 0.17, 0.97), (0.10, 0.15, 0.31, 0.97), (0.62, 0.13, 0.82, 0.89), (0.83, 0.0, 0.99, 0.99), (0.42, 0.04, 0.60, 0.76)]
         for i in range(120):
-            lay(GRASS, blades, cuts[rng.integers(5)], (768 + rng.normal(0, 46), 512), (0.5, 1), rng.uniform(150, 400), rng.normal(0, 0.36), np.array((0.95, 0.88, 0.70)) * rng.uniform(0.5, 1.0), rng.choice((-1, 1)))
+            lay(GRASS, blades, cuts[rng.integers(5)], (768 + rng.normal(0, 46), 512), (0.5, 1), rng.uniform(150, 400), rng.normal(0, 0.36), np.array((0.86, 0.86, 0.74)) * rng.uniform(0.45, 0.92), rng.choice((-1, 1)))
         # A cushion of small round leaves that grows out of a gap.
         small = scan("LeafSet025", "")
         for i in range(150):
-            q, r = rng.uniform(0, 2 * np.pi), 200 * np.sqrt(rng.random())
+            q = rng.uniform(0, 2 * np.pi)
+            r = 215 * np.sqrt(rng.random()) * (0.62 + 0.25 * np.sin(3 * q + 1) + 0.18 * np.sin(5 * q))
             c, d = rng.integers(3, size=2)
-            lay(CUSHION, small, (c / 3, d / 3, (c + 1) / 3, (d + 1) / 3), (256 + r * np.cos(q), 790 + 0.9 * r * np.sin(q)), (0.5, 0.5), rng.uniform(50, 88), rng.uniform(0, 6), np.array((0.80, 0.70, 0.72)) * (0.40 + 0.55 * i / 150))
+            lay(CUSHION, small, (c / 3, d / 3, (c + 1) / 3, (d + 1) / 3), (256 + r * np.cos(q), 790 + 0.9 * r * np.sin(q)), (0.5, 0.5), rng.uniform(34, 66), rng.uniform(0, 6), np.array((0.72, 0.60, 0.70)) * (0.30 + 0.42 * i / 150))
         # Weeds: ferns, and grass between them.
         fern = scan("fern_02", "fern_02", "jpg")
         for i in range(70):
@@ -144,31 +146,40 @@ class Vineyard(Solids):
     def hues(self, count):
         """Stones from the same quarry: most ochre, some grey with lichen, a few dark."""
         rng = self.k.rng
-        light = np.clip(rng.normal(1.0, 0.20, count), 0.55, 1.5)[:, None]
+        light = np.clip(rng.normal(1.0, 0.24, count), 0.5, 1.6)[:, None]
         grey = rng.random(count)[:, None] ** 1.5 * 0.75
         warm = self.stone * (1.07, 0.99, 0.88)
         return light * (warm * (1 - grey) + self.stone.mean() * np.array((1.03, 1.02, 0.94)) * grey)
 
-    def stones(self, x, top, face, detail, low=-0.22, hole=None, coping=True, moss=0.35):
+    def stones(self, x, top, face, detail, low=-0.22, hole=None, coping=True, moss=0.35, bare=None):
         """A dry wall from x[0] to x[1]. `top(x)` is its height, `face(x, z)` how far back it is there. `detail` is 0 for from afar, 1, and
         2 for from near. `hole` is where it is open, such as for steps."""
         rng, rows = self.k.rng, []
         z = low
         most = top(np.linspace(*x, 40)).max()
         while z < most - 0.03:
-            high = rng.uniform(0.11, 0.21) * (1.25 if z < 0.1 else 1)
+            high = rng.uniform(0.09, 0.22) * (1.25 if z < 0.1 else 1)
             at = x[0] - rng.uniform(-0.02, 0.14)
             while at < x[1] - 0.06:
-                wide = min(rng.uniform(0.18, 0.62) * (1.2 if z < 0.15 else 1), x[1] + 0.12 - at)
+                wide = min((0.13 + 0.55 * rng.random() ** 1.5) * (1.2 if z < 0.15 else 1), x[1] + 0.12 - at)
                 middle = at + wide / 2
+                # Some places in a course are filled with two thin stones, and hardly one is as high as its neighbour.
+                split, share, up, down = rng.random() < 0.36, rng.uniform(0.35, 0.65), *rng.uniform(-0.022, 0.016, 2)
                 if z + 0.55 * high < top(middle) and wide > 0.07 and not (hole and hole[0] - 0.05 < middle < hole[1] + 0.05):
-                    rows.append((at, at + wide, z, min(z + high, top(middle) + 0.02)))
+                    low_, high_ = z + down, min(z + high + up, top(middle) + 0.02)
+                    if split and high > 0.12 and detail:
+                        rows += [(at, at + wide, low_, low_ + share * (high_ - low_)), (at + rng.uniform(-0.03, 0.03), at + wide, low_ + share * (high_ - low_), high_)]
+                    else:
+                        rows.append((at, at + wide, low_, high_))
                 at += wide
             z += high
         r = np.array(rows)
         n = len(r)
+        # What follows has dice of its own for each number of stones, and the coping the same ones for all of them.
+        after = rng.integers(2**31)
+        rng = self.k.rng = dice(after)
         gap = 0.010
-        jag = rng.uniform(-0.013, 0.013, (n, 4, 2))
+        jag = rng.uniform(-0.022, 0.022, (n, 4, 2)) * np.minimum(1, 6 * (r[:, 3] - r[:, 2]))[:, None, None]
         px = r[:, [0, 1, 1, 0]] + np.array([1, -1, -1, 1]) * gap + jag[..., 0]
         pz = r[:, [2, 2, 3, 3]] + np.array([1, 1, -1, -1]) * gap * 0.8 + jag[..., 1]
         # Some stand out, and each one is a little askew.
@@ -211,26 +222,27 @@ class Vineyard(Solids):
                     continue
             za, zb = top(np.array([a, b])) - 0.04
             y = lambda q, z: face(np.array(q), np.array(z)) + 0.035
-            parts.append(self.face([(a, y(a, FOOT), FOOT), (b, y(b, FOOT), FOOT), (b, y(b, zb), zb), (a, y(a, za), za)], self.dry, self.stone * 0.35, sees=0.3))
+            parts.append(self.face([(a, y(a, FOOT), FOOT), (b, y(b, FOOT), FOOT), (b, y(b, zb), zb), (a, y(a, za), za)], self.dry, self.stone * 0.55, sees=0.42))
         if coping:
-            parts += self.coping(x, top, face, detail, hole)
+            self.k.dice(int(1000 * abs(x[0])) + 7 + self.coped)
+            parts += self.coping(x, top, face, detail, hole, bare)
         return parts
 
-    def coping(self, x, top, face, detail, hole=None):
+    def coping(self, x, top, face, detail, hole=None, bare=None):
         """Flat slabs on top, each laid by hand, with some that are missing or stand on edge."""
         rng, out = self.k.rng, []
         at = x[0]
         while at < x[1] - 0.05:
-            wide = min(rng.uniform(0.32, 0.80), x[1] + 0.03 - at)
+            wide = min(rng.uniform(0.24, 0.62), x[1] + 0.03 - at)
             a, b, at = at + 0.008, at + wide - 0.008, at + wide
-            if hole and hole[0] - 0.1 < (a + b) / 2 < hole[1] + 0.1:
+            if any(gap and gap[0] - 0.1 < (a + b) / 2 < gap[1] + 0.1 for gap in (hole, bare)):
                 continue
-            high, back = rng.uniform(0.07, 0.13), rng.uniform(0.47, 0.60)
+            high, back = rng.uniform(0.08, 0.17), rng.uniform(0.47, 0.60)
             za, zb = top(np.array([a, b])) + rng.uniform(-0.015, 0.015, 2)
             y0 = float(face(np.array((a + b) / 2), np.array(za))) - rng.uniform(0.02, 0.10)
             turn = rng.uniform(-0.05, 0.05)
             c = np.array([(a, y0 - turn, za), (b, y0 + turn, zb), (b, y0 + back + turn, zb), (a, y0 + back - turn, za)])
-            d = c + (0, 0, high) + rng.uniform(-0.012, 0.012, (4, 3))
+            d = c + (0, 0, high) + rng.uniform(-0.028, 0.028, (4, 3))
             faces = [(c[0], c[1], d[1], d[0]), (d[0], d[1], d[2], d[3])]
             shade = [0.86, 0.98]
             if detail:
@@ -309,7 +321,7 @@ class Vineyard(Solids):
             y = float(face(np.array(x), np.array(z)))
             shade = rng.uniform(0.8, 1.15)
             if free(x) and (detail or wide > 0.3):
-                out.append(self.card(CUSHION, (x, y - 0.045, z), wide, wide * 0.85, rng.uniform(-0.2, 0.2), 0.10, 0.9, (shade, shade, shade)))
+                out.append(self.card(CUSHION if rng.random() < 0.6 else WEEDS, (x, y - 0.05, z), wide, wide * 0.8, rng.uniform(-0.3, 0.3), 0.10, 0.8, (shade, shade, shade)))
         # Grass that stands on the coping, in the joints.
         for i in range(4):
             x, high = rng.uniform(-2.3, 2.3), rng.uniform(0.18, 0.38)
@@ -319,6 +331,7 @@ class Vineyard(Solids):
 
     def wall(self, detail, seed, wave=0.05, bulge=(), dip=None, foot=9, ivy=(), cushions=5, moss=0.35, hole=None):
         self.k.dice(seed)
+        self.coped = seed
         a, b = self.k.rng.uniform(0, 6, 2)
 
         def top(x):
@@ -334,10 +347,10 @@ class Vineyard(Solids):
                 out_ = out_ - much * np.exp(-(((x - at) / wide) ** 2) - ((z - up) / 0.42) ** 2)
             return out_
 
-        out = self.stones((-LONG / 2, LONG / 2), top, face, detail, hole=hole, moss=moss)
+        out = self.stones((-LONG / 2, LONG / 2), top, face, detail, hole=hole, moss=moss, bare=dip and (dip[0] - 0.75 * dip[1], dip[0] + 0.75 * dip[1]))
         self.k.dice(seed + 500)
         rng = self.k.rng
-        gaps = [(rng.uniform(-2.2, 2.2), rng.uniform(0.25, 1.15), rng.uniform(0.18, 0.46)) for _ in range(cushions)]
+        gaps = [(rng.uniform(-2.2, 2.2), rng.uniform(0.25, 1.15), rng.uniform(0.16, 0.36)) for _ in range(cushions)]
         out += self.growth(detail, top, face, foot, ivy, gaps, hole)
         out += self.path(detail == 2, hole)
         if dip:
@@ -441,7 +454,7 @@ class Vineyard(Solids):
         rng = k.rng
         x, y, eaves, ridge = (-2.7, 2.7), (3.0, 7.2), 2.55, 4.35
         wall = tuple(np.array(k.colour("stone_rubble")) * (1.02, 0.95, 0.86))
-        wood, out = k.colour("wood_blue", 0.95), []
+        wood, out = k.colour("wood_blue", 0.72), []
         middle = (y[0] + y[1]) / 2
         # Each side in strips, darker at its foot and below the eaves.
         for a, b, side in ((x[0], x[1], "front"), (y[0], y[1], "right"), (x[1], x[0], "back"), (y[1], y[0], "left")):
@@ -455,10 +468,10 @@ class Vineyard(Solids):
                     long, short = (0.46, 0.26) if i % 2 else (0.26, 0.46)
                     a, b = sorted((cx + sx * 0.025, cx - sx * long)), sorted((cy + sy * 0.025, cy - sy * short))
                     out += self.box(a, b, (0.28 * i + 0.01, 0.28 * i + 0.27), self.rock, tuple(self.hues(1)[0] * 1.25), sees=0.8, top=False)
-        out += self.gable(x, y, eaves, ridge, 0.38, self.tiles, k.colour("tile_red_pale", 0.95), 2.3, 0.10, (self.rubble, np.array(wall) * 0.98))
+        out += self.gable(x, y, eaves, ridge, 0.38, self.tiles, k.colour("tile_red", 0.95), 2.3, 0.10, (self.rubble, np.array(wall) * 0.98))
         for i in range(17):
             a = -3.05 + 0.36 * i
-            out += self.log((a, middle, ridge + 0.015), (a + 0.38, middle, ridge + 0.03), 0.105, 6, self.tiles, None, k.colour("tile_red_pale", rng.uniform(0.75, 1.0)), sees=0.8)
+            out += self.log((a, middle, ridge + 0.015), (a + 0.38, middle, ridge + 0.03), 0.105, 6, self.tiles, None, k.colour("tile_red", rng.uniform(0.7, 1.0)), sees=0.8)
         # A few tiles that were replaced, and moss below the ridge on the shady side.
         out += self.box((1.35, 1.87), (middle + 0.35, middle + 0.87), (3.3, 5.05), self.rubble, tuple(np.array(wall) * 0.9), sees=0.8)
         out += self.box((1.27, 1.95), (middle + 0.27, middle + 0.95), (5.05, 5.15), self.rock, tuple(self.stone * 1.2))
@@ -494,7 +507,7 @@ class Vineyard(Solids):
 
     # ---- Tools and vehicles
 
-    def crate(self, fine, at, turn, colour, full, up=0.0):
+    def crate(self, fine, at, turn, colour):
         """Of thin boards, 0.60 by 0.40 by 0.30 m."""
         out = []
         w, d, h, t = 0.60, 0.40, 0.30, 0.018
@@ -503,14 +516,7 @@ class Vineyard(Solids):
             out += self.box((-w / 2, w / 2), (-d / 2, -d / 2 + t), (z, z + high), self.planks, colour, sees=0.8) + self.box((-w / 2, w / 2), (d / 2 - t, d / 2), (z, z + high), self.planks, colour, sees=0.8)
         for x in (-w / 2, w / 2 - t):
             out += self.box((x, x + t), (-d / 2, d / 2), (0.02, h), self.planks, tuple(np.array(colour) * 0.92), sees=0.8)
-        out.append(self.face([(-w / 2, -d / 2, 0.21 if full else 0.03), (w / 2, -d / 2, 0.21 if full else 0.03), (w / 2, d / 2, 0.24 if full else 0.03), (-w / 2, d / 2, 0.24 if full else 0.03)], self.planks, tuple(np.array(colour) * 0.4), sees=0.45))
-        if full and fine:
-            for _ in range(26):
-                x, y = self.k.rng.uniform(-0.25, 0.25), self.k.rng.uniform(-0.15, 0.15)
-                r = self.k.rng.uniform(0.045, 0.075)
-                p = np.array([(x - r, y - r, 0.2), (x + r, y - r, 0.2), (x + r, y + r, 0.2), (x - r, y + r, 0.2), (x, y, 0.2 + 1.7 * r)])
-                n = unit(p - (x, y, 0.17))
-                out.append(shape(p, (p[:, :2] + 1) * 2, n, 0.75, np.array((0.030, 0.016, 0.034)) / 0.2 * self.k.rng.uniform(0.7, 1.6), self.steel, 1, [[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]]))
+        out.append(self.face([(-w / 2, -d / 2, 0.03), (w / 2, -d / 2, 0.03), (w / 2, d / 2, 0.03), (-w / 2, d / 2, 0.03)], self.planks, tuple(np.array(colour) * 0.4), sees=0.45))
         c, s = np.cos(turn), np.sin(turn)
         for corners, _ in out:
             for i in (0, 5):
@@ -522,12 +528,12 @@ class Vineyard(Solids):
     def crates(self, fine, seed):
         self.k.dice(seed)
         rng, out = self.k.rng, []
-        wood = lambda: self.k.colour("planks_raw", rng.uniform(0.62, 1.0))
+        wood = lambda: tuple(np.array(self.k.colour("planks_raw", rng.uniform(0.5, 0.85))) * (0.94, 1, 1.1))
         columns = ((-0.68, 0, 4), (0, 0.02, 5), (0.69, -0.03, 2)) if seed % 2 else ((-0.35, 0, 2), (0.36, 0.05, 3))
         for x, y, count in columns:
             for i in range(count):
-                out += self.crate(fine, (x + rng.normal(0, 0.015), y + rng.normal(0, 0.015), 0.305 * i), rng.normal(0, 0.04), wood(), i == count - 1 and seed % 2)
-        out += self.crate(fine, (0.9 if seed % 2 else -1.1, -0.72, 0), 0.5, wood(), False)
+                out += self.crate(fine, (x + rng.normal(0, 0.015), y + rng.normal(0, 0.015), 0.305 * i), rng.normal(0, 0.04), wood())
+        out += self.crate(fine, (0.9 if seed % 2 else -1.1, -0.72, 0), 0.5, wood())
         return out
 
     def wheel(self, at, radius, wide, tyre, rim, fine, spokes=0):
@@ -577,14 +583,14 @@ class Vineyard(Solids):
         out += self.log((-0.15, -0.68, 0.43), (-0.15, 0.68, 0.43), 0.03, 6, self.iron, None, self.k.colour("rust_dark"))
         out += self.beam((2.25, -0.40, 0.09), (2.25, 0.40, 0.09), 0.045, self.planks, dark)
         for x, y in ((-0.45, 0), (0.25, 0.02)):
-            out += self.crate(fine, (x, y, tilt(x) + 0.03), np.pi / 2, self.k.colour("planks_raw", 0.8), x < 0)
+            out += self.crate(fine, (x, y, tilt(x) + 0.03), np.pi / 2, self.k.colour("planks_raw", 0.65))
         return out
 
     def tractor(self, fine):
         """A narrow one for rows 2.4 m apart: 1.15 m wide, with a roll bar and no cabin. Its nose looks to -x. No make has this one."""
         k = self.k
         k.dice(150)
-        paint, dark, cream = k.colour("steel_oxide", 1.25), k.colour("steel_graphite", 0.7), k.colour("steel_white", 0.72)
+        paint, dark, cream = k.colour("steel_oxide", 1.25), k.colour("steel_graphite", 0.7), k.colour("steel_white", 0.42)
         black = k.colour("rubber")
         # A bonnet that falls to the front, with chamfered edges, as one ring of corners at each place along x.
         out, rings = [], []
@@ -592,7 +598,7 @@ class Vineyard(Solids):
             rings.append([(x, -half, low), (x, -half, high - 0.10), (x, -half + 0.09, high), (x, half - 0.09, high), (x, half, high - 0.10), (x, half, low)])
         for a, b in zip(rings[:-1], rings[1:]):
             for i in range(5):
-                out.append(self.face([a[i], b[i], b[i + 1], a[i + 1]][::-1], self.steel, paint, sees=(0.75, 0.9, 0.97, 0.9, 0.75)[i]))
+                out.append(self.face([a[i], b[i], b[i + 1], a[i + 1]], self.steel, paint, sees=(0.75, 0.9, 0.97, 0.9, 0.75)[i]))
         out.append(self.face([rings[0][i] for i in (0, 5, 4, 3, 2, 1)][::-1], self.steel, paint, sees=0.7))
         out.append(self.face([rings[-1][i] for i in (0, 5, 4, 3, 2, 1)], self.steel, dark, sees=0.6))
         # Grille and lamps, louvres, and a stripe.
@@ -619,7 +625,7 @@ class Vineyard(Solids):
                     for i in range(n):
                         q = 2 * np.pi * i / n
                         way = np.array((np.cos(q), 0, np.sin(q)))
-                        mid = np.array((wx, side * (0.44 if r < 0.4 else 0.45), r)) + way * (r + 0.008)
+                        mid = np.array((wx, side * (0.44 if r < 0.4 else 0.45), r)) + way * (r - 0.004)
                         aside, on = np.array((0, w / 2, 0)), np.array((-np.sin(q), 0, np.cos(q))) * 0.05 * (1 if i % 2 else -1)
                         out += self.beam(mid - aside + on, mid + aside - on, 0.035, *tyre)
             # Mudguards round the rear wheels.
@@ -649,7 +655,7 @@ class Vineyard(Solids):
         # Three-point linkage with a small platform of boards, and two crates on it.
         out += self.box((0.95, 1.62), (-0.48, 0.48), (0.42, 0.47), self.planks, k.colour("planks_grey", 0.9))
         for y in (-0.24, 0.22):
-            out += self.crate(fine, (1.28, y, 0.47), 0.03, k.colour("planks_raw", 0.8), y > 0)
+            out += self.crate(fine, (1.28, y, 0.47), 0.03, k.colour("planks_raw", 0.65))
         return out
 
     # ---- Names
@@ -667,18 +673,18 @@ class Vineyard(Solids):
         return out
 
     def standing(self, number, detail):
-        """The same name on a rough stone that stands by the path, 1.5 m high."""
+        """The same name on a rough stone that stands by the path, 1.6 m high."""
         self.k.dice(160 + number)
         rng, sides, out = self.k.rng, 10, []
         v0, v1 = number / 4 + 0.03, (number + 1) / 4 - 0.03
         x = np.array([-1.15, -1.22, -1.12, -0.75, 0.1, 0.85, 1.14, 1.2, 1.16]) + rng.normal(0, 0.05, 9)
-        z = np.array([-0.5, 0.35, 0.95, 1.22, 1.36, 1.27, 0.95, 0.4, -0.5]) + np.r_[0, rng.normal(0, 0.05, 7), 0]
+        z = np.array([-0.5, 0.35, 1.10, 1.44, 1.60, 1.50, 1.12, 0.4, -0.5]) + np.r_[0, rng.normal(0, 0.05, 7), 0]
         front, back = [(a, -0.13, b) for a, b in zip(x, z)], [(a * 0.96, 0.2, b * 0.97) for a, b in zip(x, z)]
         colour = tuple(self.stone * 1.15)
         out += [self.face(front[::-1], self.rock, colour, 1.7, 0.82), self.face(back, self.rock, colour, 1.7, 0.7)]
         for a, b, c, d in zip(front[:-1], front[1:], back[1:], back[:-1]):
             out.append(self.face([b, a, d, c], self.rock, tuple(self.stone * rng.uniform(1.0, 1.25)), sees=0.9))
-        p = [(-1.0, -0.137, 0.45), (1.0, -0.137, 0.45), (1.0, -0.137, 0.95), (-1.0, -0.137, 0.95)]
+        p = [(-1.0, -0.137, 0.74), (1.0, -0.137, 0.74), (1.0, -0.137, 1.24), (-1.0, -0.137, 1.24)]
         out.append(shape(p, [[0.02, v1], [0.98, v1], [0.98, v0], [0.02, v0]], (0, -1, 0), 0.85, colour, self.carved, 1, [[0, 1, 2], [0, 2, 3]]))
         out += [self.card(GRASS if i % 2 else WEEDS, (a, -0.25, -0.08), 0.7, rng.uniform(0.3, 0.5), rng.uniform(-0.3, 0.3), 0.08) for i, a in enumerate((-1.0, -0.4, 0.5, 1.05))]
         return out
@@ -698,6 +704,14 @@ def letters(words):
     mesh.loop_triangles.foreach_get("vertices", t)
     bpy.data.objects.remove(thing)
     return (v.reshape(-1, 3)[t.reshape(-1, 3)][..., :2] / 0.70).astype(float)
+
+
+def outside(one):
+    """What is solid and round, with all its triangles counterclockwise as its normals have it. `log` turns them the other way."""
+    c, t = one
+    flat = np.cross(c[t[:, 1], :3] - c[t[:, 0], :3], c[t[:, 2], :3] - c[t[:, 0], :3])
+    wrong = ((flat * c[t][:, :, 5:8].sum(1)).sum(-1) < 0) & (c[t[:, 0], 13] > 0)
+    return c, np.where(wrong[:, None], t[:, ::-1], t)
 
 
 def sheared(one, slope):
@@ -720,10 +734,11 @@ def make(k):
         "end_down": lambda d: v.end(d, -1),
     }
     for name, make_one in walls.items():
-        level = [together(make_one(detail)) for detail in (2, 1, 0)]
-        for slope in SLOPES.get(name, (0, 4, 8)):
+        # Nobody comes nearer than 8 m to a wall, and the first shape is gone at 6. So it is the middle one, without bevels.
+        middle, far = (together(make_one(detail)) for detail in (1, 0))
+        for slope in SLOPES[name]:
             for sign in (1, -1) if slope else (1,):
-                kinds[f"wall_{name}_{sign * slope:+03d}"] = [sheared(one, sign * slope / 100) for one in level]
+                kinds[f"wall_{name}_{sign * slope:+03d}"] = [sheared(one, sign * slope / 100) for one in (middle, middle, far)]
     three = lambda one: [together(one(d)) for d in (2, 1, 0)]
     kinds["stairs"] = three(v.stairs)
     kinds["hut"] = whole(lambda fine: together(v.hut(fine)))
@@ -732,7 +747,7 @@ def make(k):
     kinds["cart"], kinds["tractor"] = whole(lambda fine: together(v.cart(fine))), whole(lambda fine: together(v.tractor(fine)))
     for i in range(len(NAMES)):
         slab = together(v.slab(i))
-        for slope in range(-10, 11, 2):
+        for slope in (-9, -7, -5, -3, 3, 5, 7, 9):
             kinds[f"slab_{i}_{slope:+03d}"] = [sheared(slab, slope / 100)] * 3
         kinds[f"name_{i}"] = three(lambda d: v.standing(i, d))
-    return kinds
+    return {name: [one and outside(one) for one in three] for name, three in kinds.items()}

@@ -152,7 +152,7 @@ class Works:
         self.concrete, self.stained, self.plastic = k.surface("concrete_clean"), k.surface("concrete_stained"), k.surface("plastic_worn")
         self.zinc = k.colour("galvanised")
 
-    def show(self, name, corners, sees=0.9, paint=(1, 1, 1), part=(0, 1), both=False, normal=None):
+    def show(self, name, corners, sees=0.9, paint=(1, 1, 1), part=(0, 1), normal=None):
         """A picture on a face: lower left, lower right, upper right, upper left. `part` is from where to where of its width."""
         sheet, left, top, right, bottom = self.pictures[name]
         e = 1.5 / 1024
@@ -161,10 +161,7 @@ class Works:
         c = np.asarray(corners, float)
         n = np.cross(c[1] - c[0], c[3] - c[0]) if normal is None else np.asarray(normal, float)
         n = n / np.linalg.norm(n)
-        out = [shape(c, uv, n, sees, paint, sheet, 1, [[0, 1, 2], [0, 2, 3]])]
-        if both:
-            out.append(shape(c, uv, -n, sees, paint, sheet, 1, [[0, 2, 1], [0, 3, 2]]))
-        return out
+        return [shape(c, uv, n, sees, paint, sheet, 1, [[0, 1, 2], [0, 2, 3]])]
 
     def disc(self, name, centre, right, up, radius, sees=0.9, sides=8):
         """A round picture, with its front to right x up."""
@@ -194,10 +191,14 @@ class Works:
         return [shape(place, uv, np.concatenate([out, out]), shade, self.zinc if colour is None else colour, sheet, 1, t)]
 
     def panel(self, a, b, c, d, sheet, colour, sees=0.85, back=None):
-        """A face, and what one sees of it from behind."""
+        """A face, and what one sees of it from behind. The game draws both sides of all faces, so two in one plane would flicker:
+        the one behind is 3 cm off."""
         out = [self.s.face([a, b, c, d], sheet, colour, None, sees)]
         if back is not None:
-            out.append(self.s.face([d, c, b, a], sheet, tuple(np.array(colour) * 0.9), None, back))
+            a, b, c, d = (np.asarray(one, float) for one in (a, b, c, d))
+            n = np.cross(b - a, d - a)
+            off = 0.03 * n / np.linalg.norm(n)
+            out.append(self.s.face([d - off, c - off, b - off, a - off], sheet, tuple(np.array(colour) * 0.9), None, back))
         return out
 
     def rail(self, a, b, posts, high=1.05, colour=None, middle=True, thick=0.045):
@@ -279,7 +280,7 @@ class Works:
                         out.append(s.face([(x - w, y - 0.20, z + SEAT - 0.07), (x + w, y - 0.20, z + SEAT - 0.07), (x + w, y - 0.20, z + SEAT), (x - w, y - 0.20, z + SEAT)], self.plastic, own, None, 0.8 * light))
                         back = [(x - w, y + 0.19, z + SEAT - 0.03), (x + w, y + 0.19, z + SEAT - 0.03), (x + 0.86 * w, y + 0.27, z + SEAT + 0.37), (x - 0.86 * w, y + 0.27, z + SEAT + 0.37)]
                         out.append(s.face(back, self.plastic, own, None, light))
-                        out.append(s.face(back[::-1], self.plastic, own, None, 0.6 * light))
+                        out.append(s.face([(a, b + 0.025, c) for a, b, c in back[::-1]], self.plastic, own, None, 0.6 * light))
                     out += self.bar((x0, y + 0.05, z + SEAT - 0.10), (x1, y + 0.05, z + SEAT - 0.10), 0.05, grey, sees=0.4 * light)
                 else:
                     # The same shells as a picture: seats, and backs. A picture's grey of 0.2 takes the paint as it is.
@@ -292,10 +293,10 @@ class Works:
         # Below the rows: one sees it from behind, between the frames.
         below = rise + 0.10
         out.append(s.face([(half, 0.1, front - below), (-half, 0.1, front - below), (-half, depth, height - below), (half, depth, height - below)], self.stained, k.colour("concrete_stained", 0.8), None, 0.28))
-        # The back: sheets above, open below, with a band of dirt where they end.
-        low = 2.7
-        out += self.panel((half, depth, low), (-half, depth, low), (-half, depth, top), (half, depth, top), self.sheet, k.colour("steel_blue_pale"), 0.85, 0.35)
-        out.append(s.face([(half, depth + 0.02, low - 0.12), (-half, depth + 0.02, low - 0.12), (-half, depth + 0.02, low + 0.10), (half, depth + 0.02, low + 0.10)], self.steel, blue, None, 0.7))
+        # The back: sheets above, open below, with a band of dirt where they end. They stand off the last step, which ends at `depth`.
+        low, wall = 2.7, depth + 0.05
+        out += self.panel((half, wall, low), (-half, wall, low), (-half, wall, top), (half, wall, top), self.sheet, k.colour("steel_blue_pale"), 0.85, 0.35)
+        out.append(s.face([(half, depth + 0.08, low - 0.12), (-half, depth + 0.08, low - 0.12), (-half, depth + 0.08, low + 0.10), (half, depth + 0.08, low + 0.10)], self.steel, blue, None, 0.7))
         # The roof falls to the back: sheets, what one sees from below, and its edge.
         y0, y1, z0, z1 = 0.12 * depth, depth + 0.4, top + 0.9, top
         out.append(s.face([(-half, y0, z0), (half, y0, z0), (half, y1, z1), (-half, y1, z1)], self.sheet, k.colour("steel_grey", 1.05), None, 1.0))
@@ -345,9 +346,9 @@ class Works:
             for turn in (-0.6, 0.6):
                 out += self.horn((x + turn * 0.6, y0 + 0.35, z0 - 0.62), (np.sin(turn), -0.45, -0.75), 0.24)
             out += self.bar((x, y0 + 0.4, z0 - 0.1), (x, y0 + 0.4, z0 - 0.6), 0.05, grey)
-            out += self.bar((half - 0.3, depth + 0.12, -0.6), (half - 0.3, depth + 0.12, z1 - 0.1), 0.11, k.colour("zinc", 0.75), sees=0.7)
+            out += self.bar((half - 0.3, depth + 0.16, -0.6), (half - 0.3, depth + 0.16, z1 - 0.1), 0.11, k.colour("zinc", 0.75), sees=0.7)
         if number % 2 == 0:
-            out += self.show("tribune", [(2.0, depth + 0.05, 4.2), (-2.0, depth + 0.05, 4.2), (-2.0, depth + 0.05, 5.0), (2.0, depth + 0.05, 5.0)])
+            out += self.show("tribune", [(2.0, depth + 0.10, 4.2), (-2.0, depth + 0.10, 4.2), (-2.0, depth + 0.10, 5.0), (2.0, depth + 0.10, 5.0)])
         return together(out)
 
     def end(self, stand, way):
@@ -355,10 +356,12 @@ class Works:
         _, _, rows, tread, front, rise, top = sizes(stand)
         depth, height, s, k = stand[4], stand[5], self.s, self.k
         out, pale, blue = [], k.colour("steel_blue_pale", 0.95), k.colour("steel_blue")
-        for x, order, sees in ((0.03 * way, way, 0.8), (-0.03 * way, -way, 0.4)):
+        slope = lambda y: front + (height - rise + 0.02 - front) * min(y / (depth - tread), 1)
+        for x, order, sees in ((-0.03 * way, -way, 0.4),):
             for line in ([(0, -0.6), (depth, -0.6), (depth, height), (depth - tread, height - rise + 0.02), (0, front)], [(depth - 2 * tread, height), (depth, height), (depth, top), (depth - 2 * tread, top)]):
                 face = [(x, y, z) for y, z in line]
                 out.append(s.face(face if order > 0 else face[::-1], self.sheet, pale, None, sees))
+        out += self.weathered(way, depth, slope, height, top, depth - 2 * tread)
         # The rail up the side.
         a, b = np.array((0, 0.05, front)), np.array((0, depth - tread, height - rise))
         out += self.rail(a, b, 7, 1.1, k.colour("steel_white", 0.9))
@@ -368,6 +371,48 @@ class Works:
             face = [(x, y0, top + 0.52), (x, y1, top - 0.38), (x, y1, top + 0.02), (x, y0, top + 0.92)]
             out.append(s.face(face if order > 0 else face[::-1], self.steel, blue, None, 0.9))
         return together(out)
+
+    def weathered(self, way, depth, slope, height, top, screen):
+        """The outside of a stand's end: sheets of about 1.1 m beside each other, no two as faded, with streaks from the rain below
+        each edge, dirt from the ground, strips over the seams, and bolts that have rusted."""
+        k, out, rng = self.k, [], np.random.default_rng([28, 7, way + 1, int(10 * depth)])
+        pale, dirt, rust = np.array(k.colour("steel_blue_pale", 0.95)), np.array(k.colour("concrete_stained", 0.42)), np.array(k.colour("rust", 0.8))
+        wide, count, x = self.k.wide(self.sheet), round(depth / 1.1), 0.03 * way
+        edges = np.linspace(0, depth, count + 1)
+
+        def strip(y0, y1, levels, sheet, off=0.0):
+            """From below: how high at both sides, the colour, and how much sky it sees."""
+            c = np.array([(x + off * way, y, z) for low, high, *_ in levels for y, z in ((y0, low), (y1, high))])
+            paint = np.repeat([one[2] for one in levels], 2, 0)
+            sees = np.repeat([one[3] for one in levels], 2)[:, None]
+            t = [w for i in range(0, 2 * len(levels) - 2, 2) for w in ([i, i + 1, i + 3], [i, i + 3, i + 2])]
+            uv = np.column_stack([way * c[:, 1], -c[:, 2]]) / wide
+            out.append(shape(c, uv, (way, 0, 0), sees, paint, sheet, 1, t if way > 0 else [w[::-1] for w in t]))
+
+        for i, (y0, y1) in enumerate(zip(edges[:-1], edges[1:])):
+            own = pale * rng.uniform(0.76, 1.08)
+            own = own + (own.mean() - own) * rng.uniform(0, 0.25)
+            soiled = lambda share: own * (1 - share) + dirt * share
+            # Below the steps, and beside the last rows up to the roof.
+            for low, high in (((-0.6, -0.6), (slope(y0), slope(y1))),) + ((((height, height), (top, top)),) if y0 > screen - 0.6 else ()):
+                rise = max(high[0] - low[0], 0.1), max(high[1] - low[1], 0.1)
+                at = lambda share: (low[0] + rise[0] * share, low[1] + rise[1] * share)
+                foot = 0.75 if low[0] < 0 else 0.30
+                ran = rng.uniform(0.18, 0.45)
+                strip(y0, y1, [(*at(0), soiled(foot), 0.62), (*at(0.22), soiled(0.20), 0.75), (*at(0.62), own, 0.8), (*at(1), soiled(ran), 0.8)], self.sheet)
+                # A streak or two, darkest where the water comes over the edge.
+                for _ in range(rng.integers(1, 4)):
+                    y, w, end = rng.uniform(y0 + 0.1, y1 - 0.25), rng.uniform(0.07, 0.22), rng.uniform(0.15, 0.65)
+                    part = lambda share: tuple(low[n] + rise[n] * share for n in (0, 1))
+                    strip(y, y + w, [(*(min(part(end)),) * 2, soiled(0.1), 0.78), (*(min(part(0.98)),) * 2, soiled(0.88), 0.72)], self.sheet, 0.006)
+            if i:
+                # The strip over the seam, and its bolts.
+                end = slope(y0) - 0.02
+                strip(y0 - 0.045, y0 + 0.045, [(-0.6, -0.6, soiled(0.8), 0.6), (end * 0.4, end * 0.4, own * 0.72, 0.75), (end, end, own * 0.80, 0.8)], self.steel, 0.022)
+                for z in np.arange(0.45, end - 0.1, 1.5):
+                    strip(y0 - 0.022, y0 + 0.022, [(z, z, rust, 0.75), (z + 0.045, z + 0.045, rust, 0.75)], self.steel, 0.030)
+                    strip(y0 - 0.016, y0 + 0.016, [(z - 0.32, z - 0.32, soiled(0.3), 0.75), (z, z, rust * 0.8 + own * 0.2, 0.75)], self.steel, 0.027)
+        return out
 
     # ---- Over the road. x goes to the right for whoever comes, and y ahead.
 
@@ -448,7 +493,7 @@ class Works:
             for i in range(round(2 * half / 4)):
                 wide = 2 * half / round(2 * half / 4)
                 x0 = -half + i * wide
-                out += self.show("mesh", [(x0, y, up + high), (x0 + wide, y, up + high), (x0 + wide, y, up + high + 1.0), (x0, y, up + high + 1.0)], 0.85, both=True)
+                out += self.show("mesh", [(x0, y, up + high), (x0 + wide, y, up + high), (x0 + wide, y, up + high + 1.0), (x0, y, up + high + 1.0)], 0.85)
             out += self.bar((-end, y, up + high + 1.0), (end, y, up + high + 1.0), 0.06, grey)
         for i in range(bays + 1 if level else 0):
             x = -half + 2 * half * i / bays
@@ -491,10 +536,10 @@ class Works:
                 share = (i + 0.5) / 9
                 y, up = a[1] + (b[1] - a[1]) * share, z + rise * (i + 1) / 10
                 step = [(lane - 0.4, y - 0.14, up), (lane + 0.4, y - 0.14, up), (lane + 0.4, y + 0.14, up), (lane - 0.4, y + 0.14, up)]
-                out += [s.face(step, self.steel, grey, None, 0.55), s.face(step[::-1], self.steel, grey, None, 0.3)]
+                out.append(s.face(step, self.steel, grey, None, 0.5))
             if not level:
                 slope = [(lane - 0.4, a[1], a[2]), (lane + 0.4, a[1], a[2]), (lane + 0.4, b[1], b[2]), (lane - 0.4, b[1], b[2])]
-                out += [s.face(slope, self.steel, grey, None, 0.45), s.face(slope[::-1], self.steel, grey, None, 0.35)]
+                out.append(s.face(slope, self.steel, grey, None, 0.42))
             # Where one turns.
             y = (sign * 1.05, sign * 1.85)
             out += s.box((x0, x1), (min(y), max(y)), (z + rise - 0.08, z + rise), self.steel, grey, sees=0.5)
@@ -507,7 +552,7 @@ class Works:
                     out += self.bar((a, y0, n), (a, y1, n), 0.045, grey, sees=0.7)
                 continue
             for n in range(2, sheets + 1):
-                out += self.show("mesh", [(a, y0, n - 0.02), (a, y1, n - 0.02), (a, y1, n + 0.98), (a, y0, n + 0.98)], 0.8, part=(0, 0.93), both=True)
+                out += self.show("mesh", [(a, y0, n - 0.02), (a, y1, n - 0.02), (a, y1, n + 0.98), (a, y0, n + 0.98)], 0.8, part=(0, 0.93))
         roof = [(x0 - 0.25, y0 - 0.25, top + 2.5), (x1 + 0.25, y0 - 0.25, top + 2.5), (x1 + 0.25, y1 + 0.25, top + 2.62), (x0 - 0.25, y1 + 0.25, top + 2.62)]
         return out + self.panel(*roof, self.sheet, k.colour("steel_blue_pale"), 1.0, 0.45)
 

@@ -6,7 +6,7 @@ service.py, and look to +x. All names are made up, and so are the numbers, which
 """
 import numpy as np
 
-from kits.service import Canvas, Paint, Vehicle, box_of, lofted, pillow, rim_picture, spread, tower, tube
+from kits.service import Canvas, Paint, Vehicle, box_of, lofted, rim_picture, spread, tower, tube
 from lib.files import SIDE
 from lib.shapes import shape, together, unit
 from lib.solids import FOOT, Solids
@@ -185,7 +185,7 @@ class Port(Solids):
         return c + (c @ (0.2126, 0.7152, 0.0722) - c) * grey + np.array((0.03, 0.03, 0.028)) * grey
 
     def container(self, f, look, up, letter, seed, below, level, is_top):
-        """One of a stack. `look` is 0 from near, 1 from further away, 2 for one of the rows behind, and 3 from afar."""
+        """One of a stack. `look` is 0 from very near, 1 from near, 1.5 from further away, where little pictures don't follow the folds, 2 for one of the rows behind, and 3 from afar."""
         rng = np.random.default_rng(seed)
         x0, y0 = -LONG / 2 + 0.35 * (rng.random() - 0.5) * (level > 0), -DEEP / 2
         x1, y1, z1 = x0 + LONG, y0 + DEEP, up + HIGH
@@ -275,25 +275,29 @@ class Port(Solids):
                         f.box((a - 0.04, a + 0.04), (y0 - 0.010, y0), (c - 0.028, c + 0.028), self.steel, (0.03, 0.03, 0.03), 0.2, "f")
             for x in (-1.03, 1.03):
                 f.box((x - 0.18, x + 0.18), (y0 - 0.003, y0), (up + 0.02, up + 0.135), self.steel, (0.06, 0.06, 0.06), 0.25, "f")
-        # Its line, its number, and rust.
+        # Its line, its number, and rust. The dice are its own, so that no picture moves when the game goes from one shape to the next.
+        rng = np.random.default_rng((seed, 1))
         pale = np.array(self.k.colour("steel_white", 0.86 if letter != "w" else 0.95))
         ink = pale if letter != "w" else np.array(self.k.colour("steel_blue", 0.8)) if rng.random() < 0.5 else np.array(self.k.colour("steel_graphite", 0.9))
-        line = int(rng.integers(6))
+        # Neighbours belong to others: `seed` has the stack in its thousands, and how high it is.
+        line = (seed // 1000 + 2 * (seed % 1000)) % 6
         if below is None or rng.random() < 0.72:
             a = x0 + LONG / 2 + rng.uniform(-2.6, 1.6)
             laid(f"line{line}", a - 2.3, a + 2.3, up + 0.86, up + 2.01, ink * 0.92, is_deep)
         if look < 3:
-            laid(f"code{line}", x1 - 2.45, x1 - 0.55, up + 2.02, up + 2.29, ink, is_deep)
+            laid(f"code{line}", x1 - 2.45, x1 - 0.55, up + 2.02, up + 2.29, ink, look < 1.5)
         if look < 2:
-            laid("weights", x1 - 1.35, x1 - 0.55, up + 1.32, up + 1.92, ink, is_deep)
-        for i in range(int(rng.integers(1, 4)) if look < 2 else 1):
+            laid("weights", x1 - 1.35, x1 - 0.55, up + 1.32, up + 1.92, ink, look < 1.5)
+        edge, tall = rng.random(), rng.uniform(0.2, 0.42)
+        if look < 3:
+            # Along the lower rail it is worst. Each half has another part of the picture.
+            laid("edge0" if edge < 0.5 else "edge1", x0 + 0.2, x1 - 0.2, up + b, up + b + tall, self.brown * 0.85, look < 1.5, 0.006)
+        many = int(rng.integers(1, 4))
+        for i in range(many if look < 2 else 1):
             a, wide = x0 + rng.uniform(1.2, LONG - 1.2), rng.uniform(0.35, 1.0)
             z = up + b + rng.uniform(0.25, 1.0)
             tall = min(wide * rng.uniform(0.9, 1.3), z1 - t - z)
             laid(f"rust{int(rng.integers(4))}", a - wide / 2, a + wide / 2, z, z + tall, self.brown * rng.uniform(0.75, 1.15), is_deep, 0.007 + 0.002 * i)
-        if look < 3:
-            # Along the lower rail it is worst. Each half has another part of the picture.
-            laid("edge0" if rng.random() < 0.5 else "edge1", x0 + 0.2, x1 - 0.2, up + b, up + b + rng.uniform(0.2, 0.42), self.brown * 0.85, is_deep, 0.006)
         if look == 0 and rng.random() < 0.6:
             a = x0 + rng.uniform(2.0, 6.0)
             laid("scratch", a, a + rng.uniform(2.5, 4), up + 0.4, up + 0.8, np.array(self.k.colour("steel_grey", 0.75)), is_deep, 0.005)
@@ -317,7 +321,7 @@ class Port(Solids):
                 for i in range(3):
                     slab((y[0] + 0.09, y[1] - 0.09), (low + 0.12 + step * i, low + 0.02 + step * (i + 1)), -0.045, -0.02, self.steel, base * 0.97, light, side + ("tufb" if look == 0 else ""))
         slab((-0.014, 0.014), (low, high), -0.05, -0.03, self.steel, (0.10, 0.10, 0.10), light, side)
-        if look == 3:
+        if look >= 2:
             for y in (-0.83, -0.30, 0.30, 0.83):
                 slab((y - 0.022, y + 0.022), (low, high), -0.03, 0.0, self.steel, np.array(self.k.colour("galvanised", 0.8)), light, side)
             return
@@ -354,9 +358,9 @@ class Port(Solids):
             card((y - wide / 2, y + wide / 2), (z, z + wide * 1.1), MARKS[f"rust{int(rng.integers(4))}"], self.marks, self.brown * 0.2)
 
     def stack(self, letters, seed, is_front):
-        """From below to above, as three shapes."""
+        """From below to above, as three shapes. Nobody comes so near to the rows behind that their first shape shows."""
         out = []
-        for look in ((0, 1, 3) if is_front else (2, 2, 3)):
+        for look in ((1, 1.5, 3) if is_front else (3, 2, 3)):
             f = Faces(self.k)
             for level, letter in enumerate(letters):
                 self.container(f, look, PITCH * level, letter, 1000 * seed + level, letters[level - 1] if level else None, level, level == len(letters) - 1)
@@ -437,13 +441,16 @@ class Port(Solids):
             profile = [(0, r), (0.03, r + 0.006), (0.04, r - 0.004), (0.28, r - 0.004), (0.29, r + 0.010), (0.32, r + 0.010), (0.33, r - 0.004), (0.56, r - 0.004), (0.57, r + 0.010), (0.60, r + 0.010), (0.61, r - 0.004), (0.85, r - 0.004), (0.86, r + 0.006), (0.88, r)]
         else:
             profile = [(0, r), (0.88, r)] if level == 2 else [(0, r), (0.29, r), (0.305, r + 0.01), (0.32, r), (0.57, r), (0.585, r + 0.01), (0.60, r), (0.88, r)]
-        self.round(f, (x, y, z), profile, (16, 11, 7)[level], self.steel, colour, "lid")
+        self.round(f, (x, y, z), profile, (13, 9, 6)[level], self.steel, colour, "lid")
         if level < 2:
             # Rust that ran down from its lid.
-            q = self.k.rng.uniform(3.6, 5.6)
-            u0, v0, u1, v1 = np.array(MARKS["rust1"], float) / SIDE
-            a = np.linspace(q - 0.5, q + 0.5, 5)
-            p = np.array([[(x + (r + 0.014) * np.cos(b), y + (r + 0.014) * np.sin(b), z + h) for b in a] for h in (0.35, 0.86)])
+            q, reach, low, i, is_bare = self.k.rng.uniform((3.4, 0.2, 0.2, 0, 0), (6.0, 0.6, 0.62, 4, 1))
+            if is_bare > 0.65:
+                return
+            u0, v0, u1, v1 = np.array(MARKS[f"rust{int(i)}"], float) / SIDE
+            u0, u1 = (u0, u1) if is_bare > 0.3 else (u1, u0)
+            a = np.linspace(q - reach, q + reach, 5)
+            p = np.array([[(x + (r + 0.014) * np.cos(b), y + (r + 0.014) * np.sin(b), z + h) for b in a] for h in (low, 0.86)])
             u = np.linspace(u0, u1, 5)
             f.add(np.stack([p[0, :-1], p[0, 1:], p[1, 1:], p[1, :-1]], 1), self.marks, self.brown * 0.2, 0.75,
                   np.stack([np.stack([u[:-1], np.full(4, v1)], -1), np.stack([u[1:], np.full(4, v1)], -1), np.stack([u[1:], np.full(4, v0)], -1), np.stack([u[:-1], np.full(4, v0)], -1)], 1))
@@ -545,7 +552,7 @@ class Port(Solids):
         else:
             h0 = h1 = h
         f.add(np.stack([at(a, outer, h0), at(a, inner, h0), at(b, inner, h1), at(b, outer, h1)], 1)[:, ::-1], self.steel, zinc * 0.9, 0.85, normal=(0, 0, 1))
-        f.add(np.stack([at(a, outer, h0), at(a, inner, h0), at(b, inner, h1), at(b, outer, h1)], 1) - (0, 0, 0.03), self.steel, zinc * 0.5, 0.35, normal=(0, 0, -1))
+        f.add(np.stack([at(a, outer, h0), at(a, inner, h0), at(b, inner, h1), at(b, outer, h1)], 1) - (0, 0, 0.03), self.steel, zinc * 0.5, 0.35, normal=(0, -1, 0))
         a, b, low, top = q[:-1:step][:n], b, z[:-1:step][:n], z[:-1:step][:n] + step * high / count
         band = lambda r, d0, d1: np.stack([at(b, r, top + d0), at(a, r, low + d0), at(a, r, low + d1), at(b, r, top + d1)], 1)
         for r in ((outer, inner) if level == 0 else (outer,)):
@@ -570,7 +577,7 @@ class Port(Solids):
         for i in range(2):
             top = [at(end[i + 1], outer, high), at(end[i], outer, high), at(end[i], inner, high), at(end[i + 1], inner, high)]
             f.add([top], self.steel, zinc * 0.9, 0.9, normal=(0, 0, 1))
-            f.add([np.array(top[::-1]) - (0, 0, 0.06)], self.steel, zinc * 0.5, 0.3, normal=(0, 0, -1))
+            f.add([np.array(top[::-1]) - (0, 0, 0.06)], self.steel, zinc * 0.5, 0.3, normal=(0, -1, 0))
             for d0, d1 in ((-0.10, 0.12), (1.03, 1.08)):
                 rail = [at(end[i + 1], outer, high + d0), at(end[i], outer, high + d0), at(end[i], outer, high + d1), at(end[i + 1], outer, high + d1)]
                 f.add([rail, rail[::-1]], self.steel, zinc, 0.85)

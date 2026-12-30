@@ -29,6 +29,7 @@ Whoever wants to change something here asks the thread that coordinates, since o
 - `Vertex.surface` has the number of its sheet, 12 to 59, in the bits 16 to 23 while the share in the bits 24 to 31 is 0. 0 is none. Low, Medium and High don't look at it.
 - The shader works out where on the wall a point is from its place in the world and the wall's direction. The scan gives structure, relief and dirt, and the vertex the colour, which Photo makes calmer.
 - `surfaces.txt` has a row for each: number, name, how many m of the wall a sheet covers, how deep its relief is in m, and how rough it is from 0 to 1.
+- `tones.txt` says what a surface makes of a wall's own colour: `paint` has faded in the sun and goes for each surface that isn't listed, `own` is clay, stone or timber, whose reds and browns stay, and a colour of `colours.txt` with a share is mixed in. `backend/shaders/scans.py` puts it into the shaders.
 
 ## Kits and places
 

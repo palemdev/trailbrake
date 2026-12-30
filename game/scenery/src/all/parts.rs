@@ -31,7 +31,7 @@ impl Part {
     /// What stands before a garden and in its beds. The lawn stays.
     pub const HEDGES: u16 = 2048;
     pub const CHAPEL: u16 = 4096;
-    /// Their posts and leaves. The bare soil below them stays.
+    /// Their posts and leaves, and the bare soil below them.
     pub const VINES: u16 = 8192;
     /// All of them.
     pub const ALL: u16 = 16383;
@@ -74,6 +74,8 @@ pub enum When {
     Old,
     /// Only while kits replace some of it.
     New,
+    /// The same, and only while lamps shine: what glows in lamps that kits replace. By day a kit's own glass is there alone.
+    Dark,
 }
 
 impl Piece {
@@ -127,6 +129,9 @@ impl Piece {
 pub fn leave_out(pieces: &mut Vec<Piece>, left_out: u16) {
     if left_out & Part::PLAIN == 0 {
         pieces.retain(|piece| piece.when != When::New);
+    }
+    if left_out & Part::LAMPS == 0 {
+        pieces.retain(|piece| piece.when != When::Dark);
     }
     let mut rest = Vec::new();
     for piece in pieces.iter_mut().filter(|piece| piece.has(left_out)) {

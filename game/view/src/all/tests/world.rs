@@ -1,6 +1,6 @@
 //! Scenery, slopes, walls and what tells the driver of the car's motion.
 
-use tb_types::{Barrier, Ground, Material, Surface};
+use tb_types::{Barrier, Ground, Material, Surface, Weather};
 
 use super::*;
 
@@ -120,8 +120,9 @@ fn draws_only_pieces_that_can_be_seen() {
 fn only_photo_leaves_out_what_kits_replace() {
     let mut viewer = viewer_of(&car());
     let place = |number: i32, when: When| Placed { mesh: Mesh(number), origin: vec3(30.0, 0.0, 0.0), radius: 5.0, level: 0.0, casts: true, flags: 0, when };
-    viewer.set_scenery(vec![place(100, When::Always), place(101, When::Old), place(102, When::New)]);
-    let mut seen = |quality: Quality, has_kits: bool| {
+    viewer.set_scenery(vec![place(100, When::Always), place(101, When::Old), place(102, When::New), place(103, When::Dark)]);
+    let mut seen = |hour: f64, quality: Quality, has_kits: bool| {
+        viewer.set_sky(hour, Weather::Dry);
         viewer.set_quality(quality);
         viewer.set_woods(Woods { has_kits, ..Default::default() });
         let picture = look(&mut viewer, &at_rest(), FRAME);
@@ -130,8 +131,11 @@ fn only_photo_leaves_out_what_kits_replace() {
         seen.dedup();
         seen
     };
-    assert!(seen(Quality::Photo, false) == [100, 101] && seen(Quality::High, true) == [100, 101]);
-    assert!(seen(Quality::Photo, true) == [100, 102]);
+    for hour in [15.0, 23.0] {
+        assert!(seen(hour, Quality::Photo, false) == [100, 101] && seen(hour, Quality::High, true) == [100, 101]);
+    }
+    // The lamps' own glass shines by night, but by day it would stand in the glass of the kit.
+    assert!(seen(15.0, Quality::Photo, true) == [100, 102] && seen(23.0, Quality::Photo, true) == [100, 102, 103]);
 }
 
 /// What hides much comes first, which spares the graphics card what is behind it. What one sees through keeps its order, or

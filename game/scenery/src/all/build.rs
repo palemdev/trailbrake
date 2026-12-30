@@ -394,6 +394,15 @@ impl Builder {
         }
     }
 
+    /// The same for what glows in the dark in place of a lamp that kits replace. It is of no part, or it would go with that lamp.
+    pub fn finish_dark(self, pieces: &mut Vec<Piece>) {
+        let from = pieces.len();
+        self.finish_as(false, 0, pieces);
+        for piece in pieces.iter_mut().skip(from) {
+            piece.when = When::Dark;
+        }
+    }
+
     fn finish_as(mut self, casts: bool, flags: u32, pieces: &mut Vec<Piece>) {
         if self.indices.is_empty() {
             return;

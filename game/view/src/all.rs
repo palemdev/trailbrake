@@ -184,6 +184,8 @@ pub enum When {
     Old,
     /// Only while `Woods::has_kits`.
     New,
+    /// The same, and only while lamps shine.
+    Dark,
 }
 
 /// What one frame shows apart from the HUD.
@@ -710,7 +712,7 @@ impl Viewer {
 
     /// The scenery with its trees, in the order in which each part hides much of the next.
     fn scenery_draws(&self, draws: &mut Vec<Draw>, views: &Views, shadows: Option<&Shadows>) {
-        let mut shown = scenery::shown(&self.scenery, self.quality == Quality::Photo && self.woods.has_kits, self.quality, views, shadows);
+        let mut shown = scenery::shown(&self.scenery, [self.quality == Quality::Photo && self.woods.has_kits, self.day.shine > 0.0], self.quality, views, shadows);
         draws.append(&mut shown.upright);
         woods::draws(draws, &self.woods, &self.grown, self.quality, views, shadows);
         draws.append(&mut shown.ground);

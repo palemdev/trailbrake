@@ -213,7 +213,7 @@ fn pieces_are_sound() {
     let track = oval();
     let scene = read_scene(super::scene::FULL, track.info().length).unwrap();
     let mut told = vec![0.0];
-    let pieces = super::pieces_told(&track, &scene, |share| told.push(share));
+    let pieces = super::pieces_told(&track, &scene, true, |share| told.push(share));
     // The line of the loading screen goes by it.
     assert!(told.windows(2).all(|pair| pair[1] >= pair[0]) && told.len() > 10 && told[told.len() - 1] == 1.0);
     for flags in [0, Draw::LEAVES, Draw::GLASS] {
@@ -321,15 +321,19 @@ fn what_is_left_out_leaves_the_rest() {
     let before = super::pieces(&track, &scene);
     let count = |pieces: &[Piece], which: &dyn Fn(&Piece) -> bool| pieces.iter().filter(|piece| which(piece)).map(|piece| piece.shape.indices.len() / 3).sum::<usize>();
     // What is only there for photographs goes where none lie on walls, and stays where they do.
-    let (plain, photo) = (count(&before, &|piece| piece.when != When::New), count(&before, &|piece| piece.when == When::New));
-    assert!(plain > 0 && photo > 0);
+    let is = |piece: &Piece, when: &[When]| when.contains(&piece.when);
+    let own = |piece: &Piece| is(piece, &[When::Always, When::Old]);
+    let (plain, photo, dark) = (count(&before, &own), count(&before, &|piece| is(piece, &[When::New])), count(&before, &|piece| is(piece, &[When::Dark])));
+    assert!(plain > 0 && photo > 0 && dark > 0);
     for left_out in [0, Part::TYRES, Part::ALL, Part::ALL | Part::PLAIN] {
         let mut pieces = before.clone();
         leave_out(&mut pieces, left_out);
         let gone = before.iter().flat_map(|piece| piece.parts()).filter(|part| part & left_out != 0).count();
         let more = if left_out & Part::PLAIN != 0 { photo } else { 0 };
-        assert!((gone > 0) == (left_out > 0) && count(&pieces, &|piece| piece.when != When::New) == plain);
-        assert!(count(&pieces, &|piece| piece.when != When::Old) + gone == plain + more);
+        assert!((gone > 0) == (left_out > 0) && count(&pieces, &own) == plain);
+        assert!(count(&pieces, &|piece| is(piece, &[When::Always, When::New])) + gone == plain + more);
+        // Lamps glow in the dark, whoever made them.
+        assert!(count(&pieces, &|piece| is(piece, &[When::Dark])) == if left_out & Part::LAMPS != 0 { dark } else { 0 });
     }
 }
 

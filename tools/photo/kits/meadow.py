@@ -7,7 +7,6 @@ see as an edge. places/rabenkamm/meadow.py says how to place them.
 """
 import numpy as np
 
-from lib.files import EARTH
 from lib.growing import BLADES, Growing
 from lib.kit import SIDE
 from lib.shapes import shape, together, unit
@@ -268,7 +267,7 @@ class Meadow:
                 for ring in range(last):
                     a, b = 1 + ring * around, 1 + (ring + 1) * around
                     t += [q for i in range(around) for q in ([a + i, a + (i + 1) % around, b + (i + 1) % around], [a + i, b + (i + 1) % around, b + i])]
-                parts.append(shape(p, p[:, :2] / 0.9 + 4, unit(p - foot + (0, 0, 0.12)), 0.85, np.array(self.k.colour("earth_wet")) * 1.25, EARTH, 1, t))
+                parts.append(shape(p, p[:, :2] / 0.9 + 4, unit(p - foot + (0, 0, 0.12)), 0.85, np.array(self.k.colour("earth_wet")) * 1.25, self.k.surface("plaster_rough"), 1, t))
             out.append(together(parts))
         return [*out, None]
 

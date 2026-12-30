@@ -16,6 +16,26 @@ NEAR = 24
 VINES = 1.6
 
 
+# Where other groups have something that no meadow grows on: their yards along the lap (from, to, side, near, far behind the wall in m),
+# squares in the world (x and y from and to), and the stream with 5 m to both sides.
+YARDS = ((910, 982, -1, 2, 50), (2676, 2706, -1, 8, 38))
+SQUARES = ((-240, -35, 392, 565), (-75, 50, 265, 350), (-262, -230, 580, 612))
+STREAM, BANK = ((-75, 310), (-66, 352), (-32, 388), (-12, 440), (-15, 480), (-30, 560), (-22.2, 602), (-24.5, 621.8), (-26.8, 642), (-62, 735)), 5
+
+
+def others(land):
+    """Their places on the grid."""
+    out, (x, y) = np.zeros(land.shape, bool), np.moveaxis(land.grid, -1, 0)
+    for begin, end, side, near, far in YARDS:
+        out |= (land.at >= begin) & (land.at <= end) & (land.side == side) & (land.behind > near) & (land.behind < far)
+    for left, right, low, high in SQUARES:
+        out |= (x > left) & (x < right) & (y > low) & (y < high)
+    for a, b in zip(np.array(STREAM[:-1], float), np.array(STREAM[1:], float)):
+        share = np.clip(((land.grid - a) @ (b - a)) / ((b - a) @ (b - a)), 0, 1)
+        out |= np.hypot(*np.moveaxis(land.grid - a - share[..., None] * (b - a), -1, 0)) < BANK
+    return out
+
+
 def level(land, xy, wide):
     """The plane that fits the land in a square best: its height in the middle, its slope, where it rises to, and how far the land is
     off it at most."""
@@ -60,7 +80,7 @@ def placed(land, names, xy, fit, wide, times, sizes, bright):
 
 def place(land):
     rng, out = land.rng, []
-    taken = land.stands_on | land.built
+    taken = land.stands_on | land.built | others(land)
     vines = land.vine_rows()
     if vines:
         # No tufts in the rows, which are another group's.

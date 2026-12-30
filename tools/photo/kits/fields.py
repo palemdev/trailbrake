@@ -18,7 +18,9 @@ SLOPES = (0, 5, 10, 15, 20)
 HALF = SIDE // 2
 LONG = 12.0  # m of a hedge, and of its picture, which is 3 m high
 # For each look: how high, how deep, how even its top is, and how many of its sprays stand out.
-LOOKS = {"a": (1.75, 1.3, 0.10, 0.10), "b": (2.45, 1.9, 0.30, 0.26)}
+LOOKS = {"a": (1.75, 1.3, 0.07, 0.10), "b": (2.35, 1.9, 0.17, 0.26), "c": (2.35, 1.9, 0.20, 0.30)}
+# b and c are as high at their ends, so that they go on in each other.
+WAVES = {"a": ((1, 0.6, 0.4), (3, 0.4, 2.0), (7, 0.3, 1.0)), "b": ((1, 1.0, 2.2), (2, 0.5, 0.3), (5, 0.3, 1.9)), "c": ((1, 0.8, 5.0), (3, 0.6, 1.0), (4, 0.35, 4.0))}
 
 light = lambda screen: np.where(screen <= 0.04045, screen / 12.92, ((screen + 0.055) / 1.055) ** 2.4)
 
@@ -105,8 +107,8 @@ class Fields(Solids):
         """How high and how deep it is along its length. It is the same at both ends, so that pieces go on in each other."""
         tall, deep, uneven, _ = LOOKS[look]
         q = x / LONG * 2 * np.pi
-        wave = 0.5 * np.sin(2 * q + 1) + 0.35 * np.sin(5 * q + 2.6) + 0.25 * np.sin(9 * q)
-        start = 0.5 * np.sin(1) + 0.35 * np.sin(2.6)
+        wave = sum(much * np.sin(n * q + at) for n, much, at in WAVES[look])
+        start = sum(much * np.sin(n * np.pi + at) for n, much, at in WAVES[look])
         return tall * (1 + uneven * (wave - start)), deep * (1 + 0.6 * uneven * np.sin(3 * q + 0.5))
 
     def sprays(self, look, count, size, colour, out_by=0.0):
@@ -151,16 +153,34 @@ class Fields(Solids):
             u1 = u0 + (b - a) / LONG
             ua, ub = 0.002 + 0.996 * u0, 0.002 + 0.996 * u1
             for sign in (-1, 1):
-                y0, y1 = sign * deep * 0.50, sign * deep * 0.30
-                c = [(a, y0, 0), (b, y0, 0), (b, y0, 1.3), (a, y0, 1.3), (b, y1, 3), (a, y1, 3)]
+                # Upright, and then leaning towards the other side, so that from the side there is one edge and not two.
+                y0, y1, z0 = sign * deep * 0.48, sign * deep * 0.08, 0.60 * LOOKS[look][0]
+                c = [(a, y0, 0), (b, y0, 0), (b, y0, z0), (a, y0, z0), (b, y1, 3), (a, y1, 3)]
                 v = [(row + 1 - z / 3 * 0.99 - 0.005) / 4 for _, _, z in c]
                 uv = [(q, w) for q, w in zip((ua, ub, ub, ua, ub, ua), v)]
                 n = unit(np.array([(0, sign, 0.15)] * 2 + [(0, sign * 0.9, 0.5)] * 2 + [(0, sign * 0.5, 1)] * 2, float))
                 t = np.array([[0, 1, 2], [0, 2, 3], [3, 2, 4], [3, 4, 5]])
                 out.append(shape(c, uv, n, np.array([0.72, 0.72, 0.9, 0.9, 1, 1])[:, None], colour, sheet, 1, t if sign < 0 else t[:, ::-1]))
-            tall = self.outline(look, np.array([a, b]) % LONG if long > LONG else np.array([a, b]))[0] * 0.90
-            c = [(a, -deep * 0.42, tall[0]), (b, -deep * 0.42, tall[1]), (b, deep * 0.42, tall[1]), (a, deep * 0.42, tall[0])]
+            tall = self.outline(look, np.array([a, b]))[0] * 0.72
+            c = [(a, -deep * 0.36, tall[0]), (b, -deep * 0.36, tall[1]), (b, deep * 0.36, tall[1]), (a, deep * 0.36, tall[0])]
             out.append(shape(c, [(ua, 0.985), (ub, 0.985), (ub, 0.765), (ua, 0.765)], (0, 0, 1), 0.95, colour, sheet, 1, [[0, 1, 2], [0, 2, 3]]))
+        # Its two ends, a piece of the same picture.
+        for sign in (-1, 1):
+            c = [(sign * long / 2 * 0.985, y, z) for y, z in ((-deep * 0.5, 0), (deep * 0.5, 0), (deep * 0.34, LOOKS[look][0] * 0.95), (-deep * 0.34, LOOKS[look][0] * 0.95))]
+            v0, v1 = row / 4 + 0.249, (row + 1 - LOOKS[look][0] * 0.8 / 3) / 4
+            uv = [(0.3, v0), (0.3 + deep / LONG, v0), (0.3 + deep / LONG, v1), (0.3, v1)]
+            out.append(shape(c, uv, (sign, 0, 0.3), np.array([0.7, 0.7, 0.95, 0.95])[:, None], colour, sheet, 1, [[0, 1, 2], [0, 2, 3]] if sign > 0 else [[0, 2, 1], [0, 3, 2]]))
+        return out
+
+    def ends(self, look, count, size, colour):
+        """Leaves around its two ends, which would be cut straight."""
+        k, out = self.k, []
+        for c, t in self.sprays(look, count, size, colour):
+            c = c.copy()
+            middle = c[:, 0].mean()
+            c[:, 0] += np.sign(middle) * LONG / 2 - middle + k.rng.uniform(-0.15, 0.2) * np.sign(middle)
+            c[:, 1] *= 0.8
+            out.append((c, t))
         return out
 
     def hedges(self):
@@ -177,7 +197,7 @@ class Fields(Solids):
             for a, b, za, zb in zip(x[:-1], x[1:], high[:-1], high[1:]):
                 for c in ([(a, -y, -0.3), (b, -y, -0.3), (b, -y, zb), (a, -y, za)], [(b, y, -0.3), (a, y, -0.3), (a, y, za), (b, y, zb)], [(a, -y, za), (b, -y, zb), (b, y, zb), (a, y, za)]):
                     core.append(self.face(c, dark, k.colour("hedge", 0.55), sees=0.45))
-            near[look] = (core, self.sprays(look, 1000 if look == "a" else 1300, 0.42, colour))
+            near[look] = (core, self.sprays(look, 480, 0.60, colour) + self.ends(look, 30, 0.5, colour))
             # For the picture, it goes on at its ends.
             thick = together(core + self.sprays(look, 7000, 0.36, colour) + self.sprays(look, 1200, 0.30, colour, 0.06))
             whole = together([thick] + [(np.concatenate([thick[0][:, :1] + by, thick[0][:, 1:]], 1), thick[1]) for by in (-LONG, LONG)])
@@ -190,12 +210,12 @@ class Fields(Solids):
         self.whole_far = k.sheets[-1]
         for look in LOOKS:
             core, leaves = near[look]
-            middle = together(core + self.sprays(look, 330, 0.72, colour))
-            fine, plain = together(core + leaves), self.body(look, far, (1.0, 1.0, 1.0))
-            distant = together(plain + self.sprays(look, 46, 0.75, colour * 0.92))
+            middle = together(core + self.sprays(look, 190, 0.95, colour) + self.ends(look, 14, 0.7, colour))
+            fine, plain = together(core + leaves), self.body(look, far, (1.3, 1.3, 1.3))
+            distant = together(plain + self.sprays(look, 40, 0.75, colour * 0.92) + self.ends(look, 8, 0.8, colour * 0.92))
             for slope in SLOPES:
                 kinds[f"hedge_{look}_{slope}"] = [leaning(one, slope) for one in (fine, middle, distant)]
-            kinds["hedge_far_" + look] = [together(self.body(look, far, (1.0, 1.0, 1.0), 2, 2 * LONG, 2))] * 3
+            kinds["hedge_far_" + look] = [together(self.body(look, far, (1.3, 1.3, 1.3), 2, 2 * LONG, 2))] * 3
         return kinds
 
     # ---- Fence and gate

@@ -7,14 +7,14 @@ use race::MOST_CARS;
 use math::{blend, clamp, divide_or, vec3, Vec3, FORWARD};
 use tb_types::DT;
 
-use super::circuit::{bend, Circuit, TARGETS};
+use super::circuit::{bend, Circuit, CORRIDORS, TARGETS};
 use super::future::{Future, Rival, CRAWLS, STEP, STEPS};
 use super::pilot::{close_guessed, is_near, is_wrong_way, TURNS_IN_GUESSED};
 use super::Form;
 
 /// Between two cars that are beside each other, between their sides in m, while neither moves across and while one does.
 const APART: f64 = 0.5;
-const APART_MOVING: f64 = 0.8;
+const APART_MOVING: f64 = 0.65;
 /// Cars that are beside each other, or will be so soon in s, each keep to their side of a line between them, with so much
 /// from it to a car's side in m, and more beside somebody who doesn't say what they are up to. They do so for so long
 /// ahead, and are free again bit by bit over the next seconds.
@@ -58,7 +58,7 @@ const BEHIND: usize = 3;
 /// What counts besides the way that is made, in m: getting past a car, staying off the line for each m, and changing
 /// one's mind, which costs much more while a move is under way: a car that swerves to and fro is slow, and nobody beside
 /// it knows where it goes. The last two are for the roadster, and as many times more as `Form::vigour` says.
-const PAST: f64 = 6.0;
+const PAST: f64 = 12.0;
 const OFF_LINE: f64 = 0.4;
 const CHANGE: f64 = 2.5;
 const CHANGE_MOVING: f64 = 15.0;
@@ -88,8 +88,8 @@ const CHANGE_LAPPED: f64 = 26.0;
 const LETS_BY: f64 = 2.0;
 /// Defending a place is worth so many m, against somebody this close behind in m, while so many m are left until the
 /// brakes at least and at most.
-const GUARD: f64 = 6.0;
-const GUARD_GAP: f64 = 22.0;
+const GUARD: f64 = 10.0;
+const GUARD_GAP: f64 = 35.0;
 const GUARD_ROOM: (f64, f64) = (60.0, 220.0);
 /// For each m/s at the end.
 const SPEED_WORTH: f64 = 1.2;
@@ -115,10 +115,8 @@ const HURRY_LATER: f64 = 1.32;
 /// So many ways are looked at a tick before the others.
 const SHORTLISTED: usize = 4;
 
-/// Each target stands for a part of the road, by shares of the width from right to left, and its way uses all of that to bend
-/// evenly. With the whole road for each, all lanes became the same way, and a quicker car was held up. Where a part is
-/// narrower, the bends cost more speed.
-pub(super) const PARTS: [(f64, f64); TARGETS] = [(0.0, 1.0), (0.0, 0.5), (0.0, 0.65), (0.15, 0.85), (0.35, 1.0), (0.5, 1.0)];
+/// Each target stands for a part of the road, by shares of the width from right to left, matching `circuit::CORRIDORS`.
+pub(super) const PARTS: [(f64, f64); TARGETS] = CORRIDORS;
 /// Of `driver::even_out`: the rounds, and so many stations stay as they are at both ends.
 const ROUNDS: usize = 6;
 const ENDS: usize = 16;
@@ -287,6 +285,7 @@ impl Way {
         }
         let first = (circuit.station(own.distance) + count - ENDS) % count;
         let (from, to) = PARTS[self.target];
+        let ramp = ((0.75 * speed / spacing) as usize).max(1);
         room.offsets.clear();
         room.rooms.clear();
         for k in 0..all {
@@ -294,15 +293,24 @@ impl Way {
             let (right, left) = circuit.room(i);
             let part = (blend(right, left, from), blend(right, left, to));
             room.offsets.push(self.offsets[i]);
+            let step_k = k.saturating_sub(ENDS);
+            let r_s = if step_k < ramp {
+                let s = step_k as f64 / ramp as f64;
+                s * s * (3.0 - 2.0 * s)
+            } else {
+                1.0
+            };
+            let low_k = if low != f64::MIN && low > own.offset + 0.8 { blend(own.offset, low, r_s) } else { low };
+            let high_k = if high != f64::MAX && high < own.offset - 0.8 { blend(own.offset, high, r_s) } else { high };
             room.rooms.push(if !is_beside || k < ENDS || k > ENDS + until {
                 part
-            } else if low > high {
+            } else if low_k > high_k {
                 // With others on both sides, the middle between them.
-                let middle = clamp(0.5 * (low + high), right, left);
+                let middle = clamp(0.5 * (low_k + high_k), right, left);
                 (middle, middle)
             } else {
-                let (low, high) = (clamp(low, right, left), clamp(high, right, left));
-                (clamp(part.0, low, high), clamp(part.1, low, high))
+                let (low_k, high_k) = (clamp(low_k, right, left), clamp(high_k, right, left));
+                (clamp(part.0, low_k, high_k), clamp(part.1, low_k, high_k))
             });
         }
         driver::even_out(&circuit.course, first, &room.rooms, &mut room.offsets, &mut room.points, fixed, ROUNDS);
@@ -320,14 +328,22 @@ impl Way {
         let near = circuit.station(own.distance);
         let speed = own.speed.max(8.0);
         let (until, free) = ((SIDE_TIME * speed / spacing) as usize, (FREE_TIME * speed / spacing) as usize + 1);
+        let ramp = ((0.75 * speed / spacing) as usize).max(1);
         for k in 0..until + free {
             let i = (near + k) % count;
             let (right, left) = circuit.room(i);
             // The road's edges come first, and with others on both sides the middle between them.
             let kept = if low > high { 0.5 * (low + high) } else { clamp(self.offsets[i], low, high) };
+            let target = clamp(kept, right, left);
             let share = (k.saturating_sub(until)) as f64 / free as f64;
-            let held = 1.0 - share * share * (3.0 - 2.0 * share);
-            self.offsets[i] += held * (clamp(kept, right, left) - self.offsets[i]);
+            let mut held = 1.0 - share * share * (3.0 - 2.0 * share);
+            // If `sides` asks for a large shift (e.g. pulling down to the inside kerb before turn-in), ramp it in
+            // smoothly instead of putting a vertical kink right under the front wheels.
+            if (target - own.offset).abs() > 0.8 && k < ramp {
+                let s = k as f64 / ramp as f64;
+                held *= s * s * (3.0 - 2.0 * s);
+            }
+            self.offsets[i] += held * (target - self.offsets[i]);
         }
     }
 }
@@ -353,8 +369,11 @@ pub(super) fn sides(circuit: &Circuit, own: &Situation, way: &Way) -> (f64, f64)
         if rival.waits_behind(length) {
             continue;
         }
+        let is_racing_guess = rival.is_racing_guess();
         let half = 0.5 * width
             + match rival.future.is_guess {
+                true if is_racing_guess && rival.gap <= 0.0 => 0.35,
+                true if is_racing_guess => SIDE_GAP_GUESSED,
                 true if rival.gap > 0.0 => SIDE_GAP_AHEAD,
                 true => SIDE_GAP_GUESSED,
                 false => SIDE_GAP,
@@ -384,7 +403,7 @@ pub(super) fn sides(circuit: &Circuit, own: &Situation, way: &Way) -> (f64, f64)
         let its_speed = if may_stop { soon_slow.min(rival.speed) } else { rival.speed };
         let is_near = rival.gap - length < KEEPS_ITS_SIDE * (own.speed - its_speed);
         let is_soon_beside = is_near && aside.abs() > width && !is_wrong_way(rival.speed);
-        let keeps_away = rival.future.is_guess && rival.gap > 0.0 && (is_beside || is_soon_beside);
+        let keeps_away = rival.future.is_guess && !is_racing_guess && rival.gap > 0.0 && (is_beside || is_soon_beside);
         if !(is_beside || keeps_away) || aside.abs() < 0.7 * width {
             continue;
         }
@@ -395,14 +414,37 @@ pub(super) fn sides(circuit: &Circuit, own: &Situation, way: &Way) -> (f64, f64)
             continue;
         }
         // A stranger who comes nearer doesn't look, so it makes room for where they will be.
+        // When beside a racing person entering a bend on the inside, hug our inside edge cleanly instead of waiting
+        // in mid-track until their turn-in reaches us.
         let comes = if rival.future.is_guess { rival.drift(SOON) } else { 0.0 };
-        let comes = if aside > 0.0 { clamp(comes, -aside, 0.0) } else { clamp(comes, 0.0, -aside) };
+        let opens = if is_racing_guess && rival.gap < -0.5 { 2.0 } else { 0.0 };
+        let comes = if aside > 0.0 { clamp(comes, -aside, opens) } else { clamp(comes, -opens, -aside) };
         let middle = own.offset + 0.5 * (aside + comes);
+        let inside_cap = if is_racing_guess && rival.gap.abs() < length + 1.0 {
+            let apex_off = circuit.targets[0][circuit.station(own.distance + (own.speed * 1.4).min(55.0))];
+            if aside > 0.0 && apex_off < own.offset - 1.0 {
+                Some((f64::MIN, right.min(left - half)))
+            } else if aside < 0.0 && apex_off > own.offset + 1.0 {
+                Some((left.max(right + half), f64::MAX))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         // Nobody is pushed off the road.
         if aside > 0.0 {
-            high = high.min(middle.min(left - half).max(right + half) - half);
+            let mut bound = middle.min(left - half).max(right + half) - half;
+            if let Some((_, cap)) = inside_cap {
+                bound = bound.min(cap);
+            }
+            high = high.min(bound);
         } else {
-            low = low.max(middle.max(right + half).min(left - half) + half);
+            let mut bound = middle.max(right + half).min(left - half) + half;
+            if let Some((cap, _)) = inside_cap {
+                bound = bound.max(cap);
+            }
+            low = low.max(bound);
         }
     }
     (low, high)
@@ -441,7 +483,7 @@ pub(super) fn guard(book: &Book, own: &Situation, way: &Way) -> Option<(usize, u
         return None;
     }
     let (right, left) = circuit.room(bend);
-    Some((if circuit.targets[0][bend] > 0.5 * (left + right) { 4 } else { 2 }, bend))
+    Some((if circuit.targets[0][bend] > 0.5 * (left + right) { 5 } else { 1 }, bend))
 }
 
 /// How far a target is off the line on the way ahead, in m.
@@ -586,6 +628,19 @@ impl Desk {
         // Before that, one that has only begun to move there doesn't keep it yet.
         let is_there = !is_moving || (own.offset - circuit.targets[way.target][near]).abs() < width;
         let is_kept = is_kept && (is_there || brakes);
+        // Track which side (-1.0 right, +1.0 left, 0.0 none) this way has cleanly earned right of way on beside each
+        // racing person. Only grant it if this target actually keeps to that side rather than cutting across the rival.
+        let mut earned_side = [0.0_f64; MOST_CARS];
+        for (idx, rival) in own.rivals.iter().enumerate() {
+            if rival.is_racing_guess() && rival.gap.abs() < length && (own.offset - rival.offset).abs() > width + 0.15 {
+                let side = (own.offset - rival.offset).signum();
+                let keeps_side = (side < 0.0 && way.target != 0 && way.target != 4 && way.target != 5)
+                    || (side > 0.0 && way.target != 0 && way.target != 1 && way.target != 2);
+                if keeps_side {
+                    earned_side[idx] = side;
+                }
+            }
+        }
         for step in 1..STEPS + 1 {
             // All are compared where they are as the step begins.
             let time = (step - 1) as f64 * STEP;
@@ -593,7 +648,9 @@ impl Desk {
             let k = (past as usize).min(self.speeds.len() - 2);
             let planned = blend(self.speeds[k], self.speeds[k + 1], clamp(past - k as f64, 0.0, 1.0));
             let stretch = self.spots[k + BEHIND].spacing / spacing;
-            let offset = way.offsets[(near + past as usize) % count];
+            let station = (near + past as usize) % count;
+            let offset = way.offsets[station];
+            let (right, left) = circuit.room(station);
             let mut towed: f64 = 0.0;
             for other in &self.others {
                 let (its, its_offset, _) = other[step - 1];
@@ -611,23 +668,67 @@ impl Desk {
             // The same distances as `pilot::look` keeps.
             let mut lost = None;
             let mut most_behind = |rival: &Rival, gap: f64, its_speed: f64| {
+                if rival.is_racing_guess() {
+                    let lost = *lost.get_or_insert_with(|| circuit.brakes_lose(own.distance + made, speed));
+                    let bends_pad = 0.2 * circuit.turn_takes(own.distance + made, speed) * speed;
+                    return rival.most_behind_racing(&form, lost, bends_pad, speed, time, made);
+                }
                 if rival.future.is_guess {
                     return form.follow(gap, its_speed, speed, true);
                 }
                 let lost = *lost.get_or_insert_with(|| circuit.brakes_lose(own.distance + made, speed));
                 rival.most_behind_told(&form, lost, speed, time, made)
             };
-            for (rival, other) in own.rivals.iter().zip(&self.others) {
-                let (its, its_offset, its_speed) = other[step - 1];
-                let (gap, aside) = (its - made, (its_offset - offset).abs());
+            for (idx, (rival, other)) in own.rivals.iter().zip(&self.others).enumerate() {
+                let (its, mut its_offset, its_speed) = other[step - 1];
+                let gap = its - made;
                 if rival.stands && rival.is_passed(circuit, &way.offsets, own.distance, 0.0, ROUND) {
                     continue;
                 }
                 if rival.waits_behind(length) {
                     continue;
                 }
+                let racing_guess = rival.is_racing_guess();
+                // Only earn right of way on a target that actually runs beside the rival here (not when transitioning
+                // back onto `way 0` while still laterally offset from a rival who is already on `way 0`).
+                let target_off = circuit.targets[way.target][station];
+                if racing_guess
+                    && earned_side[idx] == 0.0
+                    && gap > 0.5 * length
+                    && (its_offset - offset).abs() > width + 0.25
+                    && (its_offset - target_off).abs() > width + 0.25
+                {
+                    earned_side[idx] = (offset - its_offset).signum();
+                }
                 let apart = if is_moving || rival.future.is_moving { APART_MOVING } else { APART };
+                // When we have earned right of way on a side beside a racing person and there is room for both cars on
+                // the track, model a fair rival leaving a car's width on our earned side rather than turning through us,
+                // including right after we clear their nose at the apex so completing the pass isn't penalized as a cut.
+                let has_right = racing_guess && earned_side[idx] != 0.0 && (left - right) >= 2.0 * width + 0.6;
+                let right_ahead = if speed > its_speed + 1.5 { length + 3.0 } else { length + 1.5 };
+                if has_right && gap < right_ahead && gap > -(length + 6.0) {
+                    let room_for_both = width + apart + 0.05;
+                    let side = earned_side[idx];
+                    if side < 0.0 && offset + width + 0.30 <= left {
+                        its_offset = its_offset.max((offset + room_for_both).min(left));
+                    } else if side > 0.0 && offset - width - 0.30 >= right {
+                        its_offset = its_offset.min((offset - room_for_both).max(right));
+                    }
+                }
+                let aside = (its_offset - offset).abs();
                 if aside > width + apart + rival.wide {
+                    if has_right {
+                        continue;
+                    }
+                    // For a racing person, the step loop itself already simulates our real braked trajectory every 0.2 s;
+                    // projecting forward at unbraked `speed * soon` for 2.4 s hallucinated crashes 55 m before corners.
+                    if racing_guess {
+                        let is_behind = gap > 0.6 * length && gap < 26.0;
+                        if is_behind && rival.shuts(time, offset, width) && (its_offset - offset).abs() < width + 1.2 {
+                            wanted = wanted.min(most_behind(rival, gap, its_speed));
+                        }
+                        continue;
+                    }
                     // `pilot::look` will brake for a stranger who turns in, so there is no way past them here. It begins with
                     // that before it is there, and those behind it have to know.
                     let is_close = !is_wrong_way(rival.speed) && gap < close_guessed(length, speed, rival.speed);
@@ -635,7 +736,8 @@ impl Desk {
                         let (its, its_offset, _) = rival.after(time + soon);
                         let there = made + speed * soon;
                         let offset = way.offsets[(near + (there / spacing) as usize) % count];
-                        (is_close && soon < TURNS_IN_GUESSED || is_near(length, its - there, speed, rival.speed))
+                        (is_close && soon < TURNS_IN_GUESSED && its - there < length + 10.0
+                            || is_near(length, its - there, speed, rival.speed))
                             && (its_offset - offset).abs() < width + 0.2 + rival.wide
                     };
                     let is_behind = rival.future.is_guess && gap > 0.6 * length;
@@ -647,9 +749,13 @@ impl Desk {
                 // An opponent behind knows this way, and has to look out for itself, but not a leader. Somebody who defended
                 // feared one whose way came near the apex, swerved off its lane on the brakes, and slid off the road.
                 let looks_out = is_kept && !rival.future.is_guess && !rival.laps && rival.gap < -0.6 * length;
+                // Compare against this way at the rival's station, not our own offset far back around a bend.
+                let own_at_rival = way.offsets[circuit.station(own.distance + rival.gap)];
+                let same_lane =
+                    (rival.offset - own.offset).abs() < width || (rival.offset - own_at_rival).abs() < width + 0.4;
                 if gap.abs() < length + 0.3 {
-                    // Right behind a car, on its way, braking is enough.
-                    if rival.gap > 0.6 * length && (rival.offset - own.offset).abs() < width && gap > 0.0 {
+                    // Right behind a car on the same way, braking is enough.
+                    if rival.gap > 0.6 * length && same_lane && gap > 0.0 {
                         wanted = wanted.min(most_behind(rival, gap, its_speed));
                         cost += 1.0;
                     } else if !looks_out {
@@ -663,13 +769,13 @@ impl Desk {
                     }
                 } else if gap > 0.0 {
                     let most = most_behind(rival, gap, its_speed);
-                    if (rival.offset - own.offset).abs() > width {
+                    if !same_lane && (rival.speed < CRAWLS || rival.gap < 35.0) {
                         cost += HURRY * (gentle(rival.future.is_guess).min(planned) - most).max(0.0);
                     }
                     wanted = wanted.min(most);
                 } else if !(looks_out && brakes)
                     && gap > -(length + CUT_GAP + CUT_TIME * (its_speed - speed).max(0.0))
-                    && (rival.offset - own.offset).abs() > width
+                    && !same_lane
                 {
                     // It would have to brake for the car that comes across.
                     cost += 0.5 * CLASH;
@@ -693,6 +799,12 @@ impl Desk {
                 let its = other[STEPS].0;
                 let worth = if rival.laps { -PAST } else { PAST };
                 score += worth * clamp((made - its + length) / (2.0 * length), 0.0, 1.0);
+                // Reward closing on a rival within striking distance so the AI pulls out of the rear-bumper shadow
+                // early instead of waiting behind them at 20 m.
+                if !rival.laps && rival.gap < 30.0 {
+                    let closed = (rival.gap - (its - made)).max(0.0);
+                    score += (0.35 * closed).min(PAST);
+                }
             }
         }
         (score, future)

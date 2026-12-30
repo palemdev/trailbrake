@@ -11,10 +11,14 @@ use track::{Centre, Track};
 
 use super::Form;
 
-/// The ways to drive: 0 is the practised line, and the others are lanes from the right edge to the left one.
+/// The ways to drive: 0 is the practised line, and the others are corridors from the right edge to the left one.
 pub(super) const TARGETS: usize = 6;
-/// Where the lanes are, by the half of the width that a car's middle has.
+/// Where the lanes sit on straights, by the half of the width that a car's middle has.
 const LANES: [f64; TARGETS - 1] = [-1.0, -0.5, 0.0, 0.5, 1.0];
+/// Each target's share of the usable width from right to left. The outer corridors stay strictly apart so two cars
+/// side by side never share the same space, and defending on 1 or 5 always covers the inside.
+pub(super) const CORRIDORS: [(f64, f64); TARGETS] =
+    [(0.0, 1.0), (0.0, 0.38), (0.10, 0.55), (0.20, 0.80), (0.45, 0.90), (0.62, 1.0)];
 /// From the edge of the asphalt to a car's side in m.
 const MARGIN: f64 = 0.38;
 /// Of `Circuit::brakes_lose`. With all that the bend takes, they braked too early for each other.
@@ -32,6 +36,8 @@ pub struct Circuit {
     pub(super) line: PractisedLine,
     /// The offset of each target at each station.
     pub(super) targets: Vec<Vec<f64>>,
+    /// The usable right and left asphalt limits for a car's middle at each station.
+    edges: Vec<(f64, f64)>,
     /// How far apart the stations are.
     spacing: f64,
     /// How tight the line bends at each station in 1/m, and how high it is there in m.
@@ -57,9 +63,14 @@ impl Circuit {
 
     fn with(track: Arc<Track>, car: &Car, course: Course, limits: Limits, line: PractisedLine) -> Circuit {
         let margin = 0.5 * limits.width + MARGIN;
+        let edges: Vec<(f64, f64)> = course
+            .stations
+            .iter()
+            .map(|station| (lane_at(station, -1.0, margin), lane_at(station, 1.0, margin)))
+            .collect();
         let mut targets = vec![line.offsets.clone()];
-        for lane in LANES {
-            targets.push(course.stations.iter().map(|station| lane_at(station, lane, margin)).collect());
+        for (idx, &lane) in LANES.iter().enumerate() {
+            targets.push(corridor_lane(&course, &edges, lane, CORRIDORS[idx + 1]));
         }
         let (count, spacing) = (course.stations.len(), course.length / course.stations.len() as f64);
         let at = |k: usize| course.stations[k % count].position + course.stations[k % count].left * line.offsets[k % count];
@@ -71,7 +82,7 @@ impl Circuit {
         };
         let bends = (0..count).map(bend).collect();
         let heights = (0..count).map(|i| at(i).z).collect();
-        Circuit { form: Form::of(&limits), limits, car: car.clone(), track, course, line, targets, spacing, bends, heights }
+        Circuit { form: Form::of(&limits), limits, car: car.clone(), track, course, line, targets, edges, spacing, bends, heights }
     }
 
     pub fn track(&self) -> &Track {
@@ -116,14 +127,17 @@ impl Circuit {
 
     /// The offsets between which a car's middle may be at a station.
     pub(super) fn room(&self, station: usize) -> (f64, f64) {
-        (self.targets[1][station], self.targets[TARGETS - 1][station])
+        self.edges[station]
     }
 
-    /// The share of the grip that there is beside the line. What practice has found holds only near it.
+    /// The share of the grip that there is beside the line. Straight-line braking off the line keeps the practised
+    /// grip; inside actual bends, cap off-line grip safely below full practised grip so bumpy corners never run wide.
     pub(super) fn grip(&self, station: usize, offset: f64, share: f64) -> f64 {
         let learned = self.line.grips[station];
         let away = clamp((offset - self.line.offsets[station]).abs(), 0.0, 1.0);
-        share * math::blend(learned, learned.min(1.0), away)
+        let in_bend = clamp((self.bends[station] - 0.003) / 0.007, 0.0, 1.0);
+        let off = math::blend(learned, learned.min(1.06), in_bend);
+        share * math::blend(learned, off, away)
     }
 
     /// For each target, the greatest speed at each station from which all that follows can still be made.
@@ -147,6 +161,11 @@ impl Circuit {
         let height = |distance: f64| self.heights[self.station(distance)];
         let down = GRAVITY * (height(distance) - height(distance + ahead)) / ahead;
         (BEND_TAKES * takes, down.max(0.0))
+    }
+
+    /// How tight the line bends at this distance in 1/m.
+    pub(super) fn bend_at(&self, distance: f64) -> f64 {
+        self.bends[self.station(distance)]
     }
 
     /// What a turn at this speed on the line takes from the brakes, from 0 to 1.
@@ -192,6 +211,27 @@ fn lane_at(station: &Station, lane: f64, margin: f64) -> f64 {
     let (low, high) = (margin - station.width_right, station.width_left - margin);
     // A road that is narrower than a car has only one lane.
     0.5 * (low + high) + 0.5 * lane * (high - low).max(0.0)
+}
+
+/// A smooth racing line inside a corridor of the usable track width, starting from `lane` on straights.
+fn corridor_lane(course: &Course, edges: &[(f64, f64)], lane: f64, (from, to): (f64, f64)) -> Vec<f64> {
+    let share = 0.5 * (lane + 1.0);
+    let mut bases = Vec::with_capacity(course.stations.len());
+    let mut stations = Vec::with_capacity(course.stations.len());
+    for (station, &(right, left)) in course.stations.iter().zip(edges) {
+        let low = math::blend(right, left, from);
+        let high = math::blend(right, left, to);
+        let base = clamp(math::blend(right, left, share), low, high);
+        bases.push(base);
+        stations.push(Station {
+            position: station.position + station.left * base,
+            width_right: (base - low).max(0.0),
+            width_left: (high - base).max(0.0),
+            ..*station
+        });
+    }
+    let shifted = Course { length: course.length, stations };
+    driver::racing_line(&shifted, 0.0).into_iter().zip(bases).map(|(offset, base)| offset + base).collect()
 }
 
 /// Of the circle through three places in 1/m as seen from above, positive to the left.

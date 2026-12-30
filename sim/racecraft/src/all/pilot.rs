@@ -17,7 +17,7 @@ pub(super) const THINKS: u64 = 100;
 /// How far ahead and behind others count, in m. Ahead it is for the roadster, and more by `Form::vigour`: a GT3 car met one that
 /// came the wrong way too late to get out of its way. `sees` has the whole rule.
 const FAR: f64 = 120.0;
-const FAR_BEHIND: f64 = 25.0;
+const FAR_BEHIND: f64 = 40.0;
 /// The same for whoever comes to lap it. That is as far as `COMES` reaches at 80 m/s.
 const FAR_BEHIND_BLUE: f64 = 240.0;
 /// The brake for each m/s that it is too quick. With half as much it hit cars that braked fully, at up to 5 m/s.
@@ -28,6 +28,8 @@ const FOLLOW_GAIN: f64 = 0.7;
 const TOO_NEAR: f64 = 0.25;
 const GIVES_WAY: (&[f64], f64) = (&[0.5], 3.0);
 const GIVES_WAY_GUESSED: (&[f64], f64) = (&[0.5, 1.0, 1.5, 2.0], 6.0);
+/// Beside a racing person with right of way, lift by this much (m/s) only on imminent door-to-door closing.
+const GIVES_WAY_RIGHT: f64 = 3.0;
 /// Behind another car, it looks at so many steps of 0.2 s ahead, and this is close in m.
 const CLOSE: f64 = 12.0;
 /// A stranger who comes the wrong way is also close whom it would reach in so many s, if they stood. That counts from bumper
@@ -44,7 +46,7 @@ pub(super) const TURNS_IN_GUESSED: f64 = 1.7;
 /// as they can then, but the one behind is quicker, so it has less left for it: a tenth less in a bend at 45 m/s.
 const BENDS: f64 = 0.2;
 /// So many steps ahead it looks for that, of so many s.
-const TURNS_IN: (usize, f64) = (12, 0.2);
+const TURNS_IN: (usize, f64) = (15, 0.2);
 /// It goes backwards only with so much room behind it, in m.
 const ROOM_BEHIND: f64 = 10.0;
 /// Behind it, an opponent that stands needs only so much. A person may set off at any moment.
@@ -283,6 +285,7 @@ impl Pilot {
             gap: 0.0,
             offset: 0.0,
             speed: 0.0,
+            aside: 0.0,
             future,
             age: 0.0,
             crawls: false,
@@ -610,8 +613,9 @@ pub(super) fn look(
     let age = view.tick.saturating_sub(own.tick) as f64 * DT;
     let drift = |time: f64| own.at(age + time).1 - own.at(age).1;
     let made = |time: f64| own.at(age + time).0 - own.at(age).0;
-    // How far it is off its way, which it comes back to.
+    // How far it is off its way, which it comes back to, and how fast it moves across the road.
     let error = place.offset - offsets[view.circuit.station(place.distance)];
+    let own_aside = view.runner.snapshot().body.velocity.dot(view.circuit.track().centre(place.distance).left);
     let form = view.circuit.form;
     let Form { length, width, .. } = form;
     for (i, rival) in rivals.iter().enumerate() {
@@ -630,8 +634,17 @@ pub(super) fn look(
         }
         let its_speed = rival.speed.max(0.0);
         if gap < 0.6 * length || (gap < length && aside > 0.8 * width) {
-            // Beside each other, the one that is behind gives way if they come too near.
+            // Beside each other: with right of way against a racing person, hold line unless they actually steer into us.
             if rival.stands && aside > width + rival.reaches + PASSES {
+                continue;
+            }
+            if rival.is_racing_guess() && aside > width + 0.10 {
+                let closing = (rival.offset - place.offset).signum() * (own_aside - rival.aside);
+                // With earned overlap beside a racing person, hold our line and throttle unless they are actually
+                // closing sideways into imminent door-to-door contact (`closing > 0.3`, projected `< width + 0.08`).
+                if gap > 0.1 && closing > 0.3 && aside < width + 0.8 && aside - closing * 0.22 < width + 0.08 {
+                    look.allow((its_speed - GIVES_WAY_RIGHT).max(0.0), Yields::Beside(i));
+                }
                 continue;
             }
             let (soon, slower) = if rival.future.is_guess { GIVES_WAY_GUESSED } else { GIVES_WAY };
@@ -649,6 +662,48 @@ pub(super) fn look(
             }
             continue;
         }
+        // Attacking cleanly on a separate lane into a corner: project both cars along their trajectories and check the
+        // first instant our paths laterally overlap. We earn right of way at turn-in only if we are already close enough
+        // to arrive alongside smoothly (not dive-bombing from 20 m back at +20 m/s) and they are not cutting directly
+        // into our lane right now. If turn-in is still far ahead (`t > 1.2 s`), don't brake early on the approach.
+        let racing_guess = rival.is_racing_guess();
+        let horizon = if rival.brakes_hard(0.0) { 1.4 } else { 1.0 };
+        let own_at_rival = offsets[view.circuit.station(place.distance + gap)];
+        if racing_guess && aside > width + 0.35 && (rival.offset - own_at_rival).abs() > width + 0.35 {
+            let closing = (place.offset - rival.offset).signum() * rival.aside;
+            let cuts_now = closing > 0.5 && aside - closing * 0.40 < width + 0.25;
+            if !cuts_now {
+                let mut yields_turn_in = false;
+                for step in 1..=12 {
+                    let t = step as f64 * TURNS_IN.1;
+                    if t > horizon {
+                        break;
+                    }
+                    let step_made = made(t);
+                    let (its_gap, its_off, _) = rival.after(t);
+                    let future_gap = its_gap - step_made;
+                    let own_off = offsets[view.circuit.station(place.distance + step_made)] + error;
+                    if (its_off - own_off).abs() < width + 0.25 {
+                        let controlled = gap < length + 6.5 && speed - its_speed < 9.0;
+                        if future_gap > 0.65 * length && future_gap < length + 8.0 {
+                            yields_turn_in = true;
+                            break;
+                        }
+                        if future_gap <= 0.65 * length && !controlled {
+                            yields_turn_in = true;
+                            break;
+                        }
+                    }
+                }
+                if !yields_turn_in {
+                    continue;
+                }
+            }
+            let lost = view.circuit.brakes_lose(place.distance, speed);
+            let bends_pad = BENDS * view.circuit.turn_takes(place.distance, speed) * speed;
+            look.allow(rival.most_behind_racing(&form, lost, bends_pad, speed, 0.0, 0.0), Yields::Behind(i));
+            continue;
+        }
         // Where this car will be across the track when it gets there, and where the other one is then.
         let time = clamp(gap / speed.max(5.0), 0.0, 1.0);
         let there = offsets[view.circuit.station(place.distance + gap)];
@@ -659,23 +714,36 @@ pub(super) fn look(
         } else {
             (CLOSE, TURNS_IN_TOLD)
         };
-        // One that isn't beside the other yet has to let it turn in: now, if it is close, and when it will be there.
+        // One that isn't beside the other yet has to let it turn in: when they actually approach each other longitudinally.
+        // For a racing person, project along our real planned trajectory (`made`) rather than unbraked `speed * time`,
+        // otherwise approaching a hairpin from 55 m behind hallucinates arriving at 260 km/h and slams full brakes early.
         for step in 0..TURNS_IN.0 + 1 {
             let time = step as f64 * TURNS_IN.1;
-            // Nobody knows whether a stranger goes on braking, so it doesn't count on its own brakes then.
-            let made = if rival.future.is_guess { speed * time } else { made(time) };
-            if !rival.stands && gap < close && time < far || is_near(length, rival.after(time).0 - made, speed, rival.speed) {
-                let there = offsets[view.circuit.station(place.distance + speed * time)] + error;
+            let step_made = if rival.future.is_guess && !racing_guess { speed * time } else { made(time) };
+            let future_gap = rival.after(time).0 - step_made;
+            let approaching = !rival.stands && gap < close && time < far && future_gap < length + 10.0;
+            if approaching || is_near(length, future_gap, speed, rival.speed) {
+                let there = offsets[view.circuit.station(place.distance + step_made)] + error;
                 least = least.min((rival.offset + rival.drift(time) - there).abs());
             }
         }
         // A stranger who brakes hard may stay in front of it, or come there. So it brakes too, until there is room beside them.
-        if rival.stands || rival.shuts(0.0, place.offset, width) || least < width + 0.2 + rival.wide {
+        let shuts = if racing_guess {
+            gap < 28.0 && rival.shuts(0.0, place.offset, width)
+        } else {
+            rival.shuts(0.0, place.offset, width)
+        };
+        if rival.stands || shuts || least < width + 0.2 + rival.wide {
             // Behind one who stands it stops where it can still turn out.
-            let most = if rival.future.is_guess || rival.stands {
-                let gap = if rival.stands { gap - TURNS_OUT } else { gap };
-                let takes = if rival.future.is_guess { view.circuit.turn_takes(place.distance, speed) } else { 0.0 };
-                form.follow(gap - BENDS * takes * speed, its_speed, speed, rival.future.is_guess)
+            let most = if rival.stands {
+                form.follow(gap - TURNS_OUT, its_speed, speed, rival.future.is_guess)
+            } else if rival.is_racing_guess() {
+                let lost = view.circuit.brakes_lose(place.distance, speed);
+                let bends_pad = BENDS * view.circuit.turn_takes(place.distance, speed) * speed;
+                rival.most_behind_racing(&form, lost, bends_pad, speed, 0.0, 0.0)
+            } else if rival.future.is_guess {
+                let takes = view.circuit.turn_takes(place.distance, speed);
+                form.follow(gap - BENDS * takes * speed, its_speed, speed, true)
             } else {
                 rival.most_behind_told(&form, view.circuit.brakes_lose(place.distance, speed), speed, 0.0, 0.0)
             };

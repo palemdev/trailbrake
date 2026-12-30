@@ -60,9 +60,10 @@ impl Future {
     /// Of a car whose driver nobody knows. It takes the bends as the line does, bit by bit comes nearer to it, and gets
     /// quicker as far as its engine and the road allow. If it brakes or moves across the track, it goes on with that for a
     /// moment first. Without the throttle, everybody at the exit of a bend would seem to stay slow.
-    /// `caps` are the greatest speeds of the best driver on the line. Without them, every braking zone would come as a
-    /// surprise.
-    pub(super) fn guess(tick: u64, circuit: &Circuit, caps: &[f64], sight: &Sight) -> Future {
+    /// `caps` are the greatest speeds of the best driver on the line, scaled in bends by `pace`. Without them, every
+    /// braking zone would come as a surprise.
+    pub(super) fn guess(tick: u64, circuit: &Circuit, caps: &[f64], pace: f64, sight: &Sight) -> Future {
+        let pace = clamp(pace, 0.78, 1.02);
         // Two people stood across the road, and somebody quick took the room between them for wide enough.
         let wide = if sight.slides {
             0.5 * (circuit.form.length - circuit.form.width)
@@ -78,7 +79,14 @@ impl Future {
         let stop = if slows > FOR_A_BEND { 0.5 * sight.speed * sight.speed / slows } else { 0.0 };
         let stops = (stop / circuit.spacing()) as usize;
         let near = circuit.station(sight.distance);
-        let bend = (0..stops).fold(f64::MAX, |least, k| least.min(caps[(near + k) % caps.len()]));
+        let bend = (0..stops).fold(f64::MAX, |least, k| least.min(caps[(near + k) % caps.len()] * pace));
+        let soon_steps = (45.0 / circuit.spacing()) as usize + 1;
+        let soon_cap = (0..soon_steps).fold(f64::MAX, |least, k| least.min(caps[(near + k) % caps.len()] * pace));
+        // If there is a real bend ahead slower than the car and they are already near its braking zone, normal braking
+        // aims for that bend rather than stopping dead. Hard braking on a straight where `soon_cap` is still well above
+        // their speed is treated as an emergency stop.
+        let for_bend = stops > 0 && bend < 0.96 * sight.speed && soon_cap < sight.speed * 1.04;
+        let bend_floor = if pace >= 0.99 { 0.91 * bend } else { bend };
         let (mut way, mut speed) = (0.0, sight.speed);
         let (mut steady, mut kept, mut kept_speed) = ([0.0; STEPS + 1], 0.0, sight.speed);
         let line = |way: f64| circuit.targets[0][circuit.station(sight.distance + way)];
@@ -90,12 +98,17 @@ impl Future {
         let crosses = is_steep && !sight.slides && sight.aside * beside < 0.0;
         for step in 1..STEPS + 1 {
             let next = |way: f64, speed: f64, pushes: bool| {
-                let is_braking = (step - 1) as f64 * STEP < brakes || speed > bend;
-                let mut next = if is_braking && speed > 0.0 { (speed - slows * STEP).max(0.0) } else { speed };
+                let is_braking = if for_bend {
+                    speed > bend_floor
+                } else {
+                    (step - 1) as f64 * STEP < brakes || speed > bend
+                };
+                let floor = if for_bend { bend_floor } else { 0.0 };
+                let mut next = if is_braking && speed > floor { (speed - slows * STEP).max(floor) } else { speed };
                 if pushes && is_moving && next > 0.0 && (!is_braking || slows <= COASTS && next <= bend) {
                     next += circuit.pull(next) * STEP;
                 }
-                next.min(caps[circuit.station(sight.distance + way)].max(0.0))
+                next.min((caps[circuit.station(sight.distance + way)] * pace).max(0.0))
             };
             (speed, kept_speed) = (next(way, speed, true), next(kept, kept_speed, false));
             kept += kept_speed * STEP;
@@ -159,9 +172,10 @@ const BACK_ON_WAY: f64 = 12.0;
 pub(super) struct Rival<'a> {
     /// Its middle is so far ahead along the track in m, or behind if it is below 0.
     pub(super) gap: f64,
-    /// Across the track in m, and along it in m/s.
+    /// Across the track in m, along it in m/s, and moving across it in m/s (positive to the left).
     pub(super) offset: f64,
     pub(super) speed: f64,
+    pub(super) aside: f64,
     pub(super) future: &'a Future,
     /// Of `future`, in s.
     pub(super) age: f64,
@@ -205,6 +219,7 @@ impl Rival<'_> {
             gap,
             offset: sight.offset,
             speed: sight.speed,
+            aside: sight.aside,
             future,
             age,
             crawls: (0..STEPS).any(|step| (future.way[step + 1] - future.way[step]) / STEP < CRAWLS),
@@ -250,6 +265,36 @@ impl Rival<'_> {
         told
     }
 
+    /// The most speed behind a racing person directly ahead. On a straight or steady bend (not yet braking for a corner),
+    /// caps by `form.follow` (with `bends_pad` for grip used in turning) so a sudden brake-check stays safe; once they are
+    /// braking normally into a corner (`!may_stop`), uses their predicted braking trajectory so the AI closes into the
+    /// braking zone instead of braking 60 m early.
+    pub(super) fn most_behind_racing(
+        &self,
+        form: &Form,
+        lost: (f64, f64),
+        bends_pad: f64,
+        speed: f64,
+        time: f64,
+        made: f64,
+    ) -> f64 {
+        let now = along(&self.future.way, self.age).0;
+        let after = |soon: f64| {
+            let (then, its_speed) = along(&self.future.way, self.age + time + soon);
+            if time > 0.0 {
+                return (self.gap + then - now - made, its_speed);
+            }
+            (self.gap + (then - now).min(self.speed * soon) - made, its_speed.min(self.speed))
+        };
+        let brakes = self.brakes_hard(time);
+        let mut racing = form.follow_racing(speed, lost, brakes, after);
+        if !brakes {
+            let (gap, its_speed) = after(0.0);
+            racing = racing.min(form.follow(gap - bends_pad, its_speed.max(0.0), speed, true));
+        }
+        racing
+    }
+
     /// Whether a car with this speed that comes behind it could no longer brake for it. That says nothing about one that stands
     /// or comes the wrong way.
     pub(super) fn is_too_near(&self, form: &Form, speed: f64) -> bool {
@@ -269,13 +314,26 @@ impl Rival<'_> {
         then - self.after(time + BRAKES_SOON).2 > BRAKES_HARD * BRAKES_SOON
     }
 
-    /// Whether it is a stranger who brakes hard in `time` s, and may then stay in front of a car at this offset, or come
-    /// there. Nobody goes beside them until there is room.
+    /// Whether it is a stranger who brakes hard in `time` s while close enough to matter, and may then stay in front of
+    /// a car at this offset, or come there. Nobody goes beside them until there is room.
     pub(super) fn shuts(&self, time: f64, offset: f64, width: f64) -> bool {
+        if self.gap > 45.0 {
+            return false;
+        }
         let there = self.after(time).1;
         let apart = |soon: f64| (there + self.drift(time + soon) - self.drift(time) - offset).abs();
         let is_near = |&soon: &f64| apart(soon) - BESIDE < width + 0.2 + self.wide;
         self.future.is_guess && self.brakes_hard(time) && MOVES_OVER.iter().any(is_near)
+    }
+
+    /// Whether this is a person racing normally, rather than standing, crawling, sliding, coming the wrong way, or
+    /// braking hard where there is no bend.
+    pub(super) fn is_racing_guess(&self) -> bool {
+        if !self.future.is_guess || self.stands || self.wide > 0.0 || self.speed < CRAWLS {
+            return false;
+        }
+        let soon_slow = self.after(1.0).2;
+        !(self.brakes_hard(0.0) && soon_slow < 0.9 * self.future.bend)
     }
 
     /// How far it moves to the left in the next `time` s.

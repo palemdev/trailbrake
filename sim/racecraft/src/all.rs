@@ -40,8 +40,6 @@ struct Form {
     width: f64,
     /// What the brakes do at rest, in m/s^2.
     brakes: f64,
-    /// How hard a follower counts on braking in m/s^2.
-    follows: f64,
     /// Whoever moves behind another car and has to brake harder than this in m/s^2 for it has nothing left if that one
     /// brakes too.
     gentle: f64,
@@ -107,7 +105,6 @@ impl Form {
             length: limits.length,
             width: limits.width,
             brakes,
-            follows: FOLLOWS * brakes,
             gentle: GENTLE * brakes,
             hardest,
             vigour: (hardest / ROADSTER_BRAKES).max(1.0),
@@ -161,13 +158,37 @@ impl Form {
         most
     }
 
+    /// The most speed behind a racing person (not standing, sliding or emergency-braking), using the car's real
+    /// speed-dependent braking and their predicted future.
+    fn follow_racing(&self, own: f64, lost: (f64, f64), _brakes_hard: bool, after: impl Fn(f64) -> (f64, f64)) -> f64 {
+        let fast = (own / FAST).min(1.0);
+        let full = self.brakes + (self.hardest - self.brakes) * fast * fast;
+        let brakes = (0.76 * (1.0 - lost.0) * full - lost.1).max(LEAST_BRAKES);
+        let usual = self.length + TOLD_GAP + 0.17 * own;
+        let (gap, its) = after(0.0);
+        let mut most = if gap < usual { (its + FOLLOW_TOLD.1 * (gap - usual)).max(0.0) } else { f64::MAX };
+        let keeps = usual.min(gap.max(self.length + 0.5));
+        for step in 1..TOLD_STEPS.0 + 1 {
+            let time = step as f64 * TOLD_STEPS.1;
+            let (gap, its) = after(time);
+            let braked = time - BITES;
+            let speed = (gap - keeps + 0.5 * brakes * braked * braked) / time;
+            if step == 1 || speed - brakes * braked >= its - 0.5 {
+                most = most.min(speed.max(0.0));
+            }
+        }
+        most
+    }
+
     /// The most speed behind a car with this speed, whose middle is `gap` m ahead. If its future is a guess, nobody has
-    /// told what it is up to.
+    /// told what it is up to. Uses speed-dependent braking (including downforce) when quick.
     fn follow(&self, gap: f64, speed: f64, own: f64, is_guess: bool) -> f64 {
         let (time, slows) = if is_guess { FOLLOW_GUESS } else { FOLLOW_TOLD };
         let quick = if is_guess { math::clamp((speed - QUICK.0) / (QUICK.1 - QUICK.0), 0.0, 1.0) } else { 0.0 };
         let time = math::blend(time, FOLLOW_QUICK, quick);
-        let follows = self.follows * math::blend(1.0, FOLLOWS_QUICK, quick);
+        let fast = (own / FAST).min(1.0);
+        let full = self.brakes + (self.hardest - self.brakes) * fast * fast;
+        let follows = FOLLOWS * math::blend(self.brakes, full, quick) * math::blend(1.0, FOLLOWS_QUICK, quick);
         let room = gap - self.length - FOLLOW_GAP - time * own;
         if room > 0.0 { (speed * speed + 2.0 * follows * room).sqrt() } else { (speed + slows * room).max(0.0) }
     }

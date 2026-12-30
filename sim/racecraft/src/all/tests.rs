@@ -183,6 +183,9 @@ fn the_hash_has_the_drivers_memory() {
     contest.futures[1].offset[STEPS] += 0.001;
     assert!(contest.hash() != hash);
     let hash = contest.hash();
+    contest.paces[0] -= 0.01;
+    assert!(contest.hash() != hash);
+    let hash = contest.hash();
     contest.futures[0].bend += 0.001;
     assert!(contest.hash() != hash);
     let hash = contest.hash();
@@ -421,7 +424,7 @@ fn guesses() {
     let circuit = oval();
     let caps = circuit.caps(1.0).swap_remove(0);
     let line = |distance: f64| circuit.targets[0][circuit.station(distance)];
-    let guess = |sight: &Sight| Future::guess(7, &circuit, &caps, sight);
+    let guess = |sight: &Sight| Future::guess(7, &circuit, &caps, 1.0, sight);
     // Where one could go flat out.
     let quickest = (0..circuit.count()).max_by(|a, b| caps[*a].total_cmp(&caps[*b])).unwrap();
     let straight = quickest as f64 * circuit.spacing();
@@ -595,18 +598,18 @@ fn whoever_crawls_back_crosses_the_road() {
     let line = circuit.targets[0][circuit.station(100.0)];
     for side in [-1.0, 1.0] {
         let back = Sight { aside: -3.0 * side, ..standing(100.0, line + 8.0 * side) };
-        let away = |time: f64| side * (Future::guess(0, &circuit, &caps, &back).at(time).1 - line);
+        let away = |time: f64| side * (Future::guess(0, &circuit, &caps, 1.0, &back).at(time).1 - line);
         assert!((away(1.0) - 5.0).abs() < 1e-6 && (away(2.0) - 2.0).abs() < 1e-6 && away(4.0).abs() < 1e-6);
         // Who drives off it, or along it, doesn't.
         let off = Sight { aside: 3.0 * side, ..back };
         // At some speed, it is one who drives steeply enough, whichever way they look. Others follow the line.
         let after = |speed: f64, aside: f64| {
             let sight = Sight { speed, aside: -aside * side, ..back };
-            side * (Future::guess(0, &circuit, &caps, &sight).at(2.0).1 - line)
+            side * (Future::guess(0, &circuit, &caps, 1.0, &sight).at(2.0).1 - line)
         };
         assert!((after(8.0, 3.0) - 2.0).abs() < 0.3 && after(8.0, 1.0) > 4.0, "{} {}", after(8.0, 3.0), after(8.0, 1.0));
         assert!(after(-30.0, 1.0) > 7.0, "{}", after(-30.0, 1.0));
-        assert!(side * (Future::guess(0, &circuit, &caps, &off).at(4.0).1 - line) >= 8.0 - 1e-6);
+        assert!(side * (Future::guess(0, &circuit, &caps, 1.0, &off).at(4.0).1 - line) >= 8.0 - 1e-6);
     }
 }
 
@@ -619,7 +622,7 @@ fn whoever_brakes_for_a_bend_goes_on() {
     let caps: Vec<f64> = (0..circuit.count()).map(|i| if bend(i) { 20.0 } else { 60.0 }).collect();
     let after = |slows: f64, time: f64| {
         let sight = Sight { speed: 35.0, slows, ..standing(0.5, 0.0) };
-        Future::guess(0, &circuit, &caps, &sight).at(time).2
+        Future::guess(0, &circuit, &caps, 1.0, &sight).at(time).2
     };
     // Somebody who only lifts goes on with that for a second, and may be on the throttle again only then. Nobody gets
     // slower than the bend asks.
@@ -636,10 +639,10 @@ fn sliding_cars() {
     let circuit = oval();
     let caps = circuit.caps(1.0).swap_remove(0);
     let sliding = Sight { speed: 20.0, slides: true, ..standing(100.0, 1.0) };
-    let future = Future::guess(0, &circuit, &caps, &sliding);
+    let future = Future::guess(0, &circuit, &caps, 1.0, &sliding);
     assert!(future.at(5.0).2 == 0.0 && future.offset == [1.0; STEPS + 1], "{future:?}");
     // So is who stands across it, also for somebody quick. One who drives is seldom turned for long.
-    let wide = |speed: f64, turned: f64| Future::guess(0, &circuit, &caps, &Sight { speed, turned, ..standing(100.0, 1.0) }).wide;
+    let wide = |speed: f64, turned: f64| Future::guess(0, &circuit, &caps, 1.0, &Sight { speed, turned, ..standing(100.0, 1.0) }).wide;
     assert!(wide(0.0, 1.0) == circuit.form.reaches(1.0) && wide(0.0, 1.0) > 1.0 && wide(0.0, 0.0) == 0.0 && wide(20.0, 1.0) == 0.0);
     assert!((future.way[STEPS] - 40.0).abs() < 3.0 && (2.0 * future.wide - (circuit.form.length - circuit.form.width)).abs() < 1e-9);
     // An opponent that has spun tells its way again, but it still stands there.

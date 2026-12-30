@@ -298,6 +298,12 @@ fn each_part_is_what_its_name_says() {
             assert!((old.out.length() - 1.0).abs() < 1e-6 && old.size.iter().all(|&long| long >= 0.0 && long < 200.0), "{old:?}");
             assert!(old.part == 0 || piece.has(old.part));
         }
+        // A kit would put two things into each other.
+        let mut feet: Vec<_> = piece.old.iter().map(|old| (old.kind, [old.foot.x, old.foot.y, old.foot.z].map(|at| (at * 1000.0).round() as i64))).collect();
+        let all_feet = feet.len();
+        feet.sort_unstable();
+        feet.dedup();
+        assert!(feet.len() == all_feet, "{} things are named twice", all_feet - feet.len());
     }
     let all = Part::PEOPLE | Part::BARRIERS | Part::STANDS | Part::TYRES | Part::FENCES | Part::SHADE;
     assert!(found & all == all, "{found}");

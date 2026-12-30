@@ -963,7 +963,7 @@ class Boats:
             b.block((x - 0.13, x + 0.13), (-half, half), (0.27, 0.30), SPAR, 1.5, across=False)
         if oars:
             for y, turn in ((0.18, 0.03), (-0.12, -0.05)):
-                a, c = np.array([-1.5, y, 0.35]), np.array([1.15, y + turn * 3, 0.37])
+                a, c = np.array([-1.65, y, 0.35]), np.array([0.70, y + turn * 3, 0.37])
                 b.rod(a, c, 0.022, SPAR, 1.8, b.pick(6, 5, 3))
                 b.block((c[0], c[0] + 0.5), (c[1] - 0.07, c[1] + 0.07), (0.355, 0.38), SPAR, 1.8)
         b.coil((1.35, 0.0, 0.30), 0.14)

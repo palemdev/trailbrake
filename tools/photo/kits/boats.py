@@ -951,7 +951,7 @@ class Boats:
         b.sides_of(hull, paint, 1.0, strakes=b.pick(6, 5, 3), planked=True, below="wood_grey", weed=0.05)
         b.transom(hull, ("planks_painted", paint), 1.0, 0.03, across=True)
         b.rail(hull, SPAR, 0.07, 0.05, 1.3, inset=0.03)
-        s, deck = b.deck(hull, 0.42, WOOD, 0.75, inside=("planks_painted", inside), camber=-0.03, thick=0.025)
+        s, deck = b.deck(hull, 0.31, WOOD, 0.75, inside=("planks_painted", inside), camber=-0.03, thick=0.025)
         # Its ribs, its seats, and the oars that lie on them
         for along in np.linspace(0.1, 0.88, b.pick(9, 0, 0)):
             for sign in (1.0, -1.0):

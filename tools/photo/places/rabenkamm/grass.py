@@ -1,4 +1,4 @@
-"""Lawn on the verges, and long grass at the foot of the walls. The meadows behind them are still only painted."""
+"""Lawn on the verges, and long grass at the foot of the walls. `meadow.py` has what grows behind them."""
 from lib import planting
 
 KITS = ("grass",)

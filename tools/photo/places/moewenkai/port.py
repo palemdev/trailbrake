@@ -2,6 +2,7 @@
 import numpy as np
 
 KITS = ("port",)
+STANDS_IN = {"port/front*": "yards", "port/behind*": "yards"}
 # The colours of BOXES in game/scenery/src/all/harbour.rs, each with the letter that kits/port.py has for it.
 BOXES = {"r": (0.42, 0.10, 0.05), "b": (0.05, 0.16, 0.32), "g": (0.10, 0.27, 0.17), "y": (0.46, 0.30, 0.06), "w": (0.40, 0.41, 0.40), "o": (0.22, 0.07, 0.06)}
 DEEP = 2.44

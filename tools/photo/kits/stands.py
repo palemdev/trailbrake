@@ -118,7 +118,7 @@ def pictures(k):
     horn = np.dstack([np.where(r > 0.86, 0.23, np.where(r < 0.26, 0.10, 0.045 + 0.13 * r**2))] * 3)
     horn_solid = r < 0.97
     ring = np.where(r > 0.86, 0.05, 0.020 + 0.035 * np.clip(1 - np.hypot(x - 50, y - 46) / 40, 0, 1))
-    lamp = np.dstack([ring * np.where(r > 0.86, 1, 2.1), ring * np.where(r > 0.86, 1, 0.35), ring * np.where(r > 0.86, 1, 0.35)])
+    lamp = np.dstack([ring * np.where(r > 0.86, 1, 1.0), ring * np.where(r > 0.86, 1, 0.14), ring * np.where(r > 0.86, 1, 0.14)])
     grate = (x % 16 < 5) | (y % 43 < 6)
     grating = np.full((128, 128, 3), 0.16)
     on = beside.Picture(640, 128, 128)

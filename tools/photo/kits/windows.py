@@ -4,7 +4,7 @@ Nobody can look through a wall, so what is behind the glass is painted: curtains
 shutters before it are real. From afar a window is that same picture as a card, so it stays as bright as it was.
 
 Names are SIZE_LOOK_ROWS, such as `town_plaster_3`. SIZES, LOOKS and DOORS below have the parts, and places/moewenkai/windows.py
-chooses by the size of the old ones. `band` and `bay` are parts of long strips of glass, set beside each other. A column's foot is the middle of its lowest window's lower edge, on the wall's face at y = 0.
+chooses by the size of the old ones. `church` has a round head, and `entrance` is the hotel's. `band` and `bay` are parts of long strips of glass, set beside each other. A column's foot is the middle of its lowest window's lower edge, on the wall's face at y = 0.
 
 In the sheets, alpha 1 is what is solid and GLASS a pane, which mirrors the sky.
 """
@@ -265,6 +265,9 @@ def paint(k):
             bars = divided("large")
             one.frame(bars, IRON, 0.05)
         large.put(i, one, bars)
+    # Dice of their own, so that all other pictures stay as they are.
+    for i, painter in ((CHURCH[2], church_window), (ENTRANCE[2], entrance)):
+        large.put(i, *painter(np.random.default_rng(1400 + i), large))
     wood = Sheet(4, 2)
     for i in range(8):
         # White wood, for a paint of the corner: 0.5 here is the paint as it is, times 2 in WOOD.
@@ -279,6 +282,59 @@ def paint(k):
     for sheet in (town, high, large, wood):
         sheet.number = k.add_sheet(coded(sheet.light), sheet.alpha[..., None])
     return town, high, large, wood
+
+
+CHURCH = (2.268, 5.4, 9)  # how wide and high, and its cell among the large ones
+ENTRANCE = (4.8, 3.4, 10)
+SPLIT = 0.52  # from here up, as a share of its height, the church's window has a circle over its two halves
+
+
+def church_window(rng, sheet):
+    """Two halves below a circle, divided by stone. The glass is leaded, and dark from outside, with a little of its colours."""
+    w, h, _ = CHURCH
+    p = Picture(rng, w, h, sheet.wide, sheet.high)
+    p.light[:] = np.array([0.020, 0.022, 0.024])[None, None] * (0.6 + 0.9 * p.noise(0.5))[..., None]
+    row, column = (p.z / 0.27).astype(int), (p.x / 0.21).astype(int)
+    tones = np.array([(0.030, 0.045, 0.075), (0.070, 0.022, 0.016), (0.075, 0.056, 0.018), (0.024, 0.050, 0.034), (0.050, 0.052, 0.050), (0.050, 0.052, 0.050)])
+    p.light = 0.45 * p.light + 0.55 * tones[rng.integers(0, len(tones), (24, 16))[row, column]] * rng.uniform(0.5, 1.2, (24, 16))[row, column][..., None]
+    lead = (np.mod(p.z, 0.27) < 0.030) | (np.mod(p.x, 0.21) < 0.024)
+    p.lay(lead, (0.030, 0.031, 0.033), 0.85)
+    for z in np.arange(0.81, h, 0.81):  # iron across, which holds the leads
+        p.lay(p.box(0, z, w, z + 0.045), (0.022, 0.022, 0.024))
+    # The stone is what is left between the two halves, each with a round head, and the circle.
+    half, edge = w / 2, 0.10
+    wide, foot = half - 1.5 * edge, SPLIT * h
+    open_ = np.zeros(p.x.shape, bool)
+    for middle in (edge + wide / 2, w - edge - wide / 2):
+        open_ |= (np.abs(p.x - middle) < wide / 2) & (p.z > edge) & (p.z < foot)
+        open_ |= (np.hypot(p.x - middle, p.z - foot) < wide / 2) & (p.z >= foot)
+    open_ |= np.hypot(p.x - half, p.z - (h - half)) < 0.62 * half
+    p.lay(~open_, np.array([0.36, 0.34, 0.30])[None, None] * (0.75 + 0.35 * p.noise(0.3))[..., None])
+    p.alpha[~open_] = 1.0
+    p.light *= np.clip(0.72 + 0.28 * (h - p.z) / 1.2, 0, 1)[..., None]
+    return p, [("v", 0.5, 0, SPLIT, edge / 2, 0.06)]
+
+
+def entrance(rng, sheet):
+    """Two wings of glass with handles of brass, a pane on each side, and lights above. Behind them is a lobby with lamps."""
+    w, h, _ = ENTRANCE
+    p = Picture(rng, w, h, sheet.wide, sheet.high)
+    p.light = np.array([0.050, 0.038, 0.024]) * (0.55 + 0.5 * p.noise(0.8))[..., None] * (0.7 + 0.5 * p.z / h)[..., None]
+    p.lay(p.box(0, 0, w, 0.45), np.array([0.075, 0.060, 0.044])[None, None] * (0.6 + 0.6 * p.noise(0.4))[..., None])  # the floor
+    for x in (0.75, 3.75):  # columns, and a desk between them
+        p.lay(p.box(x, 0.35, x + 0.34, h), np.array([0.105, 0.092, 0.070]))
+    p.lay(p.box(1.7, 0.40, 3.0, 1.30), (0.045, 0.026, 0.014)), p.lay(p.box(1.65, 1.30, 3.05, 1.37), (0.11, 0.10, 0.085))
+    for x, z in ((0.45, 2.15), (2.0, 2.2), (2.75, 2.2), (4.4, 2.15)):
+        p.light += np.array([0.22, 0.15, 0.075]) * np.exp(-((p.x - x) ** 2 + (p.z - z) ** 2) / 0.10 ** 2)[..., None]
+        p.light += np.array([0.035, 0.023, 0.011]) * np.exp(-((p.x - x) ** 2 + (p.z - z) ** 2) / 0.45 ** 2)[..., None]
+    p.light = soft(p.light, 3)
+    p.plant(0.62, 2.6), p.plant(4.15, 2.6), p.dust()
+    bars = [("h", 2.55 / h, 0, 1, 0.05, 0.05), ("v", 0.25, 0, 1, 0.05, 0.045), ("v", 0.75, 0, 1, 0.05, 0.045), ("v", 0.5, 0, 2.55 / h, 0.06, 0.035)]
+    p.bar(1.2, 0, 3.6, 0.30, WHITE)
+    p.frame(bars, WHITE, 0.07)
+    for x in (2.27, 2.49):
+        p.lay(p.box(x, 0.85, x + 0.045, 1.55), (0.42, 0.29, 0.10))
+    return p, bars
 
 
 def panel(p, x0, z0, x1, z1):
@@ -560,6 +616,42 @@ class Windows(Solids):
             made += self.shutters(w, h, z, SHUTTERS[look], 4, level)
         return made
 
+    def church(self):
+        """Its picture, cut to a round head, in a surround of stone which leans inwards, and a sill."""
+        (w, h, cell), sheet, stone = CHURCH, self.sheets["large"], (self.k.surface("stone_dressed"), self.k.colour("paint_trim"))
+        made = []
+        for level, parts in ((NEAR, 14), (MIDDLE, 8), (FAR, 4)):
+            glass, out, wide = 0.055 if level < FAR else 0.10, 0.16 if level < FAR else 0.09, 0.32
+
+            def outline(more, y):
+                turn = np.linspace(0, np.pi, parts + 1)
+                r = w / 2 + more
+                return np.array([(r, -y, 0)] + [(r * np.cos(a), -y, h - w / 2 + r * np.sin(a)) for a in turn] + [(-r, -y, 0)])
+
+            pane = outline(0 if level < FAR else 0.10, glass)
+            u, v = sheet.uv(cell, np.clip(pane[:, 0] / w + 0.5, 0, 1), np.clip(pane[:, 2] / h, 0, 1))
+            some = [shape(pane, np.column_stack([u, v]), (0, -1, 0), 0.85, (1, 1, 1), sheet.number, 1, [[0, i, i + 1] for i in range(1, len(pane) - 1)])]
+            inner, middle, outer, wall = outline(0, glass), outline(0.10, out), outline(wide, out), outline(wide, 0)
+            for a, b, sees in ((inner, middle, 0.65), (middle, outer, 0.9), (outer, wall, 0.7))[(level == FAR) : 3 - (level > NEAR)]:
+                some += [self.face([a[i], b[i], b[i + 1], a[i + 1]], *stone, sees=sees) for i in range(len(a) - 1)]
+            some += self.slab(-w / 2 - wide - 0.08, w / 2 + wide + 0.08, -0.32, 0, out + 0.10, *stone, level)
+            if level == NEAR:
+                at = sheet.bars[cell][0]
+                some += self.raised(sheet, cell, (w, h, 0, 0), (at[1] - at[4] / w, 0, at[1] + at[4] / w, at[3]), glass, glass + at[5], "lr")
+            made.append(together(some))
+        return made
+
+    def entrance(self):
+        (w, h, cell), sheet, stone = ENTRANCE, self.sheets["large"], (self.k.surface("stone_dressed"), self.k.colour("paint_trim"))
+        made = []
+        for level in (NEAR, MIDDLE, FAR):
+            if level == FAR:
+                some = [self.face([(-w / 2 - 0.2, -0.05, 0), (w / 2 + 0.2, -0.05, 0), (w / 2 + 0.2, -0.05, h + 0.2), (-w / 2 - 0.2, -0.05, h + 0.2)], *stone, sees=0.7), self.card(sheet, cell, -w / 2, w / 2, 0, h, 0.10, sees=0.6)]
+            else:
+                some = self.window(sheet, cell, w, h, 0, level) + self.ring((-w / 2, 0, w / 2, h), 0.2, 0.12, *stone, level, False)
+            made.append(together(some))
+        return made
+
     def column(self, name, look, cells):
         storey = SIZES[name][3]
         made = []
@@ -618,4 +710,5 @@ def make(k):
                 out[f"{name}_{look}_{rows}"] = s.column(name, look, cells)
     for name, door in DOORS.items():
         out[name] = s.door(*door)
+    out["church"], out["entrance"] = s.church(), s.entrance()
     return out

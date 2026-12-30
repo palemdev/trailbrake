@@ -157,7 +157,7 @@ static const PipelineDesc PIPELINES[TB_PIPELINE_COUNT] = {
 };
 
 static bool shades_meshes(TbShader frag) {
-    return frag == TB_SHADER_MESH_FRAG || frag == TB_SHADER_PHOTO_MESH_FRAG;
+    return frag == TB_SHADER_MESH_FRAG || frag == TB_SHADER_PHOTO_MESH_FRAG || frag == TB_SHADER_PHOTO_LEAVES_FRAG;
 }
 
 static int32_t create(const PipelineDesc *desc, bool is_dark, VkFormat format, VkPipeline *out) {
@@ -302,7 +302,7 @@ int32_t tb_gfx_pipeline_set_format(VkFormat format) {
 static PipelineDesc for_photo(const PipelineDesc *plain, VkPipelineColorBlendAttachmentState *blend) {
     PipelineDesc desc = *plain;
     switch (plain->frag) {
-        case TB_SHADER_MESH_FRAG: desc.frag = TB_SHADER_PHOTO_MESH_FRAG; break;
+        case TB_SHADER_MESH_FRAG: desc.frag = plain->kind == 3 ? TB_SHADER_PHOTO_LEAVES_FRAG : TB_SHADER_PHOTO_MESH_FRAG; break;
         case TB_SHADER_LINE_FRAG: desc.frag = TB_SHADER_PHOTO_LINE_FRAG; break;
         case TB_SHADER_LEAF_FRAG: desc.frag = TB_SHADER_PHOTO_LEAF_FRAG; break;
         default: break;

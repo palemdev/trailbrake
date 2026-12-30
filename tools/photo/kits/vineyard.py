@@ -7,7 +7,7 @@ path along the top as in a real terrace. Pieces are LONG m, and places/rabenkamm
 import bpy
 import numpy as np
 
-from lib.files import EARTH, SIDE
+from lib.files import SIDE
 from lib.shapes import dice, shape, together, unit
 from lib.solids import FOOT, Solids, whole
 
@@ -281,9 +281,9 @@ class Vineyard(Solids):
         spans = [x] if not hole else [(x[0], hole[0]), (hole[1], x[1])]
         for a, b in spans:
             out.append(self.face([(b, DEEP, PATH - 0.3), (a, DEEP, PATH - 0.3), (a, DEEP, HIGH + 0.02), (b, DEEP, HIGH + 0.02)], self.dry, self.stone * 0.85, sees=0.6))
-            tint = np.array(self.k.colour("grass_dry", 0.62)) / (np.array(self.k.colour("mud"))) * 0.7
+            tint = self.k.colour("grass_dry", 0.62)
             for low, high in (((DEEP, PATH + 0.03), (1.4, PATH - 0.02)), ((1.4, PATH - 0.02), (WIDE_PATH, PATH - 0.1)), ((WIDE_PATH, PATH - 0.1), (WIDE_PATH + 0.7, 0.2))):
-                out.append(self.face([(a, *low), (b, *low), (b, *high), (a, *high)], EARTH, tint, 2.5, 0.85))
+                out.append(self.face([(a, *low), (b, *low), (b, *high), (a, *high)], self.k.surface("roof_thatch"), tint, sees=0.85))
             for _ in range(int((b - a) * (2.4 if fine else 1.2))):
                 out.append(self.card(GRASS, (rng.uniform(a + 0.3, b - 0.3), rng.uniform(DEEP + 0.15, WIDE_PATH), PATH - 0.06), rng.uniform(0.5, 0.9), rng.uniform(0.3, 0.65), rng.uniform(-0.8, 0.8), 0.1, 0.85))
         return out
@@ -481,7 +481,7 @@ class Vineyard(Solids):
         for px, way in ((-5, -1), (5, 1)):
             c = [(px, 0.1, -2.4), (px, 6.5, -2.4), (px, 6.5, 0), (px, 0.1, 0)]
             out.append(self.face(c if way > 0 else c[::-1], self.dry, self.stone * 0.9, sees=0.65))
-        out.append(self.face([(-5, 0.3, 0.0), (5, 0.3, 0.0), (5, 7.0, 0.0), (-5, 7.0, 0.0)], EARTH, (0.95, 0.86, 0.72), 2.5, 0.8))
+        out.append(self.face([(-5, 0.3, 0.0), (5, 0.3, 0.0), (5, 7.0, 0.0), (-5, 7.0, 0.0)], self.k.surface("plaster_rough"), self.k.colour("farm_track", 0.9), sees=0.8))
         for i in range(26 if fine else 16):
             a = rng.uniform(-4.8, 4.8)
             out.append(self.card(GRASS, (a, rng.uniform(0.6, 2.7) if abs(a + 1) > 1 else 0.6, -0.04), rng.uniform(0.4, 0.8), rng.uniform(0.2, 0.45), rng.uniform(-0.6, 0.6), 0.08))

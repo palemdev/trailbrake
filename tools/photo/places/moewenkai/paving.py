@@ -19,6 +19,8 @@ GAPS = [(113, 122, -1), (137, 143, -1), (970, 981, -1), (971, 979, 1), (3007, 30
 OPEN = [(1030, 1112, -1, 9.0), (3112, 3486, -1, 5.6), (2, 100, -1, 5.6),
         # On the quay, over the start line
         (3296, 3592, 1, 8.0), (3380, 3592, 1, 15.0)]
+# At, side, m behind the wall, and how long: gutters straight down the steep square. Before 1325 m houses stand in their way.
+DOWN = [(1328, -1, 3.2, 38), (1342, -1, 3.2, 38), (1356, -1, 3.2, 38)]
 # What the ground is, for the map of the land: from, to, side, m behind the wall from and to, kind. Later rows lie over earlier ones. The first
 # ones reach through to the end of the paving, 63 m from the middle of the road.
 FAR = 62
@@ -33,6 +35,7 @@ PAVED = [
 ]
 SHARP = 0.2  # m, from one paving to the next
 BUMPY = 0.022  # m: where the ground isn't as even as this below a piece, there is none
+BENT = 0.035  # m: the same for gutters down a slope, since the ground there gets steeper within a piece
 
 
 class Way:
@@ -81,7 +84,7 @@ def border(land):
     return of
 
 
-def laid(land, name, middle, way, long, deep, y=0.0, bright=(0.94, 1.06), on=("paving",)):
+def laid(land, name, middle, way, long, deep, y=0.0, bright=(0.94, 1.06), on=("paving",), bumpy=BUMPY):
     """Pieces on the ground, each leaning as the ground does. Those on uneven ground, or on something else than `on`, are left out."""
     middle, way = np.asarray(middle, float).reshape(-1, 2), np.asarray(way, float).reshape(-1, 2)
     if not len(middle):
@@ -97,7 +100,7 @@ def laid(land, name, middle, way, long, deep, y=0.0, bright=(0.94, 1.06), on=("p
     kinds, step = zip(*(leaning(*one) for one in zip(names, (high * along).sum(1) / (along**2).sum())))
     kinds, step = np.array([land.kind(one) for one in kinds]), np.array(step)
     over = high - step[:, None] * along[None]
-    good = paved & (np.ptp(over, axis=1) < BUMPY)
+    good = paved & (np.ptp(over, axis=1) < bumpy)
     # As high as its highest place asks for, or it would be below the ground there.
     foot = over.max(1) - 0.3 * np.ptp(over, axis=1)
     rows = land.rows(kinds, middle, 1.0, 0.0, np.arctan2(way[:, 1], way[:, 0]), bright)
@@ -166,13 +169,14 @@ def place(land):
         along = np.column_stack([away[:, 1], -away[:, 0]])
         out.append(dotted(land, land.rng.choice(["cover_ribs", "cover_filled"], len(s)), point - away * land.rng.uniform(1.2, 2.6, (len(s), 1)), along))
         out.append(laid(land, "wide", point + away * land.rng.uniform(1.5, 3.0, (len(s), 1)) + along * 6, along, 2.6, 1.3, 0.0, (0.88, 1.12)))
-    for lane in land.scene["lanes"]:
-        foot, along, away = land.beside(lane["at"], int(lane["side"]), KERB[1] + 0.2)
+    downs = [(lane["at"], int(lane["side"]), KERB[1] + 0.2, lane["deep"] - 6) for lane in land.scene["lanes"]] + DOWN
+    for at, side, near, deep in downs:
+        foot, along, away = land.beside(at, side, near)
         # Down the lane: its front is to a side there, since its gutter looks the same from both.
-        far = np.arange(LONG / 2, lane["deep"] - 6, LONG)[:, None]
-        out.append(laid(land, "runnel", foot + away * far, np.repeat(away[None], len(far), 0), LONG, GUTTER))
+        far = np.arange(LONG / 2, deep, LONG)[:, None]
+        out.append(laid(land, "runnel", foot + away * far, np.repeat(away[None], len(far), 0), LONG, GUTTER, bumpy=BENT))
         some = np.array([7.0, 21.0, 36.0])
-        some = some[some < lane["deep"] - 6][:, None]
+        some = some[some < deep][:, None]
         out.append(dotted(land, ["drain"] * len(some), foot + away * some, np.repeat(away[None], len(some), 0)))
         out.append(dotted(land, land.rng.choice(["cover_ribs", "cover_filled"], len(some)), foot + away * (some + 4) + along * 1.5, np.repeat(away[None], len(some), 0)))
     return out

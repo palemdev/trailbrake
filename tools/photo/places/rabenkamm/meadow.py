@@ -8,7 +8,7 @@ from lib.files import constants
 
 KITS = ("meadow",)
 KIT = constants(Path(__file__).resolve().parents[2] / "kits" / "meadow.py")
-SLOPES = np.array(KIT["SLOPES"])
+SLOPES = KIT["SLOPES"]
 
 # In m. A patch reaches so far, as a share of its width.
 REACH = 0.62
@@ -102,12 +102,28 @@ def squares(land, wide):
     return (np.stack(np.meshgrid(*(np.arange(k) for k in n), indexing="ij"), -1).reshape(-1, 2) + 0.5) * wide + land.low
 
 
+def steepest(name):
+    """What a kind of patch still fits: as far beyond its last step as that is from the one before, but half of it."""
+    steps = SLOPES[name]
+    return steps[-1] + (steps[-1] - steps[-2]) / 2
+
+
+def fits(names, slope):
+    return slope < np.array([steepest(name) for name in names.tolist()])
+
+
 def placed(land, names, xy, fit, wide, times, sizes, bright):
-    """Rows for patches, each the kind for its slope: `names` has the numbers of the kinds, by place and by slope."""
+    """Rows for patches, each the shape for its slope: `names` has the kind of each."""
     middle, slope, uphill, _ = fit
-    step = np.abs(slope[:, None] - SLOPES).argmin(1)
-    top = KIT["TOP"] + KIT["REST"] * SLOPES[step] * wide
-    return np.column_stack([names[np.arange(len(xy)), step], xy, middle - sizes * (times - top), uphill, sizes * times, bright, np.zeros(len(xy))])
+    kind, step = np.zeros(len(xy)), np.zeros(len(xy))
+    for name in np.unique(names):
+        here, steps = names == name, np.array(SLOPES[str(name)])
+        nearest = np.abs(slope[here][:, None] - steps).argmin(1)
+        kind[here], step[here] = np.array([land.kind(f"meadow/{name}_{i}") for i in range(len(steps))])[nearest], steps[nearest]
+    # Rather a little too low at one end than in the air at the other.
+    middle = middle - 0.3 * np.abs(slope - step) * REACH * wide
+    top = KIT["TOP"] + KIT["REST"] * step * wide
+    return np.column_stack([kind, xy, middle - sizes * (times - top), uphill, sizes * times, bright, np.zeros(len(xy))])
 
 
 def place(land):
@@ -128,14 +144,19 @@ def place(land):
     drift = 0.5 * land.noise(15, 315) + 0.5 * land.noise(42, 316) + 0.05 * np.clip(1 - land.behind / 30, 0, 1)
     within = minimum_filter(drift, 7)
 
-    def sorts(xy, may_be_mown=True):
+    def sorts(xy):
         cell = land.cell_of(xy)
         chance = rng.normal(0, 0.06, len(xy))
         sort = np.where(wild[cell] + chance > 0.61, "dry", np.where(wet[cell] + chance > 0.63, "flowers", "tall"))
-        return np.where(((mown[cell] > 0.66) & may_be_mown) | cut[cell], "mown", sort)
+        return np.where((mown[cell] > 0.66) | cut[cell], "mown", sort)
 
     def bright(xy):
         return (0.90 + 0.22 * wet[land.cell_of(xy)]) * rng.uniform(0.95, 1.05, len(xy))
+
+    def named(xy, slope, front="", back=""):
+        """The kinds for these places. Where flowers or dry grass have no shape so steep, tall grass has."""
+        names = np.array([f"{front}{sort}{back}" for sort in sorts(xy)], object)
+        return np.where((mown[land.cell_of(xy)] > 0.66) | cut[land.cell_of(xy)] | fits(names, slope), names, f"{front}tall{back}")
 
     left, covered = None, np.zeros(land.shape, bool)
     for wide, off in ((12, 0.24), (6, 0.24)):
@@ -156,15 +177,16 @@ def place(land):
             xy = xy[~np.isin(np.floor((xy - land.low) / 12) @ [100_000, 1], left)]
         xy = xy[is_free(land, xy, wide, taken)]
         fit = level(land, xy, wide)
-        good = (fit[3] < off) & (fit[1] < SLOPES[-1] + 0.08)
-        xy, fit = xy[good], [one[good] for one in fit]
+        names = named(xy, fit[1], back=f"_{wide}")
+        good = (fit[3] < off) & fits(names, fit[1])
+        xy, names, fit = xy[good], names[good], [one[good] for one in fit]
         if left is None:
             left = np.floor((xy - land.low) / 12) @ [100_000, 1]
         for by in np.stack(np.meshgrid(*[np.arange(-wide / 2 + 1, wide / 2, 2)] * 2), -1).reshape(-1, 2):
             covered[land.cell_of(xy + by)] = True
-        names = {sort: [land.kind(f"meadow/{sort}_{wide}_{i}") for i in range(len(SLOPES))] for sort in ("tall", "dry", "flowers", "mown")}
-        names = np.array([names[sort] for sort in sorts(xy)]).reshape(-1, len(SLOPES))
-        out.append(placed(land, names, xy, fit, wide, KIT["TUFTS"], rng.uniform(0.85, 1.2, len(xy)), bright(xy)))
+        # Cut grass has the colour of the lawn, which knows nothing of what is wet.
+        is_mown = names == f"mown_{wide}"
+        out.append(placed(land, names, xy, fit, wide, KIT["TUFTS"], rng.uniform(0.85, 1.2, len(xy)), np.where(is_mown, rng.uniform(0.95, 1.05, len(xy)), bright(xy))))
 
     # What is left beside the walls, such as the strip before the vines.
     xy = squares(land, 2.5)
@@ -177,22 +199,21 @@ def place(land):
     xy = xy + rng.uniform(-0.6, 0.6, xy.shape)
     xy = xy[is_free(land, xy, 2.5, taken, 0.0)]
     fit = level(land, xy, 2.5)
-    good = (fit[3] < 0.25) & (fit[1] < SLOPES[-1] + 0.15)
+    good = (fit[3] < 0.25) & (fit[1] < steepest("edge"))
     xy, fit = xy[good], [one[good] for one in fit]
-    names = np.tile([land.kind(f"meadow/edge_{i}") for i in range(len(SLOPES))], (len(xy), 1))
+    names = np.full(len(xy), "edge", object)
     out.append(placed(land, names, xy, fit, 2.5, KIT["TUFTS"], rng.uniform(0.9, 1.08, len(xy)), bright(xy)))
 
     xy = squares(land, 4)
     behind = land.behind[land.cell_of(xy)]
     xy = xy[(drift[land.cell_of(xy)] > DRIFT - 0.03) & (behind > 0) & (behind < NEAR * (0.6 + 0.8 * wet[land.cell_of(xy)]))]
     xy = xy[is_free(land, xy, 4, taken)]
-    sort = sorts(xy)
-    xy, sort = xy[sort != "mown"], sort[sort != "mown"]
+    xy = xy[(mown[land.cell_of(xy)] <= 0.66) & ~cut[land.cell_of(xy)]]
     fit = level(land, xy, 4)
-    good = (fit[3] < 0.2) & (fit[1] < SLOPES[-1] + 0.08)
-    xy, sort, fit = xy[good], sort[good], [one[good] for one in fit]
-    names = {one: [land.kind(f"meadow/near_{one}_{i}") for i in range(len(SLOPES))] for one in ("tall", "dry", "flowers")}
-    out.append(placed(land, np.array([names[one] for one in sort]).reshape(-1, len(SLOPES)), xy, fit, 4, KIT["BLADES_TIMES"], rng.uniform(0.95, 1.12, len(xy)), bright(xy)))
+    names = named(xy, fit[1], "near_")
+    good = (fit[3] < 0.2) & fits(names, fit[1])
+    xy, names, fit = xy[good], names[good], [one[good] for one in fit]
+    out.append(placed(land, names, xy, fit, 4, KIT["BLADES_TIMES"], rng.uniform(0.95, 1.12, len(xy)), bright(xy)))
 
     # Thistles in groups, where it is dry, and moles where it isn't.
     for word, step, share, times, most in (("thistles_", 15, 0.32, KIT["WEEDS"], 0.25), ("molehills_", 24, 0.30, 0, 0.10)):

@@ -57,7 +57,9 @@ pub struct Review {
     pub length: f64,
     /// The next exercise of a set may have begun behind the page, with another one.
     pub goal: Option<Goal>,
-    /// What the player's agent has said of it.
+    /// What follows the goal that this attempt has reached.
+    pub outlook: Option<&'static str>,
+    /// What the player's agent has said of it, or since the review before it.
     pub words: Option<String>,
     /// Whether an exercise of the agent's was reviewed.
     pub is_agents: bool,
@@ -66,24 +68,22 @@ pub struct Review {
 #[derive(Default)]
 pub(super) struct Reviewer {
     /// The first drive from the present start.
-    first: Option<Outcome>,
+    pub(super) first: Option<Outcome>,
     /// The player has asked for one while they drove.
     is_wanted: bool,
     /// Of the last attempt. It waits for the next lead-in if it is due.
     pub(super) review: Option<Review>,
-    is_due: bool,
+    pub(super) is_due: bool,
     /// Another start has begun since it was made, with attempts of its own.
     is_past: bool,
     /// And that is one of another exercise.
     pub(super) is_other: bool,
-    /// And the player hasn't closed the page since then.
-    is_untold: bool,
     /// Whose the first drive is.
     pub(super) them: Option<Them>,
 }
 
 /// The parts of a piece: one for each corner with the way to it, and what is left behind the last one.
-fn parts_of(corners: &[Within], length: f64) -> Vec<Part> {
+pub(super) fn parts_of(corners: &[Within], length: f64) -> Vec<Part> {
     let part = |name: String, to: f64| Part { name, to, drives: None };
     let mut parts = Vec::new();
     let mut from = 0.0;
@@ -109,7 +109,7 @@ impl Reviewer {
     pub(super) fn begin(&mut self, first: &Outcome, is_variant: bool) {
         self.first = Some(*first);
         if !is_variant {
-            (self.is_wanted, self.is_past, self.is_untold) = (false, true, true);
+            (self.is_wanted, self.is_past) = (false, true);
         }
     }
 
@@ -149,10 +149,10 @@ impl Trainer {
         let is_reached = self.standing.is_some_and(|standing| standing.is_reached_now);
         let why = if is_reached { Why::Goal } else if is_wanted { Why::Asked } else { Why::Attempt };
         let them = self.them();
-        let review = Review { attempt: *attempt, first, them, why, parts, start, length, goal: self.goal().map(|(goal, _)| *goal), words: None, is_agents };
+        let review = Review { attempt: *attempt, first, them, why, parts, start, length, goal: self.goal().map(|(goal, _)| *goal), outlook: self.outlook.take(), words: self.words.take(), is_agents };
         self.reviewer.review = Some(review);
-        (self.reviewer.is_due, self.reviewer.is_past, self.reviewer.is_untold) = (true, false, false);
-        self.reviewer.is_other = false;
+        (self.reviewer.is_due, self.reviewer.is_past, self.reviewer.is_other) = (true, false, false);
+        self.last_page = self.newest_page();
         host.log(&format!("Exercise: review of attempt {}{}", attempt.number, if is_wanted { ", asked for" } else { "" }));
         self.agent.review(attempt.number);
     }
@@ -210,7 +210,7 @@ impl Trainer {
         if self.is_driving() {
             "Go on with this attempt"
         } else if self.is_replaced() {
-            "Start your coach's new exercise"
+            "Go to your coach's new exercise"
         } else if self.reviewer.is_other || self.coming.iter().any(|(_, coming)| is_other(coming)) {
             "Next exercise"
         } else {
@@ -220,13 +220,6 @@ impl Trainer {
 
     pub fn review(&self) -> Option<&Review> {
         self.reviewer.review.as_ref()
-    }
-
-    /// The player goes on. If another exercise has begun behind the review, they haven't read yet what it is about.
-    pub fn close_review(&mut self, host: &mut impl Host) {
-        if std::mem::take(&mut self.reviewer.is_untold) {
-            self.introduce(host);
-        }
     }
 }
 
@@ -327,7 +320,7 @@ mod tests {
             let of = |(ticks, slowest): (f64, f64)| Stretch { ticks, slowest };
             part.drives = Some((of(own), of(first)));
         }
-        Review { attempt, first, them: Them::Computer, why: Why::Asked, parts, start: 0.0, length: 300.0, goal: None, words: None, is_agents: false }
+        Review { attempt, first, them: Them::Computer, why: Why::Asked, parts, start: 0.0, length: 300.0, goal: None, outlook: None, words: None, is_agents: false }
     }
 
     #[test]

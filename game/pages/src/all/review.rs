@@ -42,7 +42,7 @@ pub fn page(trainer: Option<&Trainer>, reader: &Reader, attempts: Item, is_mph: 
     // What the coach sends comes while the player reads, so all of it has its place already or is below the rest.
     items.extend(changing(present, shelf));
     let is_past = trainer.is_some_and(|trainer| trainer.is_review_past());
-    items.push(Item { why_not: is_past.then(|| String::from("The next exercise has begun, so they are gone.")), ..attempts });
+    items.push(Item { why_not: is_past.then(|| String::from("What comes next has begun already, so they are gone.")), ..attempts });
     items.push(Item::button(END_PRACTICE, "End the exercise").with_help("The car goes to the start with new tyres. The attempts are gone then."));
     items.extend(present.and_then(|_| reader.turning(SHEET, shelf)));
     let mut text = String::from("There is no attempt to look back at.");
@@ -65,6 +65,7 @@ pub fn page(trainer: Option<&Trainer>, reader: &Reader, attempts: Item, is_mph: 
         if let Some(goal) = &review.goal {
             items.push(Item::text(&format!("Goal: {}.", goal_text(goal, is_mph))));
         }
+        items.extend(review.outlook.map(|outlook| Item::text(&format!("Goal reached. {outlook}."))));
         // They may also ask an agent about an exercise of their own.
         let words = match (&review.words, present) {
             (Some(words), _) => Some(words.as_str()),
@@ -84,7 +85,7 @@ fn changing(present: Option<&Kept>, shelf: Option<&Shelf>) -> Option<Item> {
     super::coach::entry(COACH, shelf)
 }
 
-fn name_of(them: Them) -> &'static str {
+pub(super) fn name_of(them: Them) -> &'static str {
     match them {
         Them::Computer => "The computer",
         Them::FirstDrive => "First drive",

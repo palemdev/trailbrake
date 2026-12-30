@@ -15,7 +15,7 @@ use settings::Setting;
 use store::Store;
 use tb_types::{Snapshot, KMH_PER_M_S};
 use telling::notice::LONG;
-use training::{Host, MadeFor, Search, Gaze, Told, Trainer, Why};
+use training::{Briefing, Host, MadeFor, Search, Gaze, Told, Trainer, Why};
 
 /// What "Faster" and "Slower" change at the start of an exercise, in m/s: 5 km/h, or 3 mph.
 const STEPS: [f64; 2] = [5.0 / KMH_PER_M_S, 3.0 * 1.609344 / KMH_PER_M_S];
@@ -228,12 +228,20 @@ impl Game<'_> {
         self.train(|trainer, _| trainer.open_review());
     }
 
+    /// A page of the coach's or a review opens, which has the trainer's last words itself.
     pub fn clear_notice(&mut self) {
-        self.notice.clear(self.painter.hud());
+        if let Some(text) = self.train(|trainer, _| trainer.take_told()).flatten() {
+            self.notice.forget(self.painter.hud(), &text);
+        }
     }
 
-    pub fn close_review(&mut self) {
-        self.train(|trainer, game| trainer.close_review(game));
+    /// What the player reads before an exercise of the coach's, if that is to open now.
+    pub fn take_briefing(&mut self) -> Option<Briefing> {
+        self.train(|trainer, game| trainer.take_briefing(game)).flatten()
+    }
+
+    pub fn close_briefing(&mut self) {
+        self.train(|trainer, game| trainer.close_briefing(game));
     }
 
     /// On to the next exercise of the agent's set.

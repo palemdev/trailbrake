@@ -1070,7 +1070,7 @@ fn a_notice_is_shown_on_top() {
     hud.set_notice(Some(String::from("Recovered")));
     assert!(count(&hud, Phase::Running) == running + 17 && count(&hud, Phase::Paused) == paused);
     // Its panel ends where it says.
-    let (alone, bottom) = hud.notice(FULL_HD, None);
+    let (alone, bottom, _) = hud.notice(FULL_HD, None);
     assert!(alone.len() == 17 && bottom > 24.0 && bottom < 100.0);
     hud.set_notice(Some(String::from("\u{8d64}")));
     assert!(places(&hud.quads(&driving(), Phase::Running, 60.0, FULL_HD), &sheet, 14.0, b'?').len() == 1);
@@ -2632,11 +2632,11 @@ fn a_notice_goes_beside_a_page_of_the_menu() {
     let place = |x: f64, y: f64, w: f64| Some(canvas::area(x, y, w, 600.0));
     // The pause on the left, and a review, which is wider.
     for wide in [620.0, 860.0] {
-        let (quads, top) = hud.notice(size, place(96.0, 48.0, wide));
-        assert!(top == 0.0 && quads.iter().all(|quad| quad.x as f64 >= 96.0 + wide && quad.x + quad.w <= 1920.0), "{wide}");
+        let (quads, top, bottom) = hud.notice(size, place(96.0, 48.0, wide));
+        assert!(top == 0.0 && bottom > 24.0 && quads.iter().all(|quad| quad.x as f64 >= 96.0 + wide && quad.x + quad.w <= 1920.0), "{wide}");
     }
     // A question in the middle begins below it, so both stay where they are.
-    let (quads, top) = hud.notice(size, place(500.0, 400.0, 860.0));
+    let (quads, top, _) = hud.notice(size, place(500.0, 400.0, 860.0));
     assert!(top == 0.0 && quads.iter().any(|quad| quad.x == from) && to > from);
     // Without room, the page makes way as before.
     assert!(hud.notice((1280, 960), place(64.0, 32.0, 900.0)).1 > 0.0);

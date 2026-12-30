@@ -499,28 +499,29 @@ impl Hud {
     }
 
     /// The notice alone, and how much of the window's top it takes from a page of the menu, in pixels. That is 0 if there is
-    /// none, or room for it beside this `page`. So nothing jumps on a page as a notice comes and goes.
-    pub fn notice(&self, size: (u32, u32), page: Option<Area>) -> (Vec<Quad>, f64) {
+    /// none, or room for it beside this `page`. So nothing jumps on a page as a notice comes and goes. The last number is how
+    /// far down it reaches.
+    pub fn notice(&self, size: (u32, u32), page: Option<Area>) -> (Vec<Quad>, f64, f64) {
         let (width, height) = (size.0 as f64, size.1 as f64);
         let mut canvas = Canvas::new(&self.sheet, self.letters, width, height);
         let bottom = self.draw_notice(&mut canvas, 0.0, 0.0, scale_of(width, height));
         let mut quads = canvas.into_quads();
-        let Some(page) = page else { return (quads, bottom) };
+        let Some(page) = page else { return (quads, bottom, bottom) };
         let from = quads.iter().map(|quad| quad.x as f64).fold(f64::INFINITY, f64::min);
         let to = quads.iter().map(|quad| (quad.x + quad.w) as f64).fold(f64::NEG_INFINITY, f64::max);
         let (free, gap) = (page.x + page.w, NOTICE_GAP * scale_of(width, height));
         if from >= free + gap || to + gap <= page.x || bottom + gap <= page.y {
-            return (quads, 0.0);
+            return (quads, 0.0, bottom);
         }
         let room = width - free - (to - from);
         if room < 2.0 * gap {
-            return (quads, bottom);
+            return (quads, bottom, bottom);
         }
         let way = (free + 0.5 * room - from).round() as f32;
         for quad in &mut quads {
             quad.x += way;
         }
-        (quads, 0.0)
+        (quads, 0.0, bottom)
     }
 
     /// `above` is where what is above it ends, and `at_the_sides` where the table does, in units of the design.

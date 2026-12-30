@@ -14,7 +14,9 @@ plan() { # NAME CAR TITLE SPEED
 plan 1-early roadster Early 30
 # The button for it is the one below "Multiplayer". After each attempt the car waits in a review, and Enter goes on: to the agent's new
 # exercise the first time, and to the next one of its set once the player has seen the agent's page. In its first 0.3 s it takes no key.
-{ taps $(rows drive multiplayer 10000) 10150:key:81 10300:key:40 11500:key:40 12500:key:40 13500:key:40; echo "11000 until 0 0"; echo "12000 until 1 0"; echo "13000 until 2 0"; } > "$out/agent.hands"
+# Before each new exercise the car waits too, beside what to do in it, and Enter starts.
+# The agent hears of a review as the attempt ends, and the page opens 1.5 s later.
+{ taps $(rows drive multiplayer 2500) 2650:key:81 2800:key:40 3500:key:40 5700:key:40 6400:key:40 6900:key:40 7600:key:40 9800:key:40; echo "2400 until 3 0"; echo "3600 until 0 0"; echo "6500 until 1 0"; echo "7700 until 2 0"; } > "$out/agent.hands"
 handed agent --recordings "$out/recordings"
 becomes 1-early missed
 grep -q "^agent = on" "$box/game.txt" || late "the game doesn't say what it is doing"
@@ -23,10 +25,12 @@ becomes 2-first waiting
 # Words alone take nothing away from what waits for the player.
 printf '[practice]\nversion = 1\ntrack = near\ncar = roadster\nmessage = Begin it when you like.\n' > "$box/3-say.exercise"
 becomes 3-say shown
+await agent "^Agent: 2-first is waiting: It is ready"
+touch "$out/agent.hands.go3"
 becomes 2-first running
-await agent "^Exercise: attempt 1 "
 plan 4-other gt3 "For another car" 30
 becomes 4-other refused
+await agent "^Exercise: attempt 1 "
 # The real program sets the next one, and it looks at what comes of it.
 mkdir -p "$out/agent-content/tracks" "$out/agent-content/cars"
 cp "$out/near.track" "$out/agent-content/tracks/near.track"

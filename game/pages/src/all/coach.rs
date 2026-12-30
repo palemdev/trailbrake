@@ -46,6 +46,12 @@ impl Reader {
         Reader { page: all.page.filter(|_| is_new), is_beside_review: true, ..all }
     }
 
+    /// Beside what is said of an exercise before it. A page that comes meanwhile opens by itself, as beside a review.
+    pub fn beside_briefing(shelf: Option<&Shelf>, has_page: bool) -> Reader {
+        let all = Reader::new(shelf);
+        Reader { page: all.page.filter(|_| has_page), is_beside_review: true, ..all }
+    }
+
     /// Once per frame. Gives the page that the player sees now for the first time.
     pub fn follow(&mut self, shelf: Option<&Shelf>) -> Option<u32> {
         if let Some(newest) = newest(shelf).filter(|kept| kept.number > self.known) {
@@ -111,26 +117,32 @@ pub fn entry(id: Id, shelf: Option<&Shelf>) -> Option<Item> {
     Some(Item::button(id, label).with_help(&clean(&newest.page.title)))
 }
 
-/// The button that drives right into the coach's exercise. It keeps its place too, and says why there is nothing to start.
+/// The button that leads to the coach's exercise, where the player first reads what to do. It keeps its place too, and says why there is nothing to start.
 /// Nothing without an agent.
 pub fn start(id: Id, trainer: Option<&Trainer>) -> Option<Item> {
     let trainer = trainer.filter(|trainer| trainer.shelf().is_some())?;
     let Some(told) = trainer.agents_exercise() else {
-        let why_not = if trainer.is_making_agents() { "It is on its way." } else { "Your coach hasn't set one yet." };
-        return Some(Item { why_not: Some(String::from(why_not)), ..Item::button(id, "Start your coach's exercise") });
+        let why_not = if trainer.is_making_agents() { "It is on its way." } else { "Your coach has none for you and this car now." };
+        return Some(Item { why_not: Some(String::from(why_not)), ..Item::button(id, "Go to your coach's exercise") });
     };
-    let label = if told.length() > 1 { format!("Start your coach's {} exercises", told.length()) } else { String::from("Start your coach's exercise") };
-    let help = format!("{}. The car drives up to the start, and then you take over.", clean(told.title()).trim_end_matches('.'));
+    let label = if told.length() > 1 { format!("Go to your coach's {} exercises", told.length()) } else { String::from("Go to your coach's exercise") };
+    let help = format!("{}. You first read what to do, and the car waits until you start.", clean(told.title()).trim_end_matches('.'));
     Some(Item::button(id, &label).with_help(&help))
 }
 
 /// `start` is the button for the exercise that waits, if one can begin now.
 pub fn page(reader: &Reader, shelf: Option<&Shelf>, start: Option<Item>, subtitle: String) -> Page {
     let mut items: Vec<Item> = start.into_iter().map(|item| item.large()).collect();
-    items.extend(reader.turning(SHEET, shelf));
+    let has_sheets = shelf.is_some_and(|shelf| shelf.pages().any(|kept| kept.sheets > 1));
+    // It keeps its place while the player goes from page to page.
+    let single = || Item { why_not: Some(String::from("This page has only one.")), ..Item::button(SHEET, "Next sheet") };
+    items.extend(has_sheets.then(|| reader.turning(SHEET, shelf).unwrap_or_else(single)));
     items.push(Item::heading("Pages to read"));
     let present = reader.present(shelf).map(|kept| kept.number);
-    for kept in shelf.into_iter().flat_map(|shelf| shelf.pages()) {
+    // A new one comes last, so that the others stay where they are.
+    let mut pages: Vec<&Kept> = shelf.into_iter().flat_map(|shelf| shelf.pages()).collect();
+    pages.reverse();
+    for kept in pages {
         let label = clean(&kept.page.title);
         let label = if kept.is_read { label } else { format!("{label}   new") };
         items.push(Item::button(FIRST + kept.number, &label).own(present == Some(kept.number)));
@@ -281,7 +293,7 @@ mod tests {
         shelf.read(1);
         let shown = page(&reader, Some(&shelf), None, String::new());
         let labels: Vec<(&str, bool)> = shown.items.iter().map(|item| (item.label.as_str(), item.is_own)).collect();
-        assert!(labels[1..4] == [("Three   new", false), ("Two   new", false), ("One", true)], "{labels:?}");
+        assert!(labels[1..4] == [("One", true), ("Two   new", false), ("Three   new", false)], "{labels:?}");
         assert!(matches!(answer(&mut reader, &Answer::Back, Some(&shelf)), Step::Back));
         // The first one that there is at all opens.
         let mut empty = Reader::new(None);

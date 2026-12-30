@@ -261,7 +261,7 @@ fn a_new_exercise_follows_the_review() {
     };
     assert!(follows(Coming::Variant) == "Next attempt" && follows(Coming::Step { step: Step { at: 1, faster: 0.0 }, starts: Vec::new() }) == "Next exercise");
     let told = Told { name: String::from("newer"), message: None, made_for: MadeFor { car: (String::new(), 0), set: None }, plan: plan("next") };
-    assert!(follows(Coming::Agent { told, starts: Vec::new(), is_next: true }) == "Start your coach's new exercise");
+    assert!(follows(Coming::Agent { told, starts: Vec::new(), is_next: true }) == "Go to your coach's new exercise");
     // Out of a pause in the middle of an attempt, that one goes on, whatever waits.
     is_at(&mut trainer, Stage::Driving { ticks: 1 });
     assert!(trainer.follows() == "Go on with this attempt" && !trainer.waits_in_review(&Program { is_reviewing: true, ..Program::default() }));
@@ -287,28 +287,63 @@ fn is_at(trainer: &mut Trainer, stage: Stage) {
     now.stage = stage;
 }
 
-/// The agent hears of it, and the player reads what the next exercise is about once they have closed it.
+/// The agent hears of it, and the player reads what the next exercise is about before it begins.
 #[test]
-fn a_goal_brings_a_review_and_then_the_next_exercise() {
+fn a_goal_brings_a_review_and_then_what_to_do_next() {
     let (mut trainer, mut program) = (trainer("stay"), Program::default());
     trainer.reviewer.begin(&outcome(0, End::Done, 100), false);
     drives(&mut trainer, &mut program, &[300]);
-    assert!(reviewed(&trainer) == Some((300, Why::Goal)) && reported(&trainer) == Some(300) && trainer.takes_review());
-    program.shown.clear();
-    trainer.close_review(&mut program);
-    assert!(program.shown.is_empty());
+    assert!(reviewed(&trainer) == Some((300, Why::Goal)) && reported(&trainer) == Some(300));
+    // The notice makes way for the page, which says the same.
+    assert!(trainer.review().unwrap().outlook == Some("It goes on as before") && trainer.take_told() == program.shown.last().cloned());
     trainer.coming.push((4, Coming::Step { step: Step { at: 1, faster: 0.0 }, starts: Vec::new() }));
     let made = [PracticeNote::Made(outcome(0, End::Done, 90), Beginning { lesson: 4, start: Start::NONE, is_variant: false })];
     let now = trainer.now;
     trainer.pass(&mut program, made.iter(), &now);
-    program.shown.clear();
     // The page is still about the one before.
     assert!(trainer.goal().map(|(goal, _)| *goal) != trainer.review().unwrap().goal && trainer.review().unwrap().goal.is_some());
-    trainer.close_review(&mut program);
-    trainer.close_review(&mut program);
-    // The attempts are still those of the next one, if the player looks at it again.
-    assert!(trainer.is_review_past() && trainer.them() == Them::Computer);
+    // The review comes first, and what is known of the car is still from before.
+    assert!(trainer.take_briefing(&program).is_none() && trainer.takes_review() && trainer.take_briefing(&program).is_none());
+    let PracticeNow::On(now) = &mut trainer.now else { unreachable!() };
+    now.lesson = 4;
+    let briefing = trainer.take_briefing(&program).unwrap();
+    assert!(briefing.title == "a" && briefing.place == (2, 3) && briefing.goal.is_some() && !briefing.has_page);
+    assert!(briefing.parts[0].name == "Kanzel" && trainer.take_briefing(&program).is_none());
+    // On the way to the start it is there once more.
+    program.shown.clear();
+    trainer.close_briefing(&mut program);
     assert!(program.shown.len() == 1 && program.shown[0].starts_with("2 of 3: a"), "{:?}", program.shown);
+    // The attempts are still those of the next one, if the player looks at the review again.
+    assert!(trainer.is_review_past() && trainer.them() == Them::Computer);
+}
+
+/// Another start of the same exercise explains nothing again, and neither does one of the player's own.
+#[test]
+fn only_a_new_exercise_of_the_coachs_is_explained() {
+    for coming in [Some(Coming::Variant), Some(Coming::Step { step: Step { at: 0, faster: 1.0 }, starts: Vec::new() }), Some(Coming::Found(None)), None] {
+        let (mut trainer, mut program) = (trainer("stay"), Program::default());
+        let is_variant = matches!(coming, Some(Coming::Variant));
+        let lesson = if coming.is_some() { 4 } else { 0 };
+        trainer.coming.extend(coming.map(|coming| (4, coming)));
+        let PracticeNow::On(now) = &mut trainer.now else { unreachable!() };
+        now.lesson = lesson;
+        let made = [PracticeNote::Made(outcome(0, End::Done, 90), Beginning { lesson, start: Start::NONE, is_variant })];
+        let now = trainer.now;
+        trainer.pass(&mut program, made.iter(), &now);
+        assert!(trainer.take_briefing(&program).is_none());
+    }
+}
+
+/// An agent takes a while to answer, and the player may drive on meanwhile.
+#[test]
+fn words_that_come_during_an_attempt_are_in_its_review() {
+    let (mut trainer, mut program) = (trainer("stay"), Program::default());
+    trainer.reviewer.begin(&outcome(0, End::Done, 100), false);
+    trainer.words = Some(String::from("Brake later."));
+    drives(&mut trainer, &mut program, &[300]);
+    assert!(trainer.review().unwrap().words.as_deref() == Some("Brake later."));
+    drives(&mut trainer, &mut program, &[200]);
+    assert!(trainer.review().unwrap().words.is_none());
 }
 
 /// The player hears of it, unless they look at a review, where it opens by itself. The agent hears once that they opened it.

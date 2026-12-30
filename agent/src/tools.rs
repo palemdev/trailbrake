@@ -102,7 +102,7 @@ impl Tools for Desk {
 steering, gear and offset by place. With `other` it also says how much time is lost or won in each corner and between them, a loss above 0. Look at the whole lap first, and then at the pieces that matter."),
             tool("set_exercise", "Set an exercise", false, plan_schema(),
                 "Gives the player an exercise on the track and in the car that they have now. The computer's driver drives the car to the start, and the \
-player takes over there, again and again. It may have a goal, several exercises in a row, and a start that differs from attempt to attempt. Says whether the game could make it, and if not, what would be possible."),
+player takes over there, again and again. It may have a goal, several exercises in a row, and a start that differs from attempt to attempt. Before it begins, the car waits and the player reads its `title`, `note` and goal, so the `note` has to say what to do. Says whether the game could make it, and if not, what would be possible."),
             tool("results", "Results", true, schema("", &[], of_attempt),
                 "What became of an exercise: every attempt with its time, where braking began, the lowest and the last speed, whether it counts for the goal, and why it failed. With `attempt` \
 also how it was driven. After each attempt the car waits, and the player gets a review of it until they press a button for the next one: with `review` and `wait` you hear of it."),
@@ -112,7 +112,7 @@ Always say where a corner is besides its name."),
             tool("show_page", "Show a page", false, page_schema(),
                 "Shows the player a page of yours in the game, made of blocks below each other. While a review is open, it stands beside it at once. Otherwise a short notice tells of it, and it waits in the \
 pause, on the start screen and for the next review, which it opens beside. One thought a page: what to change, and the curve that shows it. The curves of a chart are taken out of recorded drives of the present track and car, so look at the drives first, and mark the place that matters. \
-Texts have to be short, since the player reads them between two attempts. If it explains an exercise, set that first: the page then has the button that starts it."),
+Texts have to be short, since the player reads them between two attempts. If it explains an exercise, set that first: the page then stands beside what the player reads before it begins."),
         ]
     }
 

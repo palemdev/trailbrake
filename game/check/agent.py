@@ -42,7 +42,7 @@ expect("on the track near in the car roadster" in now, f"the overview says {now}
 review = call("results", review=True, wait=20)
 expect("a review of attempt 1 now" in review, f"no review of the first attempt came: {review}")
 said = call("set_exercise", title="Second one", start={"place": 200, "speed": 90}, end_place=260, tyres="cold", goal={"then": "next"},
-            more=[{"title": "Third one", "start": {"place": 200, "speed": 70, "speed_to": 80}, "end_place": 260}])
+            more=[{"title": "Third one", "start": {"place": 200, "speed": 70, "speed_to": 80}, "end_place": 230}])
 expect("begins as soon as the player goes on from the review" in said, f"the exercise is told as {said}")
 name = said.split("The exercise is ")[1].split(".")[0]
 pathlib.Path(f"{go}0").touch()

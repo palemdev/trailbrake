@@ -717,8 +717,8 @@ impl Run<'_, '_> {
         // The display has it only while the car drives.
         if self.pages.is_open() || reading.phase != Phase::Running {
             let place = self.pages.place(self.game, middle.size);
-            let (notice, below) = self.game.painter.hud().notice(middle.size, place);
-            let page = self.pages.quads(self.game, middle, below);
+            let (notice, below, aside) = self.game.painter.hud().notice(middle.size, place);
+            let page = self.pages.quads(self.game, middle, below, aside);
             let has_card = self.pages.has_track_card(self.game);
             if has_card {
                 self.curtain.tell_best(self.game.told_best());

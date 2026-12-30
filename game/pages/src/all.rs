@@ -1,6 +1,7 @@
 //! What the pages of the program need that doesn't know the program.
 
 pub mod arrange;
+pub mod briefing;
 pub mod coach;
 pub mod first;
 pub mod player;

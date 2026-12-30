@@ -71,18 +71,18 @@ impl Trainer {
         if is_news || begun_by_the_player {
             self.reviewer.is_other = true;
         }
-        if is_news {
-            self.introduce(host);
+        if !now.is_variant {
+            self.untold = is_news.then_some(now.lesson);
         }
         self.is_to_vary = true;
         self.prepare(host, false);
     }
 
-    /// What the agent's exercise is about.
+    /// What the agent's exercise is about, to have in mind on the way to its start.
     pub(super) fn introduce(&mut self, host: &mut impl Host) {
         if let Some(text) = self.agent.text(host.is_mph()) {
             let seconds = reading_time(&text);
-            host.show(text, seconds);
+            self.tell(host, text, seconds);
         }
     }
 
@@ -122,7 +122,8 @@ impl Trainer {
             (None, Some(Then::Next)) => "That was the last one of the set",
             (None, _) => "It goes on as before",
         };
-        host.show(format!("Goal reached. {more}"), LONG);
+        self.outlook = Some(more);
+        self.tell(host, format!("Goal reached. {more}"), LONG);
         if let (Some(step), true) = (next, is_free) {
             self.want(host, step);
         }

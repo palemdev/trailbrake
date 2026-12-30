@@ -85,10 +85,12 @@ impl Notice {
         self.repeat(hud);
     }
 
-    /// Nobody needs to read any more what is there.
-    pub fn clear(&mut self, hud: &mut Hud) {
-        self.text = None;
-        self.repeat(hud);
+    /// This text is somewhere else now. Any other one stays.
+    pub fn forget(&mut self, hud: &mut Hud, text: &str) {
+        if self.text.as_deref() == Some(text) {
+            self.text = None;
+            self.repeat(hud);
+        }
     }
 
     /// What the driver just did, unless something else is still there to be read.

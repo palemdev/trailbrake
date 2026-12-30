@@ -48,11 +48,6 @@ impl Told {
         self.plan.exercises.first().map_or("", |exercise| exercise.title.as_str())
     }
 
-    /// Of its first exercise.
-    pub fn text(&self, is_mph: bool) -> String {
-        self.plan.exercises.first().map_or(String::new(), |exercise| text_of(exercise, is_mph))
-    }
-
     /// How many exercises it has.
     pub fn length(&self) -> usize {
         self.plan.exercises.len()
@@ -224,18 +219,22 @@ impl Agent {
     }
 
     /// Beside a review it opens by itself. At any other time the player opens it, so they hear where it is.
-    fn keep_page(&mut self, host: &mut impl Host, name: &str, page: Page) {
+    fn keep_page(&mut self, host: &mut impl Host, name: &str, page: Page) -> Option<String> {
         let sheets = host.sheets(&page);
+        let mut told = None;
         if !host.is_reviewing() && host.gaze() != Gaze::Coach {
             let text = format!("New from your coach: {}{}", page.title.trim_end_matches('.'), way_to("look at it", host));
             let seconds = reading_time(&text);
+            told = Some(text.clone());
             host.show(text, seconds);
         }
         host.log(&format!("Agent: {name} is a page of {} blocks on {sheets} sheets", page.blocks.len()));
         self.folder.keep_page(name, page, sheets);
+        told
     }
 
-    fn take_plan(&mut self, host: &mut impl Host, name: String, mut plan: Plan, now: &Now) {
+    /// Gives the notice of a page.
+    fn take_plan(&mut self, host: &mut impl Host, name: String, mut plan: Plan, now: &Now) -> Option<String> {
         let is_for_now = (&plan.track, &plan.car) == (&now.track, &now.car);
         let refused = if host.has_no_exercises() {
             Some(String::from(RACES))
@@ -245,7 +244,8 @@ impl Agent {
             None
         };
         if refused.is_some() {
-            return self.say(host, &name, State::Refused, refused);
+            self.say(host, &name, State::Refused, refused);
+            return None;
         }
         if let Some(page) = plan.page.take() {
             return self.keep_page(host, &name, page);
@@ -255,10 +255,16 @@ impl Agent {
         if let Some(message) = message.as_ref().filter(|_| !host.is_reviewing()) {
             host.show(message.clone(), reading_time(message));
         }
-        let Some(exercise) = plan.exercises.first() else { return self.say(host, &name, State::Shown, None) };
+        let Some(exercise) = plan.exercises.first() else {
+            self.say(host, &name, State::Shown, None);
+            return None;
+        };
         let task = match Task::of(host, exercise) {
             Ok(task) => task,
-            Err(why) => return self.say(host, &name, State::Refused, Some(why)),
+            Err(why) => {
+                self.say(host, &name, State::Refused, Some(why));
+                return None;
+            }
         };
         let made_for = host.made_for(matches!(exercise.start, Start::Driven { .. }));
         self.say(host, &name, State::Waiting, None);
@@ -266,6 +272,7 @@ impl Agent {
         if let Some((older, _)) = self.job.replace((Told { name, message, made_for, plan }, task)) {
             self.say(host, &older.name, State::Replaced, Some(String::from(NEWER)));
         }
+        None
     }
 }
 
@@ -309,10 +316,16 @@ impl Trainer {
         if !host.is_changing() {
             self.renew(host);
             for (name, plan) in std::mem::take(&mut self.agent.plans) {
-                if let (Some(review), Some(message)) = (&mut self.reviewer.review, &plan.message) {
-                    review.words = Some(message.clone());
+                if let Some(message) = &plan.message {
+                    match &mut self.reviewer.review {
+                        Some(review) if host.is_reviewing() => review.words = Some(message.clone()),
+                        // They read it as a notice now, and once more on the page that comes next.
+                        _ => (self.words, self.told) = (Some(message.clone()), Some(message.clone())),
+                    }
                 }
-                self.agent.take_plan(host, name, plan, &now);
+                if let Some(text) = self.agent.take_plan(host, name, plan, &now) {
+                    self.told = Some(text);
+                }
             }
         }
         self.take_job(host);
@@ -369,7 +382,7 @@ impl Trainer {
             let text = format!("Your coach has {what} for you: {}{}", told.title().trim_end_matches('.'), way_to("start it", host));
             let text = told.message.as_ref().map_or(text.clone(), |message| format!("{text} {message}"));
             let seconds = reading_time(&text);
-            host.show(text, seconds);
+            self.tell(host, text, seconds);
         }
         self.agent.ready = Some((told, starts));
     }
@@ -381,7 +394,7 @@ impl Trainer {
 
     /// Whether one is on its way there.
     pub fn is_making_agents(&self) -> bool {
-        self.agent.job.is_some()
+        self.agent.job.is_some() || !self.agent.plans.is_empty()
     }
 
     /// The agent's plan that runs.

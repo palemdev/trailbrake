@@ -6,6 +6,7 @@
 
 mod arrange;
 mod attempts;
+mod briefing;
 mod coached;
 mod display;
 mod end_race;
@@ -45,7 +46,7 @@ pub use pages::Shown;
 use session::{Connection, RaceNow, Reading};
 use ::settings::Sheet;
 use tb_types::{Command, Event, Phase, Quad, Texture};
-use training::Gaze;
+use training::{Briefing, Gaze};
 use view::Middle;
 
 /// How dark the picture is behind a question.
@@ -113,6 +114,8 @@ pub enum Screen {
         /// Of what the coach has made for it.
         reader: Reader,
     },
+    /// What to do in an exercise of the coach's, before it begins.
+    Briefing { briefing: Box<Briefing>, reader: Reader },
     /// The pages that the coach has made.
     Coached(Reader),
     /// Shows a lap or a drive again.
@@ -187,7 +190,7 @@ impl Screen {
                 sheet.pass(frame_time);
                 Step::Stay
             }
-            Screen::Review { reader, .. } | Screen::Coached(reader) => coached::pass(reader, game),
+            Screen::Review { reader, .. } | Screen::Briefing { reader, .. } | Screen::Coached(reader) => coached::pass(reader, game),
             _ => Step::Stay,
         }
     }
@@ -220,6 +223,7 @@ impl Screen {
             Screen::Laps => laps::page(game),
             Screen::Attempts => attempts::page(game),
             Screen::Review { is_sudden, reader } => review::page(*is_sudden, reader, game),
+            Screen::Briefing { briefing, reader } => briefing::page(briefing, reader, game),
             Screen::Coached(reader) => coached::page(reader, game),
             Screen::Lap(name) => laps::page_of(name, game),
             Screen::Delete(name) => laps::question(name, game),
@@ -254,11 +258,9 @@ impl Screen {
             Screen::EndRace(next) => end_race::answer(*next, answer, game),
             Screen::Results => results::answer(answer, game),
             Screen::Laps => laps::answer(answer, game),
-            Screen::Attempts => {
-                coached::close_review_below(answer, game);
-                plain(answer)
-            }
+            Screen::Attempts => plain(answer),
             Screen::Review { reader, .. } => review::answer(answer, reader, game),
+            Screen::Briefing { reader, .. } => briefing::answer(answer, reader, game),
             Screen::Coached(reader) => coached::answer(answer, reader, game),
             Screen::Lap(name) => laps::answer_of(name, answer, game),
             Screen::Delete(name) => laps::answer_question(name, answer, game),
@@ -525,13 +527,15 @@ impl Pages {
         self.stack.notice_results(race, Screen::Results);
     }
 
-    /// Opens the review of an exercise once, as the car drives by itself again.
+    /// Opens the review of an exercise once, as the car drives by itself again, or what to do before one of the coach's.
     pub fn notice_review(&mut self, game: &mut Game) {
         if !self.is_open() {
             if let Some(is_sudden) = game.takes_review() {
                 // The page says how it went, and what the exercise is about.
                 game.clear_notice();
                 self.open(Screen::Review { is_sudden, reader: Reader::beside_review(game.shelf()) });
+            } else if let Some(screen) = briefing::next(game) {
+                self.open(screen);
             }
         }
     }
@@ -540,14 +544,14 @@ impl Pages {
     pub fn gaze(&self) -> Gaze {
         match self.stack.top() {
             None => Gaze::Road,
-            Some(Screen::Review { .. } | Screen::Coached(_)) => Gaze::Coach,
+            Some(Screen::Review { .. } | Screen::Briefing { .. } | Screen::Coached(_)) => Gaze::Coach,
             Some(_) => Gaze::Menu,
         }
     }
 
     /// Whether it is open, also below another page.
     pub fn has_review(&self) -> bool {
-        self.stack.has(|screen| matches!(screen, Screen::Review { .. }))
+        !matches!(self.stack.top(), Some(Screen::Briefing { .. })) && self.stack.has(|screen| matches!(screen, Screen::Review { .. }))
     }
 
     /// Takes in one event. What the car or the game is to do goes to `commands`. False if the game is to end.
@@ -798,10 +802,10 @@ impl Pages {
         Some(self.stack.menu.place(&page, size))
     }
 
-    /// The open page. `top` is how much of the window a notice takes, in pixels.
+    /// The open page. `top` is how much of the window a notice takes from it, and `aside` from what is beside it, in pixels.
     ///
     /// Where the pointer is in the page goes by the last call.
-    pub fn quads(&mut self, game: &Game, middle: Middle, top: f64) -> Vec<Quad> {
+    pub fn quads(&mut self, game: &Game, middle: Middle, top: f64, aside: f64) -> Vec<Quad> {
         let Middle { size, beside } = middle;
         self.stack.menu.set_beside(beside.0, beside.1);
         match self.stack.top() {
@@ -817,8 +821,9 @@ impl Pages {
                 let mut quads = self.stack.menu.quads(&page, size, top);
                 let panel = self.stack.menu.panel();
                 match self.stack.top_mut() {
-                    Some(Screen::Review { reader, .. }) => quads.extend(review::beside(reader, game, panel, size, top)),
-                    Some(Screen::Coached(reader)) => quads.extend(coached::beside(reader, game, panel, size, top)),
+                    Some(Screen::Review { reader, .. }) => quads.extend(review::beside(reader, game, panel, size, aside)),
+                    Some(Screen::Briefing { briefing, reader }) => quads.extend(briefing::beside(briefing, reader, game, panel, size, aside)),
+                    Some(Screen::Coached(reader)) => quads.extend(coached::beside(reader, game, panel, size, aside)),
                     _ => {}
                 }
                 quads

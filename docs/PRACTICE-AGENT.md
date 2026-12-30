@@ -217,7 +217,7 @@ By `simlab/wishes` on 2026-12-28, on the three tracks with the three cars, with 
 - **A wished gear** is kept or refused, and never changed without a word, as "Faster" may.
 - **Texts are short:** 60 characters for a title, and 240 for a note or a message. That is what the display has room for.
 - **A message** shows at once, and once more as its exercise gets ready for the player's button. During an exercise the note of the next one takes its place, so what matters for that one belongs into its note.
-- **A waiting exercise** has a button, "Your agent's exercise", on the start screen and in the pause of a drive. If the player changes the car's setup, the aids or the tyres, its start is worked out anew, after a race if there is one. It is refused if they change the car, and missed if they go to another track.
+- **A waiting exercise** has a button, "Go to your coach's exercise", on the start screen and in the pause of a drive. If the player changes the car's setup, the aids or the tyres, its start is worked out anew, after a race if there is one. It is refused if they change the car, and missed if they go to another track.
 - **A newer plan** takes the place of one that waits only once its own start is made. So a message, or a plan that is refused, takes nothing away. Only what is still being made goes at once.
 - **Switched off,** an exercise that waits never begins, and the result of one that runs gets its last word and no more attempts.
 - **In a race** nothing is taken up or said. An exercise that waits for its button, or is being made as the race begins, stays for afterwards.
@@ -280,5 +280,6 @@ After a third drive that day the owner said that the menu jumps around, and that
 
 - **A notice goes beside a page of the menu,** in the whole game, if the window has the room. Before, the page moved down and got smaller as long as one was there.
 - **The coach's entries have their places,** in the pause, on the start screen and on a review, as long as the player's agent is switched on. Without anything to start or read they say so. On a review, what the coach says is at the bottom.
-- **"From your coach" begins with the button that starts the exercise,** which has the focus. So an agent sets the exercise first and sends its page after it.
-- **No notice of the coach's** shows on a review or on that page, where all of it is seen anyway.
+- **What to do comes first.** The owner said so on the same day: the button leads to the exercise's start, and there the car waits beside a page with the title, the note, the goal and how it goes. Beside it is the coach's newest page, or a picture of the piece. Only "Start" begins the first attempt. Each further exercise of a set has the same page, and another start or speed has none.
+- **"From your coach" begins with the button that leads there,** which has the focus.
+- **A notice goes once a page says the same.** Any other one stays. What the coach says during an attempt is in the review after it.

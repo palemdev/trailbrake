@@ -6,11 +6,13 @@
 //! this package knows of it.
 
 mod agent;
+mod briefing;
 mod making;
 mod present;
 mod review;
 
 pub use agent::{reading_time, Told};
+pub use briefing::Briefing;
 pub use making::{Search, Wished};
 pub use review::{Part, Review, Why};
 
@@ -151,11 +153,21 @@ pub struct Trainer {
     /// The attempt after this one may get another start.
     is_to_vary: bool,
     reviewer: Reviewer,
+    /// The coach's exercise that the player hasn't been told about yet, by `ExerciseNow::lesson`.
+    untold: Option<u32>,
+    /// The newest of the coach's pages when the last attempt was over. A later one may be about what comes.
+    last_page: u32,
+    /// The last notice that a page says too: what the exercise is about, how the goal stands, and that something waits.
+    told: Option<String>,
+    /// What the coach has said since the last review, which the next page has to have.
+    words: Option<String>,
+    /// What follows a goal, for the review of its attempt.
+    outlook: Option<&'static str>,
 }
 
 impl Trainer {
     pub fn new(folder: Folder) -> Trainer {
-        Trainer { agent: Agent::new(folder), present: Present::NONE, next: None, coming: Vec::new(), lessons: 0, now: PracticeNow::Off, standing: None, is_to_vary: false, reviewer: Reviewer::default() }
+        Trainer { agent: Agent::new(folder), present: Present::NONE, next: None, coming: Vec::new(), lessons: 0, now: PracticeNow::Off, standing: None, is_to_vary: false, reviewer: Reviewer::default(), untold: None, last_page: 0, told: None, words: None, outlook: None }
     }
 
     /// Once per frame: what the session has said of exercises since the last time, and how the exercise stands.
@@ -175,6 +187,8 @@ impl Trainer {
                     self.agent.end(host, "The player ended it.");
                     (self.present, self.next, self.standing) = (Present::NONE, None, None);
                     self.reviewer.end();
+                    self.untold = None;
+                    self.last_page = self.newest_page();
                     self.drop_coming(host, |_, coming| coming.is_next(), State::Missed, "The player ended the exercise before it began.");
                 }
                 PracticeNote::Attempt(outcome) => {
@@ -199,6 +213,17 @@ impl Trainer {
         let car = lesson.file().cloned();
         let lesson = self.number(lesson, Coming::Found(car));
         host.practise(lesson);
+    }
+
+    /// Shows what a page says too.
+    fn tell(&mut self, host: &mut impl Host, text: String, seconds: f64) {
+        self.told = Some(text.clone());
+        host.show(text, seconds);
+    }
+
+    /// The notice that isn't needed any more once a page is open.
+    pub fn take_told(&mut self) -> Option<String> {
+        self.told.take()
     }
 
     /// The pages that the agent has made. `None` while it is switched off.

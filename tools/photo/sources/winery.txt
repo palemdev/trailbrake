@@ -1,0 +1,4 @@
+# Where the vine's leaves of kits/winery.py are from: file in SCANS, address, SHA-256. CC0 1.0, from ambientCG. The vineyard's kit uses them too.
+# Walls, wood, tiles and steel are shared surfaces, which tools/photo/sources.txt has. All shapes and the painted sheet are our own.
+LeafSet025/LeafSet025_2K-JPG_Color.jpg https://ambientcg.com/get?file=LeafSet025_2K-JPG.zip 52d4e77a86e768e403e56d61be734814716214203e0cb463363a7a45a5e5c075
+LeafSet025/LeafSet025_2K-JPG_Opacity.jpg https://ambientcg.com/get?file=LeafSet025_2K-JPG.zip bcc0c9e132e3bf26eac6809426cbbb5c5ecb1e0030627722af843847683a14da

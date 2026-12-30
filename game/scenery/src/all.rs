@@ -69,16 +69,19 @@ pub struct Piece {
     pub shape: Shape,
 }
 
-/// What `Piece::part` says. `plants.places` of the quality "photo" has a sum of the first three.
+/// What `Piece::part` says. `plants.places` of the quality "photo" has a sum of all but the last.
 pub struct Part;
 
 impl Part {
     pub const PEOPLE: u8 = 1;
-    /// Walls, rails, tyres and fences beside the track.
+    /// Rails, and walls of concrete, also those behind tyres.
     pub const BARRIERS: u8 = 2;
     /// Stands, the pits, the gantry, bridges, marshals' posts and boards of brands. Not the braking boards, by which one drives,
     /// nor the masts, whose light lies on the road at night.
     pub const STANDS: u8 = 4;
+    pub const TYRES: u8 = 8;
+    /// Their wire and posts.
+    pub const FENCES: u8 = 16;
     /// Besides one of the others: only there while that is left out.
     pub const INSTEAD: u8 = 128;
 }

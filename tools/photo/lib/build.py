@@ -33,6 +33,8 @@ KEPT = 6
 # Of what kits may bring in place of the track's own, the group of the same name brings these. Of the others counts what is placed of the
 # shapes that STANDS_IN of a places file names.
 BY_GROUP = ("people", "stands")
+# From tools/photo. It makes the smaller copies of a kit's sheets, so a kit is as old as its packer.
+PACKER = "../images/pack.rs"
 # In metres, as in game/scenery/src/all/shapes.rs.
 FARTHEST = 100
 # This build has its threads from simrun already. What it starts must not queue for more: it would hold its own while it waits, and
@@ -195,6 +197,9 @@ def is_fresh(folder, scans, raw):
         made = json.loads((folder / "made.json").read_text())
     except (OSError, ValueError):
         return False
+    # Kits without sheets of their own need no packer.
+    if made["sheets"] and PACKER not in made["code"]:
+        return False
     here = lambda name: raw / name.split("/")[1] if name.startswith("surfaces/") else scans.find(name)
     return (all((HERE / name).exists() and files.told(HERE / name) == told for name, told in made["code"].items())
             and all((files.mark(path) if (path := here(name)) and path.exists() else None) == mark for name, mark in made["scans"].items()))
@@ -217,6 +222,10 @@ def kit(work, programs, scans, raw, name):
             if "KIT done" not in log:
                 raise Wrong(f"kits/{name}.py: " + (log.split("KIT WRONG", 1)[1].split("\nBlender ")[0].strip() if "KIT WRONG" in log else f"see {folder}/log.txt"))
             pack(programs, new, new / "kit.images")
+            told = json.loads((new / "made.json").read_text())
+            if told["sheets"]:
+                told["code"][PACKER] = files.told(HERE / PACKER)
+                (new / "made.json").write_text(json.dumps(told))
             made = folder / files.told(new / "made.json", new / "kit.npz")
             shutil.rmtree(made, ignore_errors=True)
             new.rename(made)

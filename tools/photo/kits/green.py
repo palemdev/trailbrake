@@ -4,7 +4,7 @@ lime_a to _c, plane_a to _c     street trees, some 13 and 14 m high, with a clea
 hedge_low, hedge_high           2 m of it along x, 1.10 and 1.35 m high, 0.8 m deep, its middle at y = 0. hedge_low_1, hedge_high_1: 1 m
 shrub_a to _c, bloom_*          round ones, about 1 m high, and in flower        bed_*   2 m of flowers along x, 0.9 m deep
 rose_a, rose_b                  on a wall that is at y = 0, which looks to -y; 2 m wide, up to 3.2 m high
-box_84_*, box_100_*, box_200_*  window boxes so many cm wide, on a wall at y = 0. z = 0 is the top of the window's sill board, and the box hangs below
+box_84_*, box_100_*, box_200_*  window boxes so many cm wide, on a wall at y = 0.25. The window's sill is at z = 0.16, and the box hangs below
 railing, picket                 2.2 m of iron on a low wall, and 2.4 m of white wood, along x        pier_stone, pier_white  posts
 grate                           1.7 m wide, of iron, round a trunk
 
@@ -640,6 +640,8 @@ class Green(Solids):
         c, t = together(out)
         c[:, 1] = np.minimum(c[:, 1], 0.0)
         c[:, 0] = np.clip(c[:, 0], -half - 0.08, half + 0.08)
+        # Its place is the foot of the track's own box: 25 cm before the wall, and 16 cm below the sill.
+        c[:, 1:3] += (0.25, 0.16)
         return c, t
 
     # ---- Iron, wood and stone
@@ -661,9 +663,9 @@ class Green(Solids):
                 # A point like a spear's.
                 out += [self.face([(x - 0.024, -0.004, tall - 0.10), (x + 0.024, -0.004, tall - 0.10), (x, -0.004, tall + 0.02)], iron, dark), self.face([(x + 0.024, 0.004, tall - 0.10), (x - 0.024, 0.004, tall - 0.10), (x, 0.004, tall + 0.02)], iron, dark)]
             else:
-                for sign in (1, -1):
-                    a, b, y = x - sign * thick / 2, x + sign * thick / 2, -sign * 0.008
-                    out.append(self.face([(a, y, 0.55), (b, y, 0.55), (b, y, tall)[:3], (a, y, tall)], iron, dark))
+                # The game draws both sides of a face.
+                a, b = x - thick / 2, x + thick / 2
+                out.append(self.face([(a, 0, 0.55), (b, 0, 0.55), (b, 0, tall), (a, 0, tall)], iron, dark))
         for z in (0.68, tall - 0.22):
             out += self.box((-h, h), (-0.018, 0.018), (z, z + 0.035), iron, dark)
         if level == 0:

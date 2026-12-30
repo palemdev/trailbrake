@@ -894,7 +894,7 @@ class Fleet:
                   "glass": Paint(k.surface("glass"), k.colour("glass"), 3.0, dust=0.10), "seat": Paint(k.surface("glass"), k.colour("glass", 2.4), 3.0, dust=0.10),
                   "dark": Paint(plastic, k.colour("iron", 0.45), 1.5, dust=0.5, sees=0.30), "rubber": Paint(rubber, k.colour("rubber"), 1.5, dust=0.35),
                   "plastic": Paint(plastic, k.colour("steel_graphite", 0.75), 1.5, dust=0.8), "frame": Paint(k.surface("steel_painted"), k.colour("iron", 0.8), dust=0.9),
-                  "tyre": Paint(rubber, k.colour("rubber", 1.1), 1.5, dust=0.55, sees=0.7), "tread": Paint(rubber, k.colour("rubber", 1.2), 1.5, dust=0.9, sees=0.55),
+                  "tyre": Paint(rubber, k.colour("rubber", 1.1), 1.5, dust=0.22, sees=0.7), "tread": Paint(rubber, k.colour("rubber", 1.2), 1.5, dust=0.32, sees=0.55),
                   "steel": Paint(k.surface("steel_painted"), k.colour("galvanised"), dust=0.6), "parts": Paint(self.parts, (1, 1, 1), dust=0.35, pale=0.45),
                   "cloth": Paint(k.surface("cloth"), k.colour("canvas_white"), 1.1, dust=0.0), "inside": Paint(k.surface("steel_painted"), k.colour("steel_white", 0.8), dust=0.0, sees=0.42)}
         paints.update({name: paint(colour) for name, colour in more.items()})

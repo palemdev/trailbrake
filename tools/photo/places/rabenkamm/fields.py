@@ -8,13 +8,14 @@ import numpy as np
 from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates
 from scipy.spatial import cKDTree
 
-KITS = ("fields", "trees")
+# Of the trees' kit only the firs, which the track's woods have too: its other trees would bring sheets that nobody else needs.
+KITS = ("fields", "slopes", "trees")
 
 # The middle of the map in land.py.
 MIDDLE = np.array([100.0, 520.0])
 # What a field is, meadow to lane, and its colour in linear light, by colours.txt. The ground's scans give the structure.
 MEADOW, MOWN, DRY, STUBBLE, PLOUGHED, GREEN, RIPE, WOOD, LANE_KIND = range(9)
-COLOURS = np.array([(0.110, 0.128, 0.040), (0.150, 0.158, 0.058), (0.180, 0.158, 0.076), (0.300, 0.230, 0.118), (0.135, 0.098, 0.062),
+COLOURS = np.array([(0.123, 0.119, 0.040), (0.150, 0.146, 0.052), (0.176, 0.152, 0.068), (0.300, 0.230, 0.118), (0.135, 0.098, 0.062),
                     (0.078, 0.110, 0.032), (0.300, 0.232, 0.108), (0.040, 0.046, 0.018), (0.215, 0.170, 0.108)])
 # The ground that each is painted with.
 SHEETS = ("meadow", "meadow", "meadow", "straw", "ploughed", "crop", "straw", "meadow", "ploughed")
@@ -255,6 +256,29 @@ class FieldMap:
             q = np.arange(14) / 14 * 2 * np.pi
             r = 3.4 + 0.9 * np.sin(3 * q + d) + 0.4 * np.sin(5 * q)
             paint.area(foot + np.column_stack([r * np.cos(q), r * np.sin(q)]), "ploughed", soft=2.0, much=0.8)
+        # Between the walls stays the track's own lawn.
+        steps = np.arange(0, self.land.length, 6.0)
+        left, right = (np.array([self.land.beside(d, side, 0.3)[0] for d in steps]) for side in (1, -1))
+        for i in range(len(steps)):
+            j = (i + 1) % len(steps)
+            paint.area([left[i], left[j], right[j], right[i]], None, soft=0.0)
+
+    def without_grass(self):
+        """Where on the land's grid no meadow may grow: on crops and stubble, where it is mown, and on the lanes."""
+        land = self.land
+        at = np.flatnonzero((land.behind > 6).ravel())
+        xy = land.grid.reshape(-1, 2)[at]
+        is_in, out = self.has_meadows(xy), np.zeros(len(xy), bool)
+        for i, outline in enumerate(self.outlines):
+            if self.kinds[i] in (STUBBLE, PLOUGHED, GREEN, RIPE, MOWN):
+                near = np.flatnonzero((is_in == bool(self.is_inside[i])) & (xy >= outline.min(0)).all(1) & (xy <= outline.max(0)).all(1))
+                if len(near):
+                    out[near] |= in_outline(outline, xy[near])
+        for line in LANES:
+            out |= cKDTree(smooth(line, 1.0)).query(xy)[0] < LANE / 2 + 0.6
+        found = np.zeros(land.behind.size, bool)
+        found[at] = out
+        return found.reshape(land.behind.shape)
 
 
 # ---- What stands there
@@ -306,7 +330,7 @@ class Free:
 
     def __init__(self, land, fields):
         self.land, self.fields = land, fields
-        self.taken = land.away_from((land.built | land.stands_on) & (land.behind > 0))
+        self.taken = land.away_from((land.built & ~kept_clear[land.track] | land.stands_on) & (land.behind > 0))
         vines = [row[:, :2] for row in land.vine_rows()]
         self.vines = cKDTree(np.concatenate(vines)) if vines else None
         n = np.linspace(0, 1, 40)[:, None]
@@ -337,7 +361,7 @@ class Free:
 def hedges(land, fields, free):
     """On some borders, with gaps to drive through, and single trees in those further away."""
     rng, out = np.random.default_rng(41), []
-    broad = land.kinds("trees/broad_")
+    oaks, young = land.kinds("slopes/oak_"), land.kinds("slopes/young_")
     # Along the lanes, now on one side and now on the other.
     for number, line in enumerate(LANES):
         line = smooth(line)
@@ -379,19 +403,18 @@ def hedges(land, fields, free):
             wild += rng.uniform(-5, 5, len(wild))[:, None] * np.array([np.cos(turn[0]), np.sin(turn[0])])
             wild = wild[free(wild, 3)]
             if len(wild):
-                out.append(land.rows(rng.choice(broad, len(wild)), wild, rng.uniform(0.17, 0.34, len(wild)), 0.5, bright=(0.75, 1.0)))
+                out.append(land.rows(rng.choice(young, len(wild)), wild, rng.uniform(0.60, 1.05, len(wild)), 0.5, bright=(0.75, 1.0)))
         # None where they would hide the village from the ridge.
         trees = trees[~(is_in & (trees[:, 0] < 330) & (trees[:, 1] > 380))]
         if len(trees) and (back > 120 or is_in):
-            out.append(land.rows(rng.choice(broad, len(trees)), trees, rng.uniform(0.45, 0.95, len(trees))))
+            out.append(land.rows(rng.choice(oaks, len(trees)), trees, rng.uniform(0.55, 0.95, len(trees))))
     return out
 
 
 def woods(land, fields, free):
-    """Small woods outside: trees at their edges, and pictures of forest behind them."""
+    """Small woods outside: trees at their edges, and firs that are only pictures behind them."""
     rng, out = np.random.default_rng(42), []
-    firs, broad = land.kinds("trees/fir_"), land.kinds("trees/broad_")
-    walls = land.kinds("trees/wall_")
+    firs, broad, deep = land.kinds("trees/fir_"), land.kinds("slopes/oak_") + land.kinds("slopes/birch_"), land.kinds("trees/flat_fir_")
     for i in np.flatnonzero(fields.kinds == WOOD):
         outline = fields.outlines[i]
         middle = outline.mean(0)
@@ -405,23 +428,24 @@ def woods(land, fields, free):
         spots = spots[free(spots, 6)]
         kind = np.where(rng.random(len(spots)) < 0.22, rng.choice(firs, len(spots)), rng.choice(broad, len(spots)))
         out.append(land.rows(kind, spots, rng.uniform(0.65, 1.15, len(spots))))
-        spots, turn = pieces(closed, 14.0)
-        spots = spots + np.column_stack([-np.sin(turn), np.cos(turn)]) * 12
-        good = free(spots, 8)
-        out.append(land.rows(rng.choice(walls, good.sum()), spots[good], rng.uniform(0.50, 0.66, good.sum()), 0.3, turn[good], (0.85, 1.0)))
+        for inside in (13, 20):
+            spots, turn = pieces(closed, 6.5, inside / 5)
+            spots = spots + np.column_stack([-np.sin(turn), np.cos(turn)]) * inside + rng.normal(0, 1.2, (len(spots), 2))
+            spots = spots[free(spots, 5)]
+            out.append(land.rows(rng.choice(deep, len(spots)), spots, rng.uniform(0.70, 0.95, len(spots)), 0.3, bright=(0.85, 1.0)))
     return out
 
 
 def orchards(land, free):
     """Old fruit trees in rows, some of them missing."""
-    rng, out, broad = np.random.default_rng(44), [], land.kinds("trees/broad_")
+    rng, out, broad = np.random.default_rng(44), [], land.kinds("slopes/young_")
     for middle, a, b, turn in ORCHARDS:
         c, s = np.cos(np.radians(turn)), np.sin(np.radians(turn))
         x, y = (v.ravel() for v in np.meshgrid(np.arange(-a, a + 1, 9.0), np.arange(-b, b + 1, 10.0)))
         x, y = x + rng.normal(0, 0.5, len(x)), y + rng.normal(0, 0.5, len(y))
         spots = np.array(middle) + np.column_stack([c * x - s * y, s * x + c * y])
         spots = spots[(rng.random(len(spots)) > 0.12) & free(spots, 3)]
-        out.append(land.rows(rng.choice(broad, len(spots)), spots, rng.uniform(0.24, 0.40, len(spots)), bright=(0.95, 1.25)))
+        out.append(land.rows(rng.choice(broad, len(spots)), spots, rng.uniform(0.80, 1.15, len(spots)), bright=(0.95, 1.25)))
     return out
 
 
@@ -521,13 +545,19 @@ def harvest(land, fields, free):
 
 
 # One map for `clear`, `ground` and `place` of a build.
-made = {}
+made, kept_clear = {}, {}
 
 
 def fields_of(land):
     if land.track not in made:
         made[land.track] = FieldMap(land)
     return made[land.track]
+
+
+def clear(land):
+    mine = fields_of(land).without_grass() & ~land.built
+    kept_clear[land.track] = mine
+    land.built |= mine
 
 
 def ground(paint):

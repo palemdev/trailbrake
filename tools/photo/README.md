@@ -49,6 +49,7 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 | `paddock` | 2 |
 | `windows` | 4 |
 | `boats` | 4 |
+| `slopes` | 3 |
 | any other | 2 |
 
 They come from `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `k.scan(...)` for what a model of Poly Haven has on it, or `k.add_sheet(pixels, alpha)`. There the colour `(1, 1, 1)` leaves the scan as it is. New scans go to `~/.cache/trailbrake/photo-tracks/scans/NAME`, and each file with its address, SHA-256 and licence into `tools/photo/sources/NAME.txt`, your group's own list.

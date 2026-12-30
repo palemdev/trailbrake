@@ -20,7 +20,7 @@ from lib.files import SIDE
 from lib.shapes import moved, shape, together, unit
 from lib.solids import FOOT, Solids
 
-from kits.paddock import CARS, RIMS, Area, Body, Things, mirrored, paint_vehicles, sheet_of
+from kits.paddock import CARS, LAMPS, RIMS, Area, Body, Things, mirrored, paint_vehicles, sheet_of
 
 
 # ---- For any vehicle: colours
@@ -634,7 +634,8 @@ class Vehicle:
 
 # ---- Our vehicles: their two sheets. Boxes are in pixels of a sheet.
 
-PARTS = {
+# As they are drawn.
+DRAWN = {
     "truck_front": (0, 0, 256, 256), "truck_rear": (256, 0, 512, 256), 
     "truck_lamp": (0, 256, 192, 384), "truck_tail": (640, 256, 896, 320),
     "shutter": (0, 384, 256, 640), "chevron": (256, 384, 512, 640), "blue_bar": (512, 384, 768, 448), "amber_bar": (512, 448, 768, 512),
@@ -644,7 +645,19 @@ PARTS = {
 # A number for each vehicle and each trailer, in no country's form.
 PLATES = {"red": "29 417 D", "red trailer": "29 562 D", "blue": "46 083 K", "blue trailer": "46 118 K", "open": "77 340 S", "open trailer": "77 351 S",
           "ambulance": "11 206 A", "fire_engine": "11 802 F", "recovery": "35 694 B", "course_car": "52 071 R"}
-PARTS |= {"plate " + name: (512 + 256 * (i % 2), 50 * (i // 2), 768 + 256 * (i % 2), 50 * (i // 2) + 50) for i, name in enumerate(PLATES)}
+DRAWN |= {"plate " + name: (512 + 256 * (i % 2), 50 * (i // 2), 768 + 256 * (i % 2), 50 * (i // 2) + 50) for i, name in enumerate(PLATES)}
+# Where they are on the finished sheet. What one sees only from afar is smaller there, and what are only stripes is squeezed along them.
+PARTS = DRAWN | {
+    "drawers": (768, 896, 896, 1024), "shelves": (896, 896, 1024, 1024), "tyres": (512, 768, 592, 1024),
+    "grille": (768, 384, 896, 512), "vent": (0, 896, 256, 960), "truck_tail": (0, 960, 256, 1024),
+}
+# In the room that this leaves is what the course car and the ambulance need of the sheet for the cars of the kit `paddock`: from where, and to where.
+TAKEN = [
+    (RIMS["alloy"].at, (0, 640, 256, 896)), (RIMS["steel"].at, (256, 640, 512, 896)),
+    (LAMPS["head"].at, (194, 258, 434, 378)), (LAMPS["mesh"].at, (436, 258, 776, 346)), (LAMPS["grille"].at, (778, 258, 948, 338)),
+    (LAMPS["fog"].at, (900, 386, 1020, 446)), (LAMPS["tail_high"].at, (594, 770, 664, 990)), (LAMPS["tail"].at, (666, 770, 766, 930)),
+    ((976, 976, 1010, 1010), (900, 460, 934, 494)),  # The plain spot, round their `PLAIN`.
+]
 MARKS = {
     "distelwerk": (0, 0, 1024, 168), "siebenpunkt": (0, 168, 1024, 336), "kraehenfels": (0, 336, 1024, 504),
     "ambulanz": (0, 504, 512, 632), "rettung": (512, 504, 1024, 632), "rennleitung": (0, 632, 512, 760), "bergung": (512, 632, 1024, 760),
@@ -699,45 +712,46 @@ def lamp(c, box, bowls, frame=(0.05, 0.052, 0.055)):
         c.disc(x, y, r * 0.62, lambda a, b: np.array((0.22, 0.225, 0.235)) * (0.7 + 0.5 * np.clip((b - y) / r + 0.5, 0, 1))[..., None], soft=6)
 
 
-def parts_sheet():
+def parts_sheet(cars):
+    """`cars` is the sheet of the kit `paddock`."""
     c = Canvas((0.45, 0.45, 0.45))
     white = (0.60, 0.60, 0.58)
-    rim_picture(c, PARTS["truck_front"], white, 10, 0.105, 0.70, 10, 0.30)
-    rim_picture(c, PARTS["truck_rear"], (0.52, 0.52, 0.50), 10, 0.10, 0.74, 10, 0.36)
-    lamp(c, PARTS["truck_lamp"], [(0.42, 0.40, 0.29), (1.06, 0.40, 0.27)])
-    x0, y0, x1, y1 = PARTS["truck_lamp"]
+    rim_picture(c, DRAWN["truck_front"], white, 10, 0.105, 0.70, 10, 0.30)
+    rim_picture(c, DRAWN["truck_rear"], (0.52, 0.52, 0.50), 10, 0.10, 0.74, 10, 0.36)
+    lamp(c, DRAWN["truck_lamp"], [(0.42, 0.40, 0.29), (1.06, 0.40, 0.27)])
+    x0, y0, x1, y1 = DRAWN["truck_lamp"]
     c.rect(x0 + 10, y1 - 30, x1 - 10, y1 - 10, (0.70, 0.36, 0.12), 6)
 
     def ribs(colour, step=6.0):
         return lambda x, y: np.asarray(colour) * (0.86 + 0.14 * np.sin(x * 2 * np.pi / step))[..., None] * (0.92 + 0.08 * np.sin(y * 2 * np.pi / step))[..., None]
     for name, areas in (("truck_tail", [(0, 0.36, (0.50, 0.075, 0.065)), (0.36, 0.60, (0.62, 0.30, 0.08)), (0.60, 0.78, (0.62, 0.61, 0.58)), (0.78, 1, (0.45, 0.06, 0.055))]),):
-        x0, y0, x1, y1 = PARTS[name]
-        c.rect(*PARTS[name], (0.07, 0.07, 0.07))
+        x0, y0, x1, y1 = DRAWN[name]
+        c.rect(*DRAWN[name], (0.07, 0.07, 0.07))
         for a, b, colour in areas:
             c.rect(x0 + 3 + a * (x1 - x0 - 6), y0 + 5, x0 + 1 + b * (x1 - x0 - 6), y1 - 5, ribs(colour), 3)
     for name, words in PLATES.items():
-        x0, y0, x1, y1 = PARTS["plate " + name]
+        x0, y0, x1, y1 = DRAWN["plate " + name]
         c.rect(x0, y0, x1, y1, (0.10, 0.10, 0.10))
         c.rect(x0 + 3, y0 + 3, x1 - 3, y1 - 3, (0.72, 0.72, 0.68), 4)
         c.write(words, (x0 + x1) / 2, y1 - 11, 28, (0.09, 0.09, 0.10), wide=200)
 
     # Slats of a roller shutter, with its bar at the foot.
-    x0, y0, x1, y1 = PARTS["shutter"]
-    c.rect(*PARTS["shutter"], lambda x, y: np.array((0.66, 0.67, 0.67)) * (0.72 + 0.28 * np.abs(np.sin((y - y0) * np.pi / 10.67)) ** 0.5 + 0.03 * np.sin(x * 0.11 + y * 0.013))[..., None])
+    x0, y0, x1, y1 = DRAWN["shutter"]
+    c.rect(*DRAWN["shutter"], lambda x, y: np.array((0.66, 0.67, 0.67)) * (0.72 + 0.28 * np.abs(np.sin((y - y0) * np.pi / 10.67)) ** 0.5 + 0.03 * np.sin(x * 0.11 + y * 0.013))[..., None])
     c.rect(x0, y1 - 14, x1, y1, (0.36, 0.36, 0.36))
     c.rect(x0 + 92, y1 - 24, x1 - 92, y1 - 17, (0.12, 0.12, 0.12), 3)
     # Stripes of warning, which meet in the middle.
-    x0, y0, x1, y1 = PARTS["chevron"]
-    c.rect(*PARTS["chevron"], lambda x, y: np.where(((np.abs(x - (x0 + x1) / 2) + (y - y0)) / 42 % 2 < 1)[..., None], (0.62, 0.14, 0.10), (0.68, 0.60, 0.22)))
+    x0, y0, x1, y1 = DRAWN["chevron"]
+    c.rect(*DRAWN["chevron"], lambda x, y: np.where(((np.abs(x - (x0 + x1) / 2) + (y - y0)) / 42 % 2 < 1)[..., None], (0.62, 0.14, 0.10), (0.68, 0.60, 0.22)))
     for name, colour in (("blue_bar", (0.12, 0.26, 0.52)), ("amber_bar", (0.70, 0.40, 0.10))):
-        x0, y0, x1, y1 = PARTS[name]
+        x0, y0, x1, y1 = DRAWN[name]
         c.rect(x0, y0, x1, y1, lambda x, y: np.asarray(colour) * (0.80 + 0.20 * np.sin(x * 2 * np.pi / 5))[..., None] * (1.12 - 0.45 * (y - y0) / 64)[..., None])
         for at in (0.17, 0.5, 0.83):
             c.rect(x0 + at * 256 - 24, y0 + 14, x0 + at * 256 + 24, y1 - 16, (0.55, 0.57, 0.60), 8, soft=4, cover=0.35)
-    x0, y0, x1, y1 = PARTS["grille"]
-    c.rect(*PARTS["grille"], lambda x, y: np.array((0.17, 0.175, 0.18)) * (0.35 + 0.65 * (((y - y0) % 16) < 7))[..., None])
+    x0, y0, x1, y1 = DRAWN["grille"]
+    c.rect(*DRAWN["grille"], lambda x, y: np.array((0.17, 0.175, 0.18)) * (0.35 + 0.65 * (((y - y0) % 16) < 7))[..., None])
     # Sheet metal with raised bars that cross.
-    x0, y0, x1, y1 = PARTS["deck"]
+    x0, y0, x1, y1 = DRAWN["deck"]
 
     def plate(x, y):
         a, b = (x - x0) % 32, (y - y0) % 32
@@ -746,9 +760,9 @@ def parts_sheet():
         along, across = np.where(way, u + v, u - v) / 1.41, np.where(way, u - v, u + v) / 1.41
         up = np.clip(1.6 - np.hypot(along / 6.5, across / 2.0), 0, 1)
         return np.array((0.46, 0.46, 0.45)) * (0.80 + 0.35 * up + 0.06 * np.sin(x * 0.05) * np.sin(y * 0.043))[..., None]
-    c.rect(*PARTS["deck"], plate)
-    x0, y0, x1, y1 = PARTS["drawers"]
-    c.rect(*PARTS["drawers"], (0.16, 0.16, 0.17))
+    c.rect(*DRAWN["deck"], plate)
+    x0, y0, x1, y1 = DRAWN["drawers"]
+    c.rect(*DRAWN["drawers"], (0.16, 0.16, 0.17))
     at = y0 + 8
     for high in (26, 26, 26, 36, 36, 48, 42):
         for side in (0, 1):
@@ -756,8 +770,8 @@ def parts_sheet():
             c.rect(left, at, left + 118, at + high - 3, (0.55, 0.12, 0.09), 2)
             c.rect(left + 4, at + 3, left + 114, at + 8, (0.58, 0.58, 0.57), 2)
         at += high
-    x0, y0, x1, y1 = PARTS["shelves"]
-    c.rect(*PARTS["shelves"], (0.13, 0.135, 0.14))
+    x0, y0, x1, y1 = DRAWN["shelves"]
+    c.rect(*DRAWN["shelves"], (0.13, 0.135, 0.14))
     rng = np.random.default_rng(29)
     tones = np.array([(0.45, 0.10, 0.08), (0.14, 0.24, 0.42), (0.55, 0.54, 0.50), (0.10, 0.10, 0.11), (0.30, 0.31, 0.32), (0.55, 0.38, 0.12)])
     for row in range(4):
@@ -770,8 +784,8 @@ def parts_sheet():
             at += wide + rng.uniform(0, 8)
         c.rect(x0, foot, x1, foot + 5, (0.50, 0.50, 0.49))
     # The two doors at the back of a trailer, with bars and hinges.
-    x0, y0, x1, y1 = PARTS["doors"]
-    c.rect(*PARTS["doors"], (0.72, 0.72, 0.70))
+    x0, y0, x1, y1 = DRAWN["doors"]
+    c.rect(*DRAWN["doors"], (0.72, 0.72, 0.70))
     c.rect(x0 + 126, y0, x0 + 130, y1, (0.10, 0.10, 0.10))
     for at in (30, 100, 156, 226):
         c.rect(x0 + at + 4, y0 + 4, x0 + at + 7, y1 - 4, (0.45, 0.45, 0.44), soft=2)
@@ -783,17 +797,17 @@ def parts_sheet():
         for high in (20, 90, 160, 228):
             c.rect(x0 + at, y0 + high, x0 + at + 7, y0 + high + 12, (0.30, 0.30, 0.30), 1)
     # Tyres that lie on each other, from the side.
-    x0, y0, x1, y1 = PARTS["tyres"]
-    c.rect(*PARTS["tyres"], lambda x, y: np.array((0.155, 0.152, 0.150)) * (0.40 + 0.75 * np.sin(np.pi * ((y - y0) % 64) / 64) ** 0.6 - 0.10 * (np.abs((y - y0) % 64 - 32) % 9 < 2))[..., None])
-    x0, y0, x1, y1 = PARTS["locker"]
-    c.rect(*PARTS["locker"], (0.66, 0.66, 0.64))
+    x0, y0, x1, y1 = DRAWN["tyres"]
+    c.rect(*DRAWN["tyres"], lambda x, y: np.array((0.155, 0.152, 0.150)) * (0.40 + 0.75 * np.sin(np.pi * ((y - y0) % 64) / 64) ** 0.6 - 0.10 * (np.abs((y - y0) % 64 - 32) % 9 < 2))[..., None])
+    x0, y0, x1, y1 = DRAWN["locker"]
+    c.rect(*DRAWN["locker"], (0.66, 0.66, 0.64))
     c.rect(x0 + 3, y0 + 3, x1 - 3, y1 - 3, (0.24, 0.24, 0.24), 5)
     c.rect(x0 + 6, y0 + 6, x1 - 6, y1 - 6, lambda x, y: np.array((0.68, 0.68, 0.66)) * (1.03 - 0.10 * (y - y0) / 128)[..., None], 4)
     c.rect(x0 + 112, y0 + 18, x0 + 144, y0 + 32, (0.10, 0.10, 0.10), 4)
-    x0, y0, x1, y1 = PARTS["vent"]
-    c.rect(*PARTS["vent"], lambda x, y: np.array((0.30, 0.30, 0.31)) * (0.35 + 0.65 * (((x - x0) % 12) < 7))[..., None])
-    x0, y0, x1, y1 = PARTS["checks"]
-    c.rect(*PARTS["checks"], lambda x, y: np.where((((x - x0) // 32 + (y - y0) // 32) % 2 < 1)[..., None], (0.62, 0.14, 0.10), (0.72, 0.71, 0.66)))
+    x0, y0, x1, y1 = DRAWN["vent"]
+    c.rect(*DRAWN["vent"], lambda x, y: np.array((0.30, 0.30, 0.31)) * (0.35 + 0.65 * (((x - x0) % 12) < 7))[..., None])
+    x0, y0, x1, y1 = DRAWN["checks"]
+    c.rect(*DRAWN["checks"], lambda x, y: np.where((((x - x0) // 32 + (y - y0) // 32) % 2 < 1)[..., None], (0.62, 0.14, 0.10), (0.72, 0.71, 0.66)))
     # Streaks and spots all over, so that nothing is quite clean.
     rng = np.random.default_rng(30)
     low = rng.random((33, 65))
@@ -801,7 +815,54 @@ def parts_sheet():
     grid = lambda rows, columns: (lambda a, b: (lambda i, j, s, t: low[i, j] * (1 - s) * (1 - t) + low[i + 1, j] * s * (1 - t) + low[i, j + 1] * (1 - s) * t + low[i + 1, j + 1] * s * t)(
         a.astype(int), b.astype(int), a % 1, b % 1))(y / (2 * SIDE) * rows, x / (2 * SIDE) * columns)
     c.p[..., :3] *= (0.90 + 0.10 * grid(31.9, 63.9) + 0.06 * grid(5.9, 63.9))[..., None]
-    return c.done()
+    drawn = c.done()
+    out = drawn.copy()
+    for name, box in PARTS.items():
+        if box != DRAWN[name]:
+            put(out, box, drawn, DRAWN[name])
+    for old, new in TAKEN:
+        put(out, new, cars, old)
+    return out
+
+
+def put(out, box, seen, old):
+    """What is in the box `old` of `seen`, into `box` of `out`, where it may be smaller."""
+    def shares(a, b):
+        # For each new pixel, how much of each old one is below it.
+        edge = np.linspace(0, a, b + 1)
+        return np.clip(np.minimum(edge[1:, None], np.arange(1, a + 1)) - np.maximum(edge[:-1, None], np.arange(a)), 0, 1) * b / a
+    (x0, y0, x1, y1), (a0, b0, a1, b1) = box, old
+    out[y0:y1, x0:x1, :3] = np.einsum("ij,jkc,lk->ilc", shares(b1 - b0, y1 - y0), seen[b0:b1, a0:a1, :3], shares(a1 - a0, x1 - x0), optimize=True)
+
+
+class Aside:
+    """In place of a kit's tools, for a function that adds one sheet: it gets back the picture itself."""
+
+    def __init__(self, k):
+        self.rng = k.rng
+
+    @staticmethod
+    def add_sheet(colour):
+        return colour
+
+
+THEIRS = -1  # In place of a number, for the sheet of the cars of the kit `paddock`, until `ours` moves what is on it.
+
+
+def ours(one, parts):
+    """A shape on our own sheet `parts` instead of on theirs."""
+    corners, triangles = one[0].copy(), one[1]
+    left = corners[:, 12] == THEIRS
+    at = corners[:, 3:5] * SIDE
+    for old, new in TAKEN:
+        (x0, y0, x1, y1), (a0, b0, a1, b1) = old, new
+        here = left & (at >= (x0, y0)).all(1) & (at <= (x1, y1)).all(1)
+        corners[here, 3:5] = ((at[here] - (x0, y0)) / (x1 - x0, y1 - y0) * (a1 - a0, b1 - b0) + (a0, b0)) / SIDE
+        corners[here, 12] = parts
+        left &= ~here
+    if left.any():
+        raise ValueError(f"TAKEN lacks something of the paddock's sheet, at {at[left][0].round()}")
+    return corners, triangles
 
 
 def marks_sheet():
@@ -857,7 +918,7 @@ def marks_sheet():
 class Fleet:
     def __init__(self, k):
         self.k = k
-        self.parts, self.marks = k.add_sheet(parts_sheet()), k.add_sheet(*marks_sheet())
+        self.parts, self.marks = k.add_sheet(parts_sheet(paint_vehicles(Aside(k)))), k.add_sheet(*marks_sheet())
         self.cars = Cars(k, self.parts, self.marks)
         self.dust = np.array(k.colour("farm_track", 0.9))
 
@@ -1341,7 +1402,7 @@ class Cars(Things):
 
     def __init__(self, k, parts, marks):
         Solids.__init__(self, k)
-        self.car, self.kit, self.parts, self.marks, self.number = paint_vehicles(k), None, parts, marks, None
+        self.car, self.kit, self.parts, self.marks, self.number = THEIRS, None, parts, marks, None
         self.metal, self.glass, self.rubber, self.plastic, self.cloth = (k.surface(name) for name in ("steel_painted", "glass", "rubber_old", "plastic_worn", "cloth"))
         self.dark = k.colour("rubber", 0.75)
 
@@ -1436,7 +1497,7 @@ class Marked(Body):
         self.more.append(self.patch(self.side_of(left, on), ends if left else ends[::-1], (z, z + high), Area(*MARKS[name]), np.array(self.s.k.colour(colour)) * 0.2, lift=0.006, steps=(10, 2), sheet=self.s.marks))
 
     def done(self):
-        return moved(together(self.all + self.more), turn=np.pi / 2)
+        return ours(moved(together(self.all + self.more), turn=np.pi / 2), self.s.parts)
 
 
 def box_of(x, y, z):

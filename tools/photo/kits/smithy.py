@@ -413,7 +413,7 @@ class Smithy(Solids):
         ys = np.linspace(y0 - 0.35, y1 + 0.35, 8 if fine else 4)
         for a, b in zip(ys, ys[1:]):
             shift = self.k.rng.uniform(-0.05, 0.05)
-            sheet, paint = (self.rust, np.array(self.c_rust) * 1.35) if self.k.rng.uniform() < 0.45 else (iron, np.array(self.k.colour("steel_corrugated", 0.75)))
+            sheet, paint = (iron, np.array(self.k.colour("rust_dark", 1.15))) if self.k.rng.uniform() < 0.45 else (iron, np.array(self.k.colour("steel_corrugated", 0.55)))
             paint = paint * self.grey(0.12)
             left = x0 - 0.45 + shift
             out.append(self.face([(left, b, at(left) + 0.06), (left, a, at(left) + 0.06), (x1, a, high + 0.06), (x1, b, high + 0.06)], sheet, paint, sees=0.95))

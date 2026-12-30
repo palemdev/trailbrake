@@ -225,6 +225,12 @@ static void run(const char *shader_dir, uint32_t flags) {
 
     // The quality "photo" is made beside the frames, which `slowest_ms` checks, and until then the old one stays in use.
     CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_PHOTO, 100));
+    frames_for(50);
+    // Whoever quits meanwhile doesn't wait for all of it, and it can begin anew.
+    start = now_ms();
+    tb_gfx_photo_abandon();
+    printf(", photo given up in %.0f ms", now_ms() - start);
+    CHECK(now_ms() - start < 2000 && !tb_gfx_photo_has_failed());
     start = now_ms();
     tb_gfx_stats(&stats);
     while (stats.quality != TB_QUALITY_PHOTO && now_ms() - start < 20000) {
@@ -284,7 +290,9 @@ static int run_all(char **argv) {
     static const char *const names[] = {"vsync", "fast", "vsync-waits", "fast-waits"};
     for (int i = 0; i < 4; i++) {
         char line[1024];
-        int length = snprintf(line, sizeof line, "exec '%s' '%s' '%s' %s", argv[0], argv[1], argv[2], names[i]);
+        // The first one is as for a new player: NVIDIA's driver has none of the shaders on the disk.
+        const char *const fresh = i == 0 ? "__GL_SHADER_DISK_CACHE=0" : "";
+        int length = snprintf(line, sizeof line, "%s exec '%s' '%s' '%s' %s", fresh, argv[0], argv[1], argv[2], names[i]);
         CHECK(length > 0 && length < (int)sizeof line);
         fflush(stdout);
         CHECK(system(line) == 0);

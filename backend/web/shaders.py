@@ -27,7 +27,7 @@ def read(name):
     for line in (src/name).read_text().splitlines(keepends=True):
         word = line.split()[:2] or ['']
         if word[0] in ('#ifdef', '#ifndef', '#if'):
-            ways.append(word == ['#ifdef', 'PHOTO'] and 'photo')
+            ways.append(word in (['#ifdef', 'PHOTO'], ['#ifdef', 'LEAVES']) and 'photo')
             if ways[-1]:
                 continue
         elif word[0] == '#else' and ways[-1]:

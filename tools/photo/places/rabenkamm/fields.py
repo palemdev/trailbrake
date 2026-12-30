@@ -15,7 +15,7 @@ KITS = ("fields", "slopes", "trees")
 MIDDLE = np.array([100.0, 520.0])
 # What a field is, meadow to lane, and its colour in linear light, by colours.txt. The ground's scans give the structure.
 MEADOW, MOWN, DRY, STUBBLE, PLOUGHED, GREEN, RIPE, WOOD, LANE_KIND = range(9)
-COLOURS = np.array([(0.123, 0.119, 0.040), (0.150, 0.146, 0.052), (0.176, 0.152, 0.068), (0.300, 0.230, 0.118), (0.135, 0.098, 0.062),
+COLOURS = np.array([(0.123, 0.119, 0.040), (0.126, 0.132, 0.043), (0.142, 0.129, 0.052), (0.300, 0.230, 0.118), (0.135, 0.098, 0.062),
                     (0.078, 0.110, 0.032), (0.300, 0.232, 0.108), (0.040, 0.046, 0.018), (0.215, 0.170, 0.108)])
 # The ground that each is painted with.
 SHEETS = ("meadow", "meadow", "meadow", "straw", "ploughed", "crop", "straw", "meadow", "ploughed")
@@ -372,7 +372,7 @@ def hedges(land, fields, free):
                 continue
             spots, turn = pieces(line[at] + aside[at] * (4.2 if (part + number) % 2 else -4.2), 12.0)
             good = free(spots, 6, beside_lane=True)
-            out.append(sloping(land, "fields/hedge_a", spots[good], turn[good], 12.0, 0.12, (0.88, 1.1)))
+            out.append(sloping(land, ["fields/hedge_a", "fields/hedge_b", "fields/hedge_c"], spots[good], turn[good], 12.0, 0.12, (0.88, 1.1)))
     for line, i, j in fields.borders:
         is_in = bool(fields.is_inside[i])
         middle = line[len(line) // 2]

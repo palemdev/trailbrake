@@ -501,6 +501,8 @@ bool tb_gfx_photo_has_failed(void);
 int32_t tb_gfx_photo_advance(void); // the same beside the frames: call it for each, until it is ready or has failed
 void tb_gfx_photo_forget(void);     // a failure, so that it tries again
 void tb_gfx_photo_settle(void);     // waits for what is being made
+void tb_gfx_photo_abandon(void);    // the same, but it stops half way
+int32_t tb_gfx_photo_go_on(void);   // TB_SKIPPED if nobody waits any more for what is being made
 void tb_gfx_photo_shutdown(void);
 int32_t tb_gfx_photo_images_create(TbAttachments *attachments, TbMemory memory); // a failure may leave some
 void tb_gfx_photo_images_destroy(TbPhotoImages *images);

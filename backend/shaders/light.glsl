@@ -34,7 +34,7 @@ layout(set = 1, binding = 0) uniform Frame {
     vec4 pool_place;  // xy: the map's corner, z: 1 / its width; w: the stars
     vec4 inside;      // x: 1 if the camera is in the first car; y: 1 if the photographed sky is there; z: see `wear` in tb_backend.h
     vec4 rain;        // see `rain` in tb_backend.h
-    vec4 place;       // xyz: the camera's in the world; w: 1 if there are scans for walls
+    vec4 place;       // xyz: the camera's in the world; w: `scans` of TbLight
 } frame;
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow shadow_maps;
 layout(set = 1, binding = 2) uniform sampler2DArray colours; // see tb_images_set
@@ -68,6 +68,17 @@ vec3 photographed(vec3 direction, float rough) {
 // Whether a sheet is solid all over: the ground's, and those for walls if the track has them.
 bool is_surface(uint sheet) {
     return sheet >= PLANTS && sheet < PLANTS + (frame.place.w > 0.0 ? TB_SCAN_LAST + 1 : TB_SCAN_FIRST);
+}
+
+// The first layer of the map of the land, or 0 without one.
+int map_of_land() {
+    return max(int(uint(frame.place.w) & 255u) - 1, 0);
+}
+
+// Whether the alpha of a sheet says where it has panes.
+bool is_glazed(uint sheet) {
+    uint first = uint(frame.place.w) >> 8 & 255u, many = uint(frame.place.w) >> 16;
+    return sheet >= PLANTS + first && sheet < PLANTS + first + many;
 }
 
 // The samples of a pixel that something covers so much of. Which ones it is differs from pixel to pixel, so that the steps don't
@@ -191,13 +202,26 @@ vec3 hazy(vec3 direction) {
     return sky(vec3(direction.xy, 0.0));
 }
 
+#ifdef PHOTO
+// What the sun lights across the street and on the ground throws some of that back into the shade: warm, on whatever looks away
+// from the sun. The first track goes without, whose look is done.
+vec3 thrown_into_shade(vec3 normal) {
+    if (frame.place.w <= 0.0) {
+        return vec3(0.0);
+    }
+    vec2 sun = frame.sun.xy / max(length(frame.sun.xy), 1e-3);
+    float across = max(0.35 * length(normal.xy) - 0.65 * dot(normal.xy, sun), 0.0), below = 0.5 * max(-normal.z, 0.0);
+    return frame.sunlight.rgb * vec3(0.120, 0.100, 0.078) * (across + below);
+}
+#endif
+
 // What a dull surface with this normal gets from everywhere but the sun.
 vec3 around(vec3 normal) {
 #ifdef PHOTO
     if (has_photo()) {
         vec3 seen = photographed(normal, 1.0);
         // In the photograph there is a meadow below. Here most of it is road and concrete, whose light is grey.
-        return mix(seen, dot(seen, vec3(0.30, 0.59, 0.11)) * vec3(1.02, 1.0, 0.95), 0.75 * smoothstep(0.1, 0.9, -normal.z));
+        return mix(seen, dot(seen, vec3(0.30, 0.59, 0.11)) * vec3(1.02, 1.0, 0.95), 0.75 * smoothstep(0.1, 0.9, -normal.z)) + thrown_into_shade(normal);
     }
 #endif
     return mix(frame.from_below.rgb, frame.from_above.rgb, 0.5 + 0.5 * normal.z);

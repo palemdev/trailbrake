@@ -55,6 +55,7 @@ tiles_mossy 0.115 0.100 0.072 measured
 tiles_glazed 0.032 0.031 0.034 measured
 roof_thatch 0.161 0.127 0.092 measured
 roof_felt 0.060 0.057 0.053 felt, dusty
+glass 0.020 0.023 0.024 a pane before a dark room or a car's inside, without what it mirrors
 
 # Paints for plaster in the hues of the town, by this rule, which goes for every colour of taste.rs that isn't here:
 # grey = 0.2126 R + 0.7152 G + 0.0722 B, and then each of the three: 0.72 (grey + 0.62 (it - grey)).

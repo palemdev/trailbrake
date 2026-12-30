@@ -40,9 +40,9 @@ void lay_scan(uint sheet, vec3 seen_at, vec3 at, vec3 to_right, vec3 to_below, v
     const vec3 BRIGHT = vec3(0.2126, 0.7152, 0.0722);
 
     float grey = dot(colour, BRIGHT);
-    colour = mix(vec3(grey), colour, 0.72) * 0.92; // the sun has bleached it
+    colour = 0.72 * mix(vec3(grey), colour, 0.62); // the sun has bleached it: the rule of tools/photo/colours.txt
     vec3 structure = near.rgb / AS_IT_IS;
-    colour *= mix(vec3(dot(structure, BRIGHT)), structure, 0.5) * mix(1.0, dot(wide, BRIGHT) / AS_IT_IS, 0.6);
+    colour *= mix(vec3(dot(structure, BRIGHT)), structure, 0.8) * mix(1.0, dot(wide, BRIGHT) / AS_IT_IS, 0.6);
 
     float clear = 1.0 - smoothstep(0.012, 0.045, pixel);
     if (clear > 0.0) {

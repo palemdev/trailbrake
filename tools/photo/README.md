@@ -95,6 +95,8 @@ They come from `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `
 
 **What lies flat on a wall**, such as windows, a places file names with `FLAT_ON_WALLS = ("windows/*",)`. The game then leaves such a place out once the camera is well behind the wall, and out of all shadow maps. That saves the processor most of its work with thousands of them. Only name shapes that turn their back (+y) to a wall, which hides them from behind, and whose shadow nobody misses: frames and shutters, but not balconies or awnings.
 
+**A lawn that costs less** is `planting.lawn(land, word="thinning")` with `THIN_OUT = ("grass/thinning_*",)` in the places file. From 15 m on it has a third of the cards, each 1.4 times as wide, and it ends where any lawn does. That saves about a third of the lawn's time on the graphics card. `THIN_OUT` tells the game to end shapes that have one for afar, so they need all three and are at most 1 m high.
+
 **Barriers named in `STANDS_IN`** may stand at the wall, but only where the track has its own of that sort, with face and top within 5 cm of it. For the face of rails and concrete, the wall that a car touches counts as well, which in bends is a little beside the drawn one. `land.faces` has the faces as the game draws them, and `land.upright` all upright ones. The build writes each one that is off into `refused.txt` in OUT.
 
 **The start gantry** of the Rabenkamm has a leg before the wall. `STANDS_IN = {"stands/gantry": "gantry"}` in a places file lets that shape pass, if its place, the middle between its feet, is within 10 cm of the old one's, and what is before the wall is within 60 cm of an old foot. `land.own["gantry"]` has the feet, left and right.

@@ -688,7 +688,7 @@ pub fn upload_looks(backend: &mut Backend, looks: NewLooks) -> Result<(Looks, us
 /// What the track has for the quality "photo". Where the graphics card can't take it, it goes on without: whoever plays with
 /// another quality doesn't need it, so that it is missing is no reason to end.
 pub fn upload_photo(backend: &mut Backend, new: Option<NewPhoto>) -> Result<Photo, String> {
-    let Some(NewPhoto { sheets, shapes, trees, are_all, has_scans, map, glazed, left_out, length }) = new else { return Ok(Photo::default()) };
+    let Some(NewPhoto { sheets, shapes, ends, trees, are_all, has_scans, map, glazed, left_out, length }) = new else { return Ok(Photo::default()) };
     match backend.set_images(sheets.kind, sheets.side, sheets.layers, sheets.blocks()) {
         Ok(()) => {}
         Err(error @ (Error::Limit | Error::Graphics)) => {
@@ -699,6 +699,9 @@ pub fn upload_photo(backend: &mut Backend, new: Option<NewPhoto>) -> Result<Phot
     }
     match upload_kinds(backend, &shapes) {
         Ok((mut kinds, _)) => {
+            for (kind, ends) in kinds.iter_mut().zip(ends) {
+                kind.ends = ends;
+            }
             // The first track goes without, whose look is done.
             for (kind, TreeShape { shapes: [near, ..], .. }) in kinds.iter_mut().zip(&shapes).filter(|_| has_scans) {
                 kind.least = if is_solid(near) { SOLID } else { 0.0 };
@@ -815,7 +818,7 @@ fn upload_kinds(backend: &mut Backend, shapes: &[TreeShape]) -> Result<(Vec<Kind
                 vertices += shape.vertices.len();
             }
         }
-        kinds.push(Kind { meshes, height: kind.height, reach: kind.reach, least: 0.0 });
+        kinds.push(Kind { meshes, height: kind.height, reach: kind.reach, least: 0.0, ends: false });
     }
     Ok((kinds, vertices))
 }

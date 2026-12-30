@@ -21,6 +21,8 @@ pub struct Kind {
     pub reach: f64,
     /// Its shapes change as if it were at least so high, in m. 0 for a plant. Something solid and small is looked at more closely.
     pub least: f64,
+    /// It is as low as a lawn and ends where one does, although it has a last shape: a thinner one, for most of the way there.
+    pub ends: bool,
 }
 
 impl Kind {
@@ -31,7 +33,7 @@ impl Kind {
 
     /// Undergrowth, which isn't drawn from afar.
     fn is_low(&self) -> bool {
-        self.meshes[DISTANCES - 1].is_none()
+        self.meshes[DISTANCES - 1].is_none() || self.ends
     }
 
     fn is_inside(&self) -> bool {
@@ -140,7 +142,7 @@ impl Square {
 }
 
 /// Grass and what is as low throws no shadow in `Quality::Photo`: its shade is in its colours. In m.
-const LAWN: f64 = 1.0;
+pub const LAWN: f64 = 1.0;
 
 /// From so many m above its foot one sees a forest's inside, and all of it from the second number on. Below, the trees at the edge
 /// hide it.
@@ -179,6 +181,8 @@ const TALL: f64 = 12.0;
 const USUAL: f64 = 1.732;
 /// Bushes and ferns, which have no last shape, change and end at so many times their height.
 const LOW_CHANGES: [f64; DISTANCES - 1] = [14.0, 75.0];
+/// The same for what ends although it has a last shape. In `Quality::Photo`, that one begins 15 m away.
+const ENDING: [f64; DISTANCES] = [LOW_CHANGES[0], 30.0, LOW_CHANGES[1]];
 /// Of a change's distance, how much before and after it the two shapes fade.
 const FADE: f64 = 0.12;
 /// `Lens::pixels` of a picture of 1080 rows at the usual angle. A mirror has fewer, so its trees change earlier.
@@ -224,12 +228,12 @@ const SECOND: usize = 120;
 fn shape_at(kind: &Kind, distance: f64, zoom: f64, detail: &Detail) -> Option<(usize, f64)> {
     for i in 0..DISTANCES {
         kind.meshes[i]?;
-        if i + 1 == DISTANCES {
+        if i + 1 == DISTANCES && !kind.ends {
             return Some((i, 0.0));
         }
-        let change = if kind.is_low() { LOW_CHANGES[i] } else { CHANGES[i] / TALL };
-        let seen_from = distance * detail.further * zoom.max(detail.nearest[i]);
-        let is_last = kind.meshes.get(i + 1).is_some_and(Option::is_none);
+        let change = if kind.ends { ENDING[i] } else if kind.is_low() { LOW_CHANGES[i] } else { CHANGES[i] / TALL };
+        let seen_from = distance * detail.further * zoom.max(detail.nearest[i.min(DISTANCES - 2)]);
+        let is_last = kind.meshes.get(i + 1).is_none_or(Option::is_none);
         let begin = if detail.is_photo && is_last && kind.is_lawn() { THIN } else { 1.0 - FADE };
         let past = clamp((seen_from / change - begin) / (1.0 + FADE - begin), 0.0, 1.0);
         if past < 1.0 {

@@ -209,13 +209,13 @@ All 30 groups are done, on the afternoon of 2026-12-30. [FORMATS.md](../tools/ph
 
 | | Rabenkamm | Möwenkai | Limit |
 |---|---|---|---|
-| Places | 78,699 | 23,220 | 200,000 |
+| Places | 78,700 | 23,220 | 200,000 |
 | Kinds of shapes | 451 | 478 | 512, raised by the owner that day |
 | Sheets | 114 | 109 | 128 |
 | Shapes on the disk | 52.8 MB | 38.2 MB | 60 MB, raised by the owner that day |
 | Images on the disk | 92.3 MB | 85.3 MB | |
 
-- **The download grows.** Compressed, the Rabenkamm takes about 70 MB, the Möwenkai 50 and the surfaces that both share 57. With the first track's files, the zip for Windows would have about 280 MB instead of 106. The limit of 120 MB needs the owner's answer before the merge.
+- **The download grows.** Compressed, the Rabenkamm takes about 70 MB, the Möwenkai 50 and the surfaces that both share 57. With the first track's files, the zip for Windows has about 280 MB instead of 106. The owner agreed to that on 2026-12-30, in the one download that everybody gets. More than that needs a new answer.
 - **Braking boards** must be as easy to see as at High. `lib/boards.py` finds them in the track, and people, tall grass and meadows keep out of the lines to them. Two on the Rabenkamm are still a little worse, by 6 points at 1175 m because of the lawn on a crest, and by 4 at 4020 m because of the rock. Six on the Möwenkai are worse by about 1.
 - **Not done:** the first track gets none of the new barriers, stands, people or vehicles until the owner says so. A small spot at the edge of a stand's roof on the Rabenkamm flickers.
 - **At the release,** two texts still say that Photo is for the first track: the page in [ITCH.md](ITCH.md) and `website/pages/index.html`.

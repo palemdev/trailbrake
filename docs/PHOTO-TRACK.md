@@ -207,7 +207,9 @@ If the owner wants more, that is a plan of its own. What is known so far:
 
 - **The rest of the Falkenbruchring** can use the same surfaces, plants and rails. New are the road's picture, about 120 MB for the whole lap, and things of its own for each corner.
 - **Other hours:** the series of skies goes from sunrise to night, so the light can blend between images as it blends between numbers today. **Rain** needs grey skies and wet versions of the new surfaces.
-- **The download** has a limit of 50 MB and now takes 26 to 28. So "Photo" would be a second download that one takes if one wants it.
+- **The download** had a limit of 50 MB. The owner let it be raised on 2026-12-30, so "Photo" is in the one download that everybody gets: the zip for Windows takes 106 MB with it and 32 without. The limit is 120 MB now, and photo files for the other tracks need a new one.
+- **The files stay outside the repository.** `tools/photo/files --take FOLDER` keeps them in `~/.cache/trailbrake/photo-files` under their hashes, which `tools/photo/files.txt` has. The builds for Windows and Linux pack exactly those, and `tools/publish` stops if one is missing. A build on another PC goes without them, and that game doesn't offer the quality.
+- **Every quality loads them,** also Low, as one can change it while driving. On the owner's PC that took 0.2 s, 90 MB on the graphics card and at most 260 MB of memory more. Weak PCs aren't measured. Loading them only for "Photo" would save it.
 - **The other levels** could get some of it in a smaller size: the forest that closes the view, the road's picture and the new kerbs cost them little.
 
 ## 9. Decisions

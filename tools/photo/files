@@ -1,0 +1,51 @@
+#!/bin/bash
+# The files of the quality "photo" are too large for the repository. This keeps them on this PC under their hashes, and packs
+# those that tools/photo/files.txt names, so that a release has exactly what was tried.
+#
+#   tools/photo/files --take FOLDER   keeps the files of FOLDER, and writes their hashes to tools/photo/files.txt
+#   tools/photo/files --check         fails if one of files.txt is missing or damaged
+#   tools/photo/files CONTENT         puts them into CONTENT/photo, in place of what is there. Without them on this PC it says
+#                                     so and leaves the folder out, and that game doesn't offer the quality
+set -euo pipefail
+list=$(dirname "$(realpath "${BASH_SOURCE[0]}")")/files.txt
+kept=${XDG_CACHE_HOME:-$HOME/.cache}/trailbrake/photo-files
+
+hash_of() { # The sha256sum of macOS can't check by itself.
+    sha256sum < "$1" | cut -d ' ' -f 1
+}
+are_there() {
+    local hash name
+    while read -r hash name; do
+        [ -f "$kept/$hash" ] || { echo "photo/files: $name isn't on this PC, in $kept" >&2; return 1; }
+        [ "$(hash_of "$kept/$hash")" = "$hash" ] || { echo "photo/files: $name is damaged: $kept/$hash" >&2; return 1; }
+    done < "$list"
+}
+
+case "$#${1:-}" in
+    2--take)
+        mkdir -p "$kept"
+        new=$(mktemp "$kept/new-XXXXXX")
+        trap 'rm -f "$new"' EXIT
+        for name in plants.images plants.places plants.shapes sky.images; do
+            cp "$2/$name" "$new"
+            hash=$(hash_of "$new")
+            chmod 444 "$new"
+            mv -f "$new" "$kept/$hash"
+            echo "$hash $name"
+        done > "$list.new"
+        mv "$list.new" "$list"
+        cat "$list"
+        ;;
+    1--check) are_there ;;
+    1--* | 0) sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    1*)
+        [ -d "$1" ] || { echo "photo/files: there is no folder $1" >&2; exit 1; }
+        rm -rf "${1:?}/photo"
+        are_there || { echo "photo/files: so this game goes without the quality photo" >&2; exit 0; }
+        mkdir "$1/photo"
+        while read -r hash name; do
+            install -m 644 "$kept/$hash" "$1/photo/$name"
+        done < "$list"
+        ;;
+    *) sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac

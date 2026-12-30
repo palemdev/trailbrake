@@ -213,6 +213,7 @@ cp "$out/crates/game.exe" "$sdl_folder/bin/SDL3.dll" "$openxr/openxr_loader.dll"
 cp "$out/crates/agent.exe" "$ship/program/TrailbrakeAgent.exe"
 cp "$sdl_folder/bin/SDL3.dll" "$out/tools/"
 cp -r content "$ship/program/content"
+tools/photo/files "$ship/program/content"
 printf '[[actions]]\nname = "play"\npath = "Trailbrake.exe"\n' > "$ship/.itch.toml"
 sed -e "s/VERSION/$version/" -e $'s/$/\r/' tools/windows/README.txt > "$ship/README.txt"
 {

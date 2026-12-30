@@ -1,6 +1,6 @@
 //! Rows of houses along a street. Each one is a box with a roof, and the windows and doors lie on its walls.
 
-use super::Piece;
+use super::{Part, Piece};
 use super::blocks;
 use super::build::{Builder, Here, SHADE, chance};
 use super::country;
@@ -270,7 +270,9 @@ pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
                 let goes_on = [(-1.0, 0.6), (1.0, 0.6), (1.0, lot.house.depth - 0.6), (-1.0, lot.house.depth - 0.6)]
                     .map(|(side, back)| mine.iter().any(|other| other.index != lot.index && lot.house.touches(side, back, &other.house)));
                 if !lot.is_garden() {
-                    foot_shade(track, &lot.house, free, goes_on, &mut shade);
+                    // The shade goes with the huts, or it would lie bare on the sand where others take their place.
+                    let part = if lot.style == Style::Huts { Part::HUTS } else { 0 };
+                    shade.as_part(part, |shade| foot_shade(track, &lot.house, free, goes_on, shade));
                 }
                 if details.triangles() > MANY {
                     std::mem::replace(&mut details, Builder::new()).finish_flat(pieces);

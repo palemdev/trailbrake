@@ -279,6 +279,39 @@ impl Builder {
         }
     }
 
+    /// For the sea: the larger part of `Vertex::place` is how far out from the shores a place is in m, below 0 on land. A triangle
+    /// has room for two shores, so each gets corners of its own, and the two that matter most between them.
+    pub fn from_shores(&mut self, shores: &[Shore]) {
+        let old = std::mem::take(&mut self.indices);
+        let (mut points, mut vertices) = (Vec::new(), Vec::new());
+        for corners in old.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| self.points[corners[i] as usize]);
+            let mut nearest = vec![0; shores.len()];
+            const PARTS: usize = 24;
+            for i in 0..=PARTS {
+                for j in 0..=PARTS - i {
+                    let at = a + (b - a) * (i as f64 / PARTS as f64) + (c - a) * (j as f64 / PARTS as f64);
+                    let beyond = |shore: usize| shores[shore].beyond(at.x, at.y);
+                    if let Some(most) = (0..shores.len()).max_by(|&one, &other| beyond(one).total_cmp(&beyond(other))) {
+                        // One that is out at sea counts before all on land, and one near a shore before those far out.
+                        nearest[most] += if beyond(most) > 0.0 { 1_000 + (100_000.0 / (10.0 + beyond(most))) as u64 } else { 1 };
+                    }
+                }
+            }
+            let mut order: Vec<usize> = (0..shores.len()).collect();
+            order.sort_by_key(|&shore| std::cmp::Reverse(nearest[shore]));
+            let (first, second) = (order[0], if order.len() > 1 { order[1] } else { order[0] });
+            for &corner in corners {
+                let point = self.points[corner as usize];
+                let place = [first, second].map(|shore| shores[shore].beyond(point.x, point.y));
+                self.indices.push(points.len() as u32);
+                points.push(point);
+                vertices.push(self.vertices[corner as usize].placed(place));
+            }
+        }
+        (self.points, self.vertices) = (points, vertices);
+    }
+
     /// Vertices without a triangle would make the piece larger than it looks.
     fn drop_unused(&mut self) {
         let mut places = vec![u32::MAX; self.points.len()];

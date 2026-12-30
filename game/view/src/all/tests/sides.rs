@@ -203,7 +203,7 @@ fn what_is_near_is_not_cut_off() {
 #[test]
 fn a_tree_across_a_frame_has_one_shape() {
     let mut viewer = on_scenery();
-    let kinds = vec![Kind { meshes: [Some(Mesh(60)), Some(Mesh(61)), Some(Mesh(62))], height: 12.0, reach: 6.0, least: 0.0 }];
+    let kinds = vec![Kind { meshes: [Some(Mesh(60)), Some(Mesh(61)), Some(Mesh(62))], height: 12.0, reach: 6.0, least: 0.0, ends: false }];
     let tree = |i: usize| {
         let (angle, distance) = (2.399963 * i as f64, 12.0 + 0.4 * i as f64);
         let foot = vec3(distance * angle.cos(), distance * angle.sin(), 0.0);

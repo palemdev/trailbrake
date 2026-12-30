@@ -13,6 +13,8 @@ pub struct Plant {
     pub brightness: f64,
     /// It lies flat on a wall, with its -y out of it.
     pub is_flat: bool,
+    /// It ends where a lawn ends, although it has a last shape: grass whose third shape is thinner.
+    pub ends: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -63,11 +65,12 @@ pub fn read_plants(bytes: &[u8], kinds: usize) -> Result<Plants, &'static str> {
     }
     let mut plants = Vec::new();
     for [kind, x, y, z, turn, size, brightness, flat] in rows {
-        let all_good = [x, y, z, turn].iter().all(|number| number.abs() < 1e5) && size > 0.0 && size < 10.0 && (0.0..4.0).contains(&brightness) && (flat == 0.0 || flat == 1.0);
+        let is_known = flat == 0.0 || flat == 1.0 || flat == 2.0;
+        let all_good = [x, y, z, turn].iter().all(|number| number.abs() < 1e5) && size > 0.0 && size < 10.0 && (0.0..4.0).contains(&brightness) && is_known;
         if !all_good || !(kind >= 0.0 && kind < kinds as f64) {
             return Err("it has an impossible plant");
         }
-        plants.push(Plant { kind: kind as usize, foot: vec3(x, y, z), turn, size, brightness, is_flat: flat == 1.0 });
+        plants.push(Plant { kind: kind as usize, foot: vec3(x, y, z), turn, size, brightness, is_flat: flat == 1.0, ends: flat == 2.0 });
     }
     Ok(Plants { length, are_all, has_scans, left_out: left_out as u16, map: map as u16, glazed: [glazed as u16, panes as u16], plants })
 }

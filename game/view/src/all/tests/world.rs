@@ -115,6 +115,25 @@ fn draws_only_pieces_that_can_be_seen() {
     assert!(seen == [100, 102, 103, 105, 107]);
 }
 
+/// What a track's kits replace goes, also from the shadows, and only in the quality that has kits.
+#[test]
+fn only_photo_leaves_out_what_kits_replace() {
+    let mut viewer = viewer_of(&car());
+    let place = |number: i32, part: u8| Placed { mesh: Mesh(number), origin: vec3(30.0, 0.0, 0.0), radius: 5.0, level: 0.0, casts: true, flags: 0, part };
+    viewer.set_scenery(vec![place(100, 0), place(101, 1), place(102, 16), place(103, 16 | INSTEAD)]);
+    let mut seen = |quality: Quality, left_out: u8| {
+        viewer.set_quality(quality);
+        viewer.set_woods(Woods { left_out, ..Default::default() });
+        let picture = look(&mut viewer, &at_rest(), FRAME);
+        let mut seen: Vec<i32> = picture.draws.iter().map(|draw| draw.mesh.0).filter(|mesh| *mesh >= 100).collect();
+        seen.sort();
+        seen.dedup();
+        seen
+    };
+    assert!(seen(Quality::Photo, 0) == [100, 101, 102] && seen(Quality::High, 17) == [100, 101, 102]);
+    assert!(seen(Quality::Photo, 1) == [100, 102] && seen(Quality::Photo, 16) == [100, 101, 103]);
+}
+
 /// What hides much comes first, which spares the graphics card what is behind it. What one sees through keeps its order, or
 /// the picture would be another one.
 #[test]

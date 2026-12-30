@@ -11,6 +11,7 @@ from lib.shapes import coded, shape, together
 LONG = 3.0  # of a piece of kerb or gutter in m
 SLOPES = tuple(range(-9, 10, 1))  # in cm for each m
 GUTTER, STONE = 0.375, 0.14  # how wide they are
+STEEP = 24  # gutters down lanes go on to here, in the same way
 HIGH = 0.035  # the kerb, above the ground
 FLAT = 0.014  # what lies on the ground, above it
 # Colours of colours.txt, in light: these sheets are painted, so nothing multiplies them.
@@ -25,7 +26,7 @@ SHORT = {"cover_ribs": (0.8, 0.8), "cover_filled": (0.8, 0.8), "cover_square": (
 def leaning(name, slope):
     """The name of the piece for a slope, as a part of 1, and how much it really leans."""
     step = 2 if name in SHORT else 1
-    most = SLOPES[-1] // step * step
+    most = STEEP if name == "runnel" else SLOPES[-1] // step * step
     cm = int(np.clip(round(slope * 100 / step) * step, -most, most))
     return f"paving/{name}_{cm:+03d}", cm / 100
 
@@ -268,12 +269,12 @@ def make(k):
     from lib.solids import Solids, low
 
     s, iron, asphalt = Solids(k), of_iron(k), of_asphalt(k)
-    out = {}
+    # It looks the same from both sides, but a place has only one way along it.
+    out = {f"runnel_{cm:+03d}": [runnel(iron, cm / 100)] * 2 + [None] for cm in range(-STEEP, STEEP + 1)}
     for cm in SLOPES:
         at = cm / 100
         out[f"edge_{cm:+03d}"] = low(lambda fine: edge(s, iron, at, fine))
         out[f"kerb_{cm:+03d}"] = low(lambda fine: bare_kerb(s, at, fine))
-        out[f"runnel_{cm:+03d}"] = [runnel(iron, at)] * 2 + [None]
         out[f"wide_{cm:+03d}"] = [leaned(lying(asphalt, "patch_wide", 2.6, 1.3, FLAT + 0.004), at)] * 2 + [None]
         out[f"trench_{cm:+03d}"] = [leaned(lying(asphalt, "patch_trench", 2.6, 0.7, FLAT + 0.004), at)] * 2 + [None]
         if cm % 2 == 0:

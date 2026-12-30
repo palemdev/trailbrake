@@ -16,7 +16,9 @@ STREETS = [(108, 890, -1), (930, 1505, -1), (1512, 2262, -1), (2740, 3085, -1), 
 # From, to, side: where a corner of a house, a tower of the gate or a wall of a garden stands on that line.
 GAPS = [(113, 122, -1), (137, 143, -1), (970, 981, -1), (971, 979, 1), (3007, 3034, -1), (3047, 3053, -1), (3065, 3074, -1)]
 # From, to, side, m behind the wall: gutters across wide open ground.
-OPEN = [(1030, 1112, -1, 9.0), (3112, 3486, -1, 5.6), (2, 100, -1, 5.6)]
+OPEN = [(1030, 1112, -1, 9.0), (3112, 3486, -1, 5.6), (2, 100, -1, 5.6),
+        # On the quay, over the start line
+        (3296, 3592, 1, 8.0), (3380, 3592, 1, 15.0)]
 # What the ground is, for the map of the land: from, to, side, m behind the wall from and to, kind. Later rows lie over earlier ones. The first
 # ones reach through to the end of the paving, 63 m from the middle of the road.
 FAR = 62

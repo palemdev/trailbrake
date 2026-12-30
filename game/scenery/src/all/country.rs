@@ -115,10 +115,11 @@ impl Meshes {
         Meshes { woods: Builder::new(), leaves: Builder::new(), earth: Builder::new(), plants: 0 }
     }
 
-    /// The bare soil is there with kits too.
+    /// Kits bring the bare soil, too.
     fn finish(mut self, pieces: &mut Vec<Piece>) {
         self.woods.mark(Part::VINES);
         self.leaves.mark(Part::VINES);
+        self.earth.mark(Part::VINES);
         self.woods.finish(pieces);
         self.leaves.finish_sheet(pieces);
         self.earth.finish_flat(pieces);

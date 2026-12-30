@@ -38,11 +38,11 @@ class Paint:
         return new
 
 
-def dusty(place, normal, much, high=1.1):
+def dusty(place, normal, much, high=1.35):
     """How much dust lies there, from 0 to 1: on what is low, behind wheels, and a little on what looks up."""
     x, y, z = np.moveaxis(place, -1, 0)
     cloud = 0.5 + 0.25 * np.sin(x * 2.3 + y * 1.7) + 0.25 * np.sin(x * 5.1 - z * 3.0 + 1.0)
-    low = np.clip(1 - z / high, 0, 1) ** 1.3 * (0.62 + 0.5 * cloud)
+    low = np.clip(1 - z / high, 0, 1) ** 1.15 * (0.62 + 0.5 * cloud)
     return np.clip(much * (low + 0.10 * np.clip(normal[..., 2], 0, 1)), 0, 0.9)
 
 
@@ -607,8 +607,10 @@ class Vehicle:
             (a, b), w = across, wide
             self.patch(view, [(a - w, z[0] - w), (b + w, z[0] - w), (b + w, z[1] + w), (a - w, z[1] + w)], "dark", 0, 0.004)
 
-    def seam(self, view, points, paint="dark", most=0, **how):
+    def seam(self, view, points, paint="dark", most=1, **how):
         if self.far <= most:
+            # From further away a little wider, or it would only flicker.
+            how = {**how, "wide": how.get("wide", 0.008) * 1.5, "lift": 0.010} if self.far else how
             self.add(self.skin.seam(view, points, **how), paint)
 
     def picture(self, view, a, b, z, name_box, paint, lift=0.008, most=2, rings=1):
@@ -883,7 +885,7 @@ class Fleet:
     def vehicle(self, far, body, trim=None, dust=1.0, **more):
         """With the paints that all have. `body` and `trim` are names of colours.txt, with how bright they are if that isn't 1."""
         k = self.k
-        paint = lambda colour, **how: Paint(k.surface("steel_painted"), k.colour(*(colour if isinstance(colour, tuple) else (colour,))), **{"dust": 1.15 * dust, **how})
+        paint = lambda colour, **how: Paint(k.surface("steel_painted"), k.colour(*(colour if isinstance(colour, tuple) else (colour,))), **{"dust": 1.4 * dust, **how})
         rubber, plastic = k.surface("rubber_old"), k.surface("plastic_worn")
         paints = {"body": paint(body), "trim": paint(trim or body), "white": paint("steel_white"), "grey": paint("steel_grey"),
                   "glass": Paint(k.surface("glass"), k.colour("glass"), 3.0, dust=0.10), "seat": Paint(k.surface("glass"), k.colour("glass", 2.4), 3.0, dust=0.10),
@@ -1222,12 +1224,12 @@ class Fleet:
         def lockers(view, sign):
             for x0, x1 in shutters:
                 v.seal_of(view, (x0, x1), (1.30, 2.68))
-                v.picture(view, x0, x1, (1.30, 2.68), PARTS["shutter"], "parts")
+                v.picture(view, x0, x1, (1.30, 2.68), PARTS["shutter"], "parts", 0.016)
             v.patch(view, [(back + 0.04, 1.08), (0.68, 1.08), (0.68, 1.22), (back + 0.04, 1.22)], "trim", 0, 0.005)
             self.write(v, view, "feuerwehr", -2.55, -0.65, 2.75, "steel_white", high=0.25)
         self.sides(lockers)
         v.seal_of("back", (-0.62, 0.62), (1.30, 2.68))
-        v.picture("back", -0.62, 0.62, (1.30, 2.68), PARTS["shutter"], "parts")
+        v.picture("back", -0.62, 0.62, (1.30, 2.68), PARTS["shutter"], "parts", 0.016)
         for a, b in ((-1.18, -0.68), (0.68, 1.18)):
             v.picture("back", a, b, (1.10, 2.90), PARTS["chevron"], "parts")
         # Below, before and behind the rear wheels.

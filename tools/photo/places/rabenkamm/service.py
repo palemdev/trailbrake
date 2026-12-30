@@ -12,7 +12,7 @@ def place(land):
     out.append(land.put("service/transporter_red", 4742, 1, 52, 3))
     # Each at a marshals' post, or where a way leads to the track, and on level ground.
     for name, d, side, back, turn in (("fire_engine", 4440, -1, 8.5, 0), ("fire_engine", 2900, 1, 7, 4), ("ambulance", 2098, -1, 7.5, 3), ("ambulance", 2880, -1, 7, -4),
-                                      ("recovery", 1080, -1, 6.5, 180), ("recovery", 3380, 1, 6, 2), ("course_car", 120, 1, 4.5, 2)):
+                                      ("recovery", 2345, -1, 9, 180), ("recovery", 3380, 1, 6, 2), ("course_car", 120, 1, 4.5, 2)):
         out.append(land.put("service/" + name, d, side, back, turn))
     return out
 

@@ -165,7 +165,8 @@ With twelve cars around, 5.5 ms are the limit, which still gives 144 images a se
 Since the night to 2026-12-30 the look goes round all 4.4 km. The costs above are those of the first sample.
 
 - **What is new there:** forest of conifers and broadleaf trees behind the walls, with undergrowth and old leaves, grass on every verge, a worn road with marks, seams and dust, worn kerbs, dirty gravel, and rust and dirt on rails and concrete.
-COSTS
+- **It costs 3.5 ms** for an image over a lap (median, 3440x1440, RTX 3080), 5.1 ms in the worst hundredth and 5.5 at most. Of 23 fixed places at the wheel, 22 keep the limit of 4.5 ms, and the straight before the avenue takes 4.53. Before the things beside the track came, a lap took 3.3 ms, and 4.9 at most.
+- **From outside it costs more:** 7.7 ms where a camera stands beside the forest, and 8.6 with smoke there. No limit was set for that.
 - **What made it cheaper:** wider rows of trees, fewer and larger sprays of leaves, simpler shapes from nearer on, and pictures of dense forest behind the first 15 m.
 - **`tools/photo/plants`** makes all of it from the scans in about 80 s. `tools/photo/export` writes the track as numbers for it, `ground.py` makes the ground's sheets, `plants.py` the shapes and `places.py` says where they stand.
 - **What stands beside it,** which the owner asked for on 2026-12-30: a sawmill at Sägewerk, a pond with reeds and a jetty at Weiher, a house at Försterei, a hunter's seat at 1690 m, kilns and a hut at Köhlerkehre, rocks at Dachsbau, stacks of logs at Holzplatz, a quarry at Steinbruch, and trucks, tents and covered cars behind the pits. `things.py` makes them, and `SITES` in `places.py` says where they stand, for this track only. Beside each marshals' post stand a cabinet, tyres and blocks.

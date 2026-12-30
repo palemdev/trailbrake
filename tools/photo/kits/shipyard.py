@@ -171,7 +171,7 @@ def stained(k):
 
     def lay(mine, much, colour, edge=0.0):
         """`much` is about 1 in the middle and 0 at the edge. `edge` makes the rim darker, as where water has dried."""
-        there = np.clip((much + 0.30 * dots - 0.12) * 3, 0, 1) * mine
+        there = np.clip((much + 0.16 * dots + 0.05) * 4, 0, 1) * mine
         rim = np.exp(-((much - 0.18) / 0.10) ** 2) * edge
         tone = ground + (np.asarray(colour) - ground) * np.clip(0.35 + 0.55 * much + rim, 0, 1)[..., None]
         p.lay(there, tone * (1 + 0.10 * small + 0.08 * dots)[..., None])
@@ -437,7 +437,7 @@ class Yard(Solids):
 
     def sections(self, level):
         """Beams, angles and pipes on the arms of a rack, 3.3 m high and 6 m long, with their long side to the track."""
-        out, blue = [], self.c("steel_blue", 0.9)
+        out, blue = [], self.c("steel_blue_pale", 0.7)
         for x in (-2.0, 0.0, 2.0):
             out += self.beam_i((x, 0, -0.2), (x, 0, 3.3), 0.26, 0.2, level, blue, self.chipped)
             out += self.box((x - 0.1, x + 0.1), (-1.15, 1.15), (0.0, 0.2), self.chipped, blue)
@@ -921,7 +921,7 @@ def make(k):
         ("drums", m.drums), ("skip", m.skip), ("barriers", m.barriers), ("barriers_red", m.barriers, "red"), ("crane", m.crane), ("cabin", m.cabin), ("cabin_green", m.cabin, "steel_green"),
     ):
         kinds[name] = three(what, *rest)
-    for name, wide, deep in (("rust", 6, 6), ("plates", 8, 7), ("work", 5, 5), ("oil", 4.6, 6)):
+    for name, wide, deep in (("rust", 8, 8), ("plates", 8, 7), ("work", 7, 7), ("oil", 4.6, 8)):
         kinds["stain_" + name] = [m.stain(name, wide, deep)] * 3
     kinds["floor"] = [m.floor()] * 3
     return kinds

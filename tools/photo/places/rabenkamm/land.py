@@ -4,8 +4,8 @@ A first simple plan. `land.vine_rows()` has the feet of each row of vines, for t
 """
 
 SURFACES = True
-# What the groups of these names bring anew. Each goes from the track's own scene as soon as its group is there.
-REPLACES = ("people", "barriers", "stands")
+# What the kits bring anew. Each goes from the track's own scene as soon as something of it is placed.
+REPLACES = ("people", "rails", "tyres", "fences", "stands", "chapel", "vines")
 
 
 def plan(land):

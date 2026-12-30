@@ -22,7 +22,7 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 - **`--only` builds just your groups,** in 3 to 5 s. Other groups' places are missing then, but the land is the same. `--only example,grass` adds the lawn.
 - **WORK (the third) is shared by all agents,** and OUT (the fourth) is your own. A kit is made anew only if its script, the parts of `lib` that it uses, or its scans have changed. So nobody makes the trees again, which take a minute.
 - **OUT** gets the files for the game, `report.txt` with your triangles, sheets and places, and `map.png`, on which each group has a colour.
-- **To see it,** copy a game's `content` folder to one of your own, put OUT's three `plants.*` files into its `photo/TRACK` and `surfaces.images` into its `photo`, and draw with `tools/offscreen --beside GAME --content FOLDER ...` and `SDL_AUDIO_DRIVER=dummy`. The game is in `~/.cache/trailbrake/photo-tracks/game`, and its README has the commands. As long as that README doesn't say that it reads `surfaces.images`, build with `--surfaces-inside`, which puts them into `plants.images`.
+- **To see it,** copy a game's `content` folder to one of your own, put OUT's three `plants.*` files into its `photo/TRACK` and `surfaces.images` into its `photo`, and draw with `tools/offscreen --beside GAME --content FOLDER ...` and `SDL_AUDIO_DRIVER=dummy`. The game is in `~/.cache/trailbrake/photo-tracks/game`, and its README has the commands. Without `surfaces.images`, right in the content's `photo` folder and not in the track's, there is no Photo on this track.
 
 ## A kit
 
@@ -30,7 +30,7 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 
 - **In m, front to -y,** which is where the track is. x goes along it, z up. The foot is at 0, and walls go down to `FOOT`, since land is never level.
 - **`Solids(k)`** has `face`, `box`, `beam`, `log`, `mound`, `gable`, `window` and `model`, which takes an object of a scan and thins it to so many triangles. Corners of a face go counterclockwise as seen from outside, and only that side is drawn.
-- **`Growing(k)`** in `lib/growing.py` has trees, low plants and cards of grass. Write `THREADS = 4` at the top of a kit that makes pictures of trees.
+- **`Growing(k)`** in `lib/growing.py` has trees, low plants and cards of grass.
 - **Chance** is `k.rng`, after `k.dice(NUMBER)`. Never take other chance or the time, or a build differs from the last one.
 - **`fine`:** the middle shape should have a quarter of the triangles or fewer. Only something as simple as the bench can't save that much.
 
@@ -67,6 +67,7 @@ They come from `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `
 | `land.height(xy)`, `lowest(xy, reach)`, `slope(xy)` | Exact heights, on banks too |
 | `land.is_made_of(xy, "grass", "paving")` | What the ground is there |
 | `land.behind`, `depth`, `stands_on`, `sight` | Grids of 2 m, read with `land.cell_of(xy)`: m behind the wall, m into the forest, what the scene has, where cameras look |
+| `land.old("windows")` | The track's own things of a sort that kits may replace, each with `kind`, `foot`, `turn`, `size`, `colour`, `house` and `side`. `land.old("houses")` has the houses. `lib/land.py` says more. |
 | `land.vine_rows()`, `land.scene["lamps"]` | The feet of the vines, and any section of the `.scene` file |
 | `land.fitting(rows)` | Leaves out what the build would refuse. Only for plants by chance. |
 
@@ -74,7 +75,9 @@ They come from `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `
 - **`clear(land)`,** if your file has it, keeps plants of the land's plan away: `land.keep_free(xy, reach)`.
 - **Forest, lawn and the like** are in `lib/planting.py`. `places/falkenbruch/sites.py` shows places with many things.
 
-**In place of the track's own.** `REPLACES` in the track's `land.py` names what the groups `people`, `barriers` and `stands` bring anew. Once such a group places something, the game no longer draws the track's own ones. `--only` counts just the groups that it builds. What a car hits stays as it is, so new barriers belong exactly where the old ones are. The old ones no longer count as buildings then.
+**In place of the track's own.** `REPLACES` in the track's `land.py` names what the kits bring anew: `people`, `stands`, `rails` (with concrete), `tyres` (with belts), `fences`, `windows` (with doors, frames, sills, shutters and boxes, but not those of modern houses, of large single buildings, and of walls that look away from the road), `shops` (fronts, panes, their doors, awnings, boards and signs), `street` (lamps), `boats` (not the freighters), `yards` (containers), `beach` (huts), `gardens` (fences, hedges, bushes and beds, but not the lawn), `chapel` and `vines` (not the soil below them). The wall behind a window or a shop is whole. `land.old(NAME)` has the places of the last nine, and a kit of a sort has to cover all of them. The game no longer draws the track's own ones of a sort once something of it is placed: by the group of that name for the first two, and for the others of a shape that a places file names, such as `STANDS_IN = {"barriers/rail*": "rails"}`, where `*` is for all that begin so. `--only` counts just the groups that it builds.
+
+**Barriers named in `STANDS_IN`** may stand at the wall, but only where the track has its own of that sort, with face and top within 5 cm of it. For the face of rails and concrete, the wall that a car touches counts as well, which in bends is a little beside the drawn one. `land.faces` has the faces as the game draws them, and `land.upright` all upright ones. The build writes each one that is off into `refused.txt` in OUT.
 
 **The start gantry** of the Rabenkamm has a leg before the wall. `STANDS_IN = {"stands/gantry": "gantry"}` in a places file lets that shape pass, if its place, the middle between its feet, is within 10 cm of the old one's, and what is before the wall is within 60 cm of an old foot. `land.own["gantry"]` has the feet, left and right.
 

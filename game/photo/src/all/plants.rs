@@ -22,7 +22,7 @@ pub struct Plants {
     /// The sheets `Images::SCANS` are surfaces that can lie on walls. Else they are the plants' own.
     pub has_scans: bool,
     /// The sum of what it has in place of the track's own scenery: `scenery::Part`.
-    pub left_out: u8,
+    pub left_out: u16,
     pub plants: Vec<Plant>,
 }
 
@@ -42,8 +42,8 @@ pub fn read_plants(bytes: &[u8], kinds: usize) -> Result<Plants, &'static str> {
         all
     });
     let (length, are_all, has_scans, left_out) = rows.next().map_or((0.0, false, false, 0.0), |row| (row[1], row[2] > 0.5, row[3] > 0.5, row[4]));
-    // 1 is people, 2 rails and concrete, 4 stands, 8 tyres and 16 fences.
-    if !(0.0..32.0).contains(&left_out) || left_out.fract() != 0.0 {
+    // From 1 for people to 8192 for vines.
+    if !(0.0..16384.0).contains(&left_out) || left_out.fract() != 0.0 {
         return Err("it leaves out what nobody knows");
     }
     let mut plants = Vec::new();
@@ -54,5 +54,5 @@ pub fn read_plants(bytes: &[u8], kinds: usize) -> Result<Plants, &'static str> {
         }
         plants.push(Plant { kind: kind as usize, foot: vec3(x, y, z), turn, size, brightness });
     }
-    Ok(Plants { length, are_all, has_scans, left_out: left_out as u8, plants })
+    Ok(Plants { length, are_all, has_scans, left_out: left_out as u16, plants })
 }

@@ -275,3 +275,10 @@ On 2026-12-30 the owner tried it again, and asked that the next attempt doesn't 
 - **What the agent sends meanwhile** begins as the player goes on, and the button says so: "Start your coach's new exercise".
 - **The notices say what to do,** such as "Pause to start it", and in the pause the coach's things come first. Whoever is in a menu already isn't told to pause. The player reads "your coach" everywhere. The settings say "AI agent", and the page "From your coach" says that the two are the same.
 - **Another start** of a range is given to the session only once the present attempt is driven, since a pause in the lead-in leads on to what waits.
+
+After a third drive that day the owner said that the menu jumps around, and that choosing the exercise should lead right into it.
+
+- **A notice goes beside a page of the menu,** in the whole game, if the window has the room. Before, the page moved down and got smaller as long as one was there.
+- **The coach's entries have their places,** in the pause, on the start screen and on a review, as long as the player's agent is switched on. Without anything to start or read they say so. On a review, what the coach says is at the bottom.
+- **"From your coach" begins with the button that starts the exercise,** which has the focus. So an agent sets the exercise first and sends its page after it.
+- **No notice of the coach's** shows on a review or on that page, where all of it is seen anyway.

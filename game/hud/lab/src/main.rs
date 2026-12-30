@@ -152,7 +152,7 @@ fn show(backend: &mut Backend, hud: &Hud, scene: &Scene, size: (u32, u32), folde
     let mut quads = background(size, scene.is_bright);
     let mut display = hud.quads(&scene.snapshot, scene.phase, scene.frames_per_second, size);
     if scene.phase != Phase::Running {
-        display.append(&mut hud.notice(size).0);
+        display.append(&mut hud.notice(size, None).0);
     }
     let count = display.len();
     for quad in display {

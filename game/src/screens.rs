@@ -31,6 +31,7 @@ mod weekend;
 mod wheel;
 
 use crate::game::Game;
+use canvas::Area;
 use input::Devices;
 use hud::Part;
 use menu::{Answer, Device, Entrance, Menu, Page, Place, Pointing};
@@ -44,6 +45,7 @@ pub use pages::Shown;
 use session::{Connection, RaceNow, Reading};
 use ::settings::Sheet;
 use tb_types::{Command, Event, Phase, Quad, Texture};
+use training::Gaze;
 use view::Middle;
 
 /// How dark the picture is behind a question.
@@ -527,8 +529,19 @@ impl Pages {
     pub fn notice_review(&mut self, game: &mut Game) {
         if !self.is_open() {
             if let Some(is_sudden) = game.takes_review() {
+                // The page says how it went, and what the exercise is about.
+                game.clear_notice();
                 self.open(Screen::Review { is_sudden, reader: Reader::beside_review(game.shelf()) });
             }
+        }
+    }
+
+    /// Where the player looks, for what the coach has to say.
+    pub fn gaze(&self) -> Gaze {
+        match self.stack.top() {
+            None => Gaze::Road,
+            Some(Screen::Review { .. } | Screen::Coached(_)) => Gaze::Coach,
+            Some(_) => Gaze::Menu,
         }
     }
 
@@ -777,6 +790,12 @@ impl Pages {
             Some(Screen::Sample(sample)) => sample.refuse(),
             _ => {}
         }
+    }
+
+    /// Where the open page is without a notice, in pixels.
+    pub fn place(&mut self, game: &Game, size: (u32, u32)) -> Option<Area> {
+        let page = self.stack.top().filter(|screen| !screen.is_out_of_sight())?.page(game);
+        Some(self.stack.menu.place(&page, size))
     }
 
     /// The open page. `top` is how much of the window a notice takes, in pixels.

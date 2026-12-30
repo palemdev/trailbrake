@@ -1070,12 +1070,12 @@ fn a_notice_is_shown_on_top() {
     hud.set_notice(Some(String::from("Recovered")));
     assert!(count(&hud, Phase::Running) == running + 17 && count(&hud, Phase::Paused) == paused);
     // Its panel ends where it says.
-    let (alone, bottom) = hud.notice(FULL_HD);
+    let (alone, bottom) = hud.notice(FULL_HD, None);
     assert!(alone.len() == 17 && bottom > 24.0 && bottom < 100.0);
     hud.set_notice(Some(String::from("\u{8d64}")));
     assert!(places(&hud.quads(&driving(), Phase::Running, 60.0, FULL_HD), &sheet, 14.0, b'?').len() == 1);
     hud.set_notice(None);
-    assert!(count(&hud, Phase::Running) == running && hud.notice(FULL_HD).0.is_empty() && hud.notice(FULL_HD).1 == 0.0);
+    assert!(count(&hud, Phase::Running) == running && hud.notice(FULL_HD, None).0.is_empty() && hud.notice(FULL_HD, None).1 == 0.0);
 }
 
 #[test]
@@ -2327,7 +2327,7 @@ fn the_display_has_the_size_that_is_set() {
     // Pages and viewers have their own.
     let (mut large, usual) = (full(), full());
     large.set_size(1.25);
-    assert!(large.notice(FULL_HD).1 == usual.notice(FULL_HD).1);
+    assert!(large.notice(FULL_HD, None).1 == usual.notice(FULL_HD, None).1);
 }
 
 /// All seven at one spot.
@@ -2621,4 +2621,23 @@ fn a_sketch_keeps_its_place() {
     }
     assert!(hud.sketch(&sketch(Vec::new()), place, FULL_HD).is_empty());
     assert!([lost_text(123.0), lost_text(-40.0), lost_text(-4.0)] == ["+0.12 s", "-0.04 s", "0.00 s"]);
+}
+
+/// A page of the menu keeps its place while a notice comes and goes, if there is room beside it.
+#[test]
+fn a_notice_goes_beside_a_page_of_the_menu() {
+    let hud = full();
+    let size = (1920, 1080);
+    let (from, to) = |quads: &[Quad]| -> (f32, f32) { (quads.iter().map(|quad| quad.x).fold(f32::MAX, f32::min), quads.iter().map(|quad| quad.x + quad.w).fold(0.0, f32::max)) }(&hud.notice(size, None).0);
+    let place = |x: f64, y: f64, w: f64| Some(canvas::area(x, y, w, 600.0));
+    // The pause on the left, and a review, which is wider.
+    for wide in [620.0, 860.0] {
+        let (quads, top) = hud.notice(size, place(96.0, 48.0, wide));
+        assert!(top == 0.0 && quads.iter().all(|quad| quad.x as f64 >= 96.0 + wide && quad.x + quad.w <= 1920.0), "{wide}");
+    }
+    // A question in the middle begins below it, so both stay where they are.
+    let (quads, top) = hud.notice(size, place(500.0, 400.0, 860.0));
+    assert!(top == 0.0 && quads.iter().any(|quad| quad.x == from) && to > from);
+    // Without room, the page makes way as before.
+    assert!(hud.notice((1280, 960), place(64.0, 32.0, 900.0)).1 > 0.0);
 }

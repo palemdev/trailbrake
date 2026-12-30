@@ -85,6 +85,12 @@ impl Notice {
         self.repeat(hud);
     }
 
+    /// Nobody needs to read any more what is there.
+    pub fn clear(&mut self, hud: &mut Hud) {
+        self.text = None;
+        self.repeat(hud);
+    }
+
     /// What the driver just did, unless something else is still there to be read.
     pub fn mention(&mut self, hud: &mut Hud, text: String) {
         if self.text.is_none() || self.is_brief {

@@ -35,6 +35,17 @@ pub struct MadeFor {
     pub set: Option<(car_file::Setup, tb_types::Aids, bool, bool)>,
 }
 
+/// Where the player looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Gaze {
+    #[default]
+    Road,
+    /// A page of the menu, such as the pause or the start screen.
+    Menu,
+    /// A review or the page "From your coach", where all that comes shows by itself.
+    Coach,
+}
+
 /// What the program does for it.
 pub trait Host {
     /// Begins at once.
@@ -52,8 +63,7 @@ pub trait Host {
     fn stretches(&self, attempt: u32, borders: &[f64]) -> Option<(Vec<Stretch>, Vec<Stretch>)>;
     /// The player looks at a review.
     fn is_reviewing(&self) -> bool;
-    /// A page of the menu is open, such as the pause or the start screen.
-    fn is_in_menu(&self) -> bool;
+    fn gaze(&self) -> Gaze;
     /// How many sheets the display makes of a page.
     fn sheets(&self, page: &Page) -> usize;
     /// Looks for a piece of a kept lap in its recording. `None` without a track.

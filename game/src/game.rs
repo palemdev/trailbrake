@@ -43,7 +43,7 @@ use input::{Control, Devices, Rumble};
 use laps::{Film, Laps, Opening};
 use menu::{Answer, Device};
 use moment::{Car as Seat, Moment};
-use training::{Search, Trainer};
+use training::{Gaze, Search, Trainer};
 use race::{Fate, Flag, Level, Phase as RacePhase, Ruling};
 use racecraft::Contest;
 use replay::CarFile;
@@ -282,8 +282,7 @@ pub struct Game<'a> {
     pub corners: Vec<Corner>,
     /// Its page is open.
     pub is_reviewing: bool,
-    /// Some page is.
-    pub is_in_menu: bool,
+    pub gaze: Gaze,
     /// It goes on with exercises. Only while it works it isn't here.
     trainer: Option<Trainer>,
     /// A new player's first drive, from when its page asks for it.
@@ -420,7 +419,7 @@ impl<'a> Game<'a> {
             diary: Diary::new(),
             corners: Vec::new(),
             is_reviewing: false,
-            is_in_menu: false,
+            gaze: Gaze::Road,
             trainer: Some(Trainer::new(folder)),
             first: None,
             search: None,

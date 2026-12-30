@@ -15,7 +15,7 @@ use settings::Setting;
 use store::Store;
 use tb_types::{Snapshot, KMH_PER_M_S};
 use telling::notice::LONG;
-use training::{Host, MadeFor, Search, Told, Trainer, Why};
+use training::{Host, MadeFor, Search, Gaze, Told, Trainer, Why};
 
 /// What "Faster" and "Slower" change at the start of an exercise, in m/s: 5 km/h, or 3 mph.
 const STEPS: [f64; 2] = [5.0 / KMH_PER_M_S, 3.0 * 1.609344 / KMH_PER_M_S];
@@ -89,8 +89,8 @@ impl Host for Game<'_> {
         self.is_reviewing
     }
 
-    fn is_in_menu(&self) -> bool {
-        self.is_in_menu
+    fn gaze(&self) -> Gaze {
+        self.gaze
     }
 
     fn sheets(&self, page: &coach::Page) -> usize {
@@ -226,6 +226,10 @@ impl Game<'_> {
 
     pub fn open_review(&mut self) {
         self.train(|trainer, _| trainer.open_review());
+    }
+
+    pub fn clear_notice(&mut self) {
+        self.notice.clear(self.painter.hud());
     }
 
     pub fn close_review(&mut self) {

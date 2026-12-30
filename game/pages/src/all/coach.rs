@@ -5,9 +5,12 @@ use chart::{Board, Tone};
 use coach::page::{Block, Chart, Page as Made};
 use coach::{Kept, Shelf};
 use menu::{Answer, Id, Item, Page};
+use training::Trainer;
 
 use super::{side, Step};
 
+/// Drives into the exercise that waits.
+pub const START: Id = 2;
 const SHEET: Id = 1;
 /// Of the first page, with its number.
 const FIRST: Id = 100;
@@ -98,16 +101,34 @@ impl Reader {
     }
 }
 
-/// The way to them, in the pause and on the start screen. Nothing without any.
+/// The way to them, in the pause, on the start screen and on a review. It has its place there as long as the player has an
+/// agent, so that nothing moves when a page comes.
 pub fn entry(id: Id, shelf: Option<&Shelf>) -> Option<Item> {
-    let newest = newest(shelf)?;
+    let Some(newest) = newest(Some(shelf?)) else {
+        return Some(Item { why_not: Some(String::from("Your coach hasn't sent a page yet.")), ..Item::button(id, "From your coach") });
+    };
     let label = if newest.is_read { "From your coach" } else { "New from your coach" };
     Some(Item::button(id, label).with_help(&clean(&newest.page.title)))
 }
 
-pub fn page(reader: &Reader, shelf: Option<&Shelf>, subtitle: String) -> Page {
-    let mut items: Vec<Item> = reader.turning(SHEET, shelf).into_iter().collect();
-    items.push(Item::heading("Pages"));
+/// The button that drives right into the coach's exercise. It keeps its place too, and says why there is nothing to start.
+/// Nothing without an agent.
+pub fn start(id: Id, trainer: Option<&Trainer>) -> Option<Item> {
+    let trainer = trainer.filter(|trainer| trainer.shelf().is_some())?;
+    let Some(told) = trainer.agents_exercise() else {
+        let why_not = if trainer.is_making_agents() { "It is on its way." } else { "Your coach hasn't set one yet." };
+        return Some(Item { why_not: Some(String::from(why_not)), ..Item::button(id, "Start your coach's exercise") });
+    };
+    let label = if told.length() > 1 { format!("Start your coach's {} exercises", told.length()) } else { String::from("Start your coach's exercise") };
+    let help = format!("{}. The car drives up to the start, and then you take over.", clean(told.title()).trim_end_matches('.'));
+    Some(Item::button(id, &label).with_help(&help))
+}
+
+/// `start` is the button for the exercise that waits, if one can begin now.
+pub fn page(reader: &Reader, shelf: Option<&Shelf>, start: Option<Item>, subtitle: String) -> Page {
+    let mut items: Vec<Item> = start.into_iter().map(|item| item.large()).collect();
+    items.extend(reader.turning(SHEET, shelf));
+    items.push(Item::heading("Pages to read"));
     let present = reader.present(shelf).map(|kept| kept.number);
     for kept in shelf.into_iter().flat_map(|shelf| shelf.pages()) {
         let label = clean(&kept.page.title);
@@ -258,15 +279,17 @@ mod tests {
         reader.set_room(true);
         assert!(reader.follow(Some(&shelf)) == Some(1) && title(&reader, &shelf) == Some(String::from("One")));
         shelf.read(1);
-        let shown = page(&reader, Some(&shelf), String::new());
+        let shown = page(&reader, Some(&shelf), None, String::new());
         let labels: Vec<(&str, bool)> = shown.items.iter().map(|item| (item.label.as_str(), item.is_own)).collect();
         assert!(labels[1..4] == [("Three   new", false), ("Two   new", false), ("One", true)], "{labels:?}");
         assert!(matches!(answer(&mut reader, &Answer::Back, Some(&shelf)), Step::Back));
         // The first one that there is at all opens.
         let mut empty = Reader::new(None);
         empty.set_room(true);
-        assert!(page(&empty, None, String::new()).items[1].label.contains("none yet") && entry(9, None).is_none());
+        assert!(page(&empty, None, None, String::new()).items[1].label.contains("none yet") && entry(9, None).is_none());
         assert!(empty.follow(Some(&shelf)).is_none() && title(&empty, &shelf).is_some() && entry(9, Some(&shelf)).unwrap().label == "New from your coach");
+        // The entry is there before the first page is, so nothing moves as that comes.
+        assert!(entry(9, Some(&Shelf::default())).unwrap().why_not.is_some());
     }
 
     /// Only a page with curves says that something is measured.

@@ -11,14 +11,14 @@ use tb_types::Aids;
 
 use super::super::making::{Search, Task};
 use super::Told;
-use super::super::{Why, Coming, Host, MadeFor, Next, Starts, Trainer};
+use super::super::{Gaze, Why, Coming, Host, MadeFor, Next, Starts, Trainer};
 
 #[derive(Default)]
 struct Program {
     shown: Vec<String>,
     dropped: Vec<u32>,
     is_reviewing: bool,
-    is_in_menu: bool,
+    gaze: Gaze,
 }
 
 impl Host for Program {
@@ -44,8 +44,8 @@ impl Host for Program {
     fn is_reviewing(&self) -> bool {
         self.is_reviewing
     }
-    fn is_in_menu(&self) -> bool {
-        self.is_in_menu
+    fn gaze(&self) -> Gaze {
+        self.gaze
     }
     fn sheets(&self, page: &Page) -> usize {
         page.blocks.len()
@@ -323,13 +323,17 @@ fn a_page_waits_until_it_is_opened() {
     trainer.agent.take_plan(&mut program, String::from("two"), page(), &now);
     assert!(program.shown == ["New from your coach: Look. Pause to look at it."], "{:?}", program.shown);
     // Whoever is in the pause already has the button there.
-    (program.is_reviewing, program.is_in_menu) = (false, true);
+    (program.is_reviewing, program.gaze) = (false, Gaze::Menu);
     trainer.agent.take_plan(&mut program, String::from("three"), page(), &now);
     assert!(program.shown[1..] == ["New from your coach: Look."], "{:?}", program.shown);
+    // And on the coach's page it shows by itself.
+    program.gaze = Gaze::Coach;
+    trainer.agent.take_plan(&mut program, String::from("four"), page(), &now);
+    assert!(program.shown.len() == 2);
     let is_read = |trainer: &Trainer| trainer.shelf().unwrap().pages().map(|kept| kept.is_read).collect::<Vec<bool>>();
-    assert!(is_read(&trainer) == [false; 3]);
+    assert!(is_read(&trainer) == [false; 4]);
     trainer.read_page(&mut program, 1);
-    assert!(is_read(&trainer) == [false, false, true]);
+    assert!(is_read(&trainer) == [false, false, false, true]);
     // The exercise goes on.
     assert!(trainer.agents_present().is_some());
     trainer.agent.is_on = false;

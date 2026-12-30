@@ -39,8 +39,12 @@ pub fn page(trainer: Option<&Trainer>, reader: &Reader, attempts: Item, is_mph: 
     };
     let mut items = vec![Item::button(CONTINUE, next).large().with_help(help)];
     let present = reader.present(shelf).filter(|_| reader.has_room());
-    items.extend(present.and_then(|_| reader.turning(SHEET, shelf)));
+    // What the coach sends comes while the player reads, so all of it has its place already or is below the rest.
     items.extend(changing(present, shelf));
+    let is_past = trainer.is_some_and(|trainer| trainer.is_review_past());
+    items.push(Item { why_not: is_past.then(|| String::from("The next exercise has begun, so they are gone.")), ..attempts });
+    items.push(Item::button(END_PRACTICE, "End the exercise").with_help("The car goes to the start with new tyres. The attempts are gone then."));
+    items.extend(present.and_then(|_| reader.turning(SHEET, shelf)));
     let mut text = String::from("There is no attempt to look back at.");
     let mut title = String::from("Review");
     if let Some(review) = trainer.and_then(|trainer| trainer.review()) {
@@ -49,13 +53,6 @@ pub fn page(trainer: Option<&Trainer>, reader: &Reader, attempts: Item, is_mph: 
             Why::Attempt | Why::Asked => format!("Attempt {}", review.attempt.number),
         };
         text = review.sentence(is_mph);
-        // What the coach says comes first, since it is about this player.
-        // They may also ask an agent about an exercise of their own.
-        // Beside a page of the coach's, it isn't silent.
-        if review.words.is_some() || (review.is_agents && present.is_none()) {
-            items.push(Item::heading("Your coach"));
-            items.push(Item::text(review.words.as_deref().unwrap_or("Your coach hasn't said anything yet.")));
-        }
         let columns = ["Braked after", "Lowest", "At the end"].map(String::from).into();
         items.push(Item::new(0, "Drive", Kind::Heading(columns)));
         items.push(row(FIRST, &format!("Attempt {}", review.attempt.number), &review.attempt, is_mph));
@@ -68,10 +65,14 @@ pub fn page(trainer: Option<&Trainer>, reader: &Reader, attempts: Item, is_mph: 
         if let Some(goal) = &review.goal {
             items.push(Item::text(&format!("Goal: {}.", goal_text(goal, is_mph))));
         }
+        // They may also ask an agent about an exercise of their own.
+        let words = match (&review.words, present) {
+            (Some(words), _) => Some(words.as_str()),
+            (None, Some(_)) => Some("Look at the page beside this."),
+            (None, None) => review.is_agents.then_some("Nothing yet. It comes here."),
+        };
+        items.extend(words.map(|words| Item::text(&format!("Your coach: {words}"))));
     }
-    let is_past = trainer.is_some_and(|trainer| trainer.is_review_past());
-    items.push(Item { why_not: is_past.then(|| String::from("The next exercise has begun, so they are gone.")), ..attempts });
-    items.push(Item::button(END_PRACTICE, "End the exercise").with_help("The car goes to the start with new tyres. The attempts are gone then."));
     Page { text, place: Place::Wide, back: Some(String::from(next)), ..side(&title, items) }
 }
 

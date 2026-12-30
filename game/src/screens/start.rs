@@ -88,14 +88,6 @@ impl Start {
     }
 }
 
-/// The button for an exercise of the player's AI agent, if there is one, and all that the agent says of it.
-pub(super) fn agents(id: Id, game: &Game) -> Vec<Item> {
-    let Some(told) = game.agents_exercise() else { return Vec::new() };
-    let name = if told.length() > 1 { format!("Start your coach's {} exercises", told.length()) } else { String::from("Start your coach's exercise") };
-    let how = "The car drives up to the start by itself, and then you take over. After each attempt it waits for you.";
-    vec![Item::button(id, &name), Item::text(&told.text(game.settings.present().choice(Setting::SpeedUnit) == 1)), Item::text(how)]
-}
-
 fn has_opponents(game: &Game) -> bool {
     game.options.garage.rivals_of(game.chosen_car()).is_some()
 }
@@ -151,7 +143,7 @@ fn page(game: &Game) -> Page {
         items.push(Item { why_not, ..Item::button(RACE, "Race").large().with_help(race) });
         items.push(multiplayer.large());
     }
-    items.extend(agents(AGENT, game).into_iter().map(|item| item.large()));
+    items.extend(pages::coach::start(AGENT, game.trainer()).map(|item| item.large()));
     items.extend(pages::coach::entry(COACH, game.shelf()));
     items.extend([car(game), livery(game)]);
     items.extend(track(game));
@@ -204,7 +196,7 @@ fn answer(answer: &Answer, game: &mut Game) -> Step {
             Step::Stay
         }
         Answer::Chosen(DRIVE) => Step::Drive(None),
-        Answer::Chosen(AGENT) => if game.begin_agents_exercise() { Step::Drive(None) } else { Step::Stay },
+        Answer::Chosen(AGENT) => coached::begin(game),
         Answer::Chosen(RACE) => Step::Open(Screen::Race),
         Answer::Chosen(MULTIPLAYER) => Step::Open(Screen::Multiplayer),
         Answer::Chosen(SAMPLE) => Step::Open(Screen::Sample(Sample::new(game))),

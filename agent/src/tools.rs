@@ -112,7 +112,7 @@ Always say where a corner is besides its name."),
             tool("show_page", "Show a page", false, page_schema(),
                 "Shows the player a page of yours in the game, made of blocks below each other. While a review is open, it stands beside it at once. Otherwise a short notice tells of it, and it waits in the \
 pause, on the start screen and for the next review, which it opens beside. One thought a page: what to change, and the curve that shows it. The curves of a chart are taken out of recorded drives of the present track and car, so look at the drives first, and mark the place that matters. \
-Texts have to be short, since the player reads them between two attempts."),
+Texts have to be short, since the player reads them between two attempts. If it explains an exercise, set that first: the page then has the button that starts it."),
         ]
     }
 

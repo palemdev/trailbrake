@@ -554,7 +554,7 @@ impl Run<'_, '_> {
             let stats = backend.stats().map_err(graphics)?;
             self.statistics.read(&reading, frame_time);
             self.game.is_reviewing = self.pages.has_review();
-            self.game.is_in_menu = self.pages.is_open();
+            self.game.gaze = self.pages.gaze();
             self.game.follow(backend, &reading, &stats, frame_time, self.pages.has_start_screen())?;
             if self.game.has_qualified() {
                 if script.is_none() {
@@ -716,7 +716,8 @@ impl Run<'_, '_> {
         }
         // The display has it only while the car drives.
         if self.pages.is_open() || reading.phase != Phase::Running {
-            let (notice, below) = self.game.painter.hud().notice(middle.size);
+            let place = self.pages.place(self.game, middle.size);
+            let (notice, below) = self.game.painter.hud().notice(middle.size, place);
             let page = self.pages.quads(self.game, middle, below);
             let has_card = self.pages.has_track_card(self.game);
             if has_card {

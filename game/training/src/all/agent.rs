@@ -14,7 +14,7 @@ use telling::notice::LONG;
 use telling::practice::{self, Them};
 
 use super::making::{Passed, Task, WhyNot, BUSY};
-use super::{Coming, Host, MadeFor, Trainer};
+use super::{Coming, Host, MadeFor, Gaze, Trainer};
 
 pub(super) const OFF: &str = "The player has switched the agent off.";
 pub(super) const NEWER: &str = "A newer one took its place.";
@@ -226,7 +226,7 @@ impl Agent {
     /// Beside a review it opens by itself. At any other time the player opens it, so they hear where it is.
     fn keep_page(&mut self, host: &mut impl Host, name: &str, page: Page) {
         let sheets = host.sheets(&page);
-        if !host.is_reviewing() {
+        if !host.is_reviewing() && host.gaze() != Gaze::Coach {
             let text = format!("New from your coach: {}{}", page.title.trim_end_matches('.'), way_to("look at it", host));
             let seconds = reading_time(&text);
             host.show(text, seconds);
@@ -271,7 +271,7 @@ impl Agent {
 
 /// Its button is in the pause and on the start screen. Whoever is there already needn't pause.
 fn way_to(what: &str, host: &impl Host) -> String {
-    if host.is_in_menu() { String::from(".") } else { format!(". Pause to {what}.") }
+    if host.gaze() == Gaze::Menu { String::from(".") } else { format!(". Pause to {what}.") }
 }
 
 impl Trainer {
@@ -364,7 +364,7 @@ impl Trainer {
         let how = format!("It is ready. The player begins it with a button, in the pause or on the start screen.{some}");
         self.agent.say(host, &told.name, State::Waiting, Some(how));
         // In a race it waits until that is over, without a word.
-        if !host.has_no_exercises() {
+        if !host.has_no_exercises() && host.gaze() != Gaze::Coach {
             let what = if told.length() > 1 { format!("{} exercises", told.length()) } else { String::from("an exercise") };
             let text = format!("Your coach has {what} for you: {}{}", told.title().trim_end_matches('.'), way_to("start it", host));
             let text = told.message.as_ref().map_or(text.clone(), |message| format!("{text} {message}"));
@@ -377,6 +377,11 @@ impl Trainer {
     /// The exercise that waits for the player's button.
     pub fn agents_exercise(&self) -> Option<&Told> {
         self.agent.ready.as_ref().map(|(told, _)| told)
+    }
+
+    /// Whether one is on its way there.
+    pub fn is_making_agents(&self) -> bool {
+        self.agent.job.is_some()
     }
 
     /// The agent's plan that runs.

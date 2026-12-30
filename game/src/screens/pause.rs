@@ -1,8 +1,7 @@
 //! The pause.
 
-use super::start::agents;
 use super::{attempts, coached, end_race, graphics, laps, online, plain, race_again, setups, side, to_start_screen, Screen, Step};
-use pages::coach::{entry, Reader};
+use pages::coach::{entry, start, Reader};
 use pages::player::Player;
 use crate::game::Game;
 use crate::practice::{goal_text, how_to, speed_text};
@@ -64,7 +63,7 @@ impl Pause {
             Item::button(AGAIN, "Start again").with_help("Back to the start, in the same drive."),
             Item::button(RECOVER, "Back on the track").with_help("Where the car was last on the road. This lap won't count."),
         ];
-        let coachs: Vec<Item> = entry(COACH, game.shelf()).into_iter().chain(agents(AGENT, game)).collect();
+        let coachs: Vec<Item> = start(AGENT, game.trainer()).into_iter().chain(entry(COACH, game.shelf())).collect();
         if game.laps.has_track() {
             items.push(laps::entry(LAPS));
         }
@@ -296,7 +295,7 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
             game.next_exercise();
             Step::Drive(None)
         }
-        Answer::Chosen(AGENT) => if game.begin_agents_exercise() { Step::Drive(None) } else { Step::Stay },
+        Answer::Chosen(AGENT) => coached::begin(game),
         Answer::Chosen(ATTEMPTS) => Step::Open(Screen::Attempts),
         Answer::Chosen(REVIEW) => {
             game.open_review();

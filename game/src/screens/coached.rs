@@ -7,7 +7,9 @@ use menu::{Answer, Page};
 use pages::coach::{self, Reader};
 use tb_types::Quad;
 
-pub(super) fn open(game: &Game) -> Screen {
+pub(super) fn open(game: &mut Game) -> Screen {
+    // What a notice says of them is here.
+    game.clear_notice();
     Screen::Coached(Reader::new(game.shelf()))
 }
 
@@ -20,13 +22,23 @@ pub(super) fn pass(reader: &mut Reader, game: &mut Game) -> Step {
 }
 
 pub(super) fn page(reader: &Reader, game: &Game) -> Page {
-    coach::page(reader, game.shelf(), game.title())
+    // While an exercise runs, a new one follows by itself.
+    let start = if game.is_practising() { None } else { coach::start(coach::START, game.trainer()) };
+    coach::page(reader, game.shelf(), start, game.title())
 }
 
 pub(super) fn answer(answer: &Answer, reader: &mut Reader, game: &mut Game) -> Step {
     close_review_below(answer, game);
+    if *answer == Answer::Chosen(coach::START) {
+        return begin(game);
+    }
     // As on other pages, the control of the pause leads on to the car.
     if *answer == Answer::Go { plain(answer) } else { coach::answer(reader, answer, game.shelf()).into() }
+}
+
+/// Right into the exercise that waits.
+pub(super) fn begin(game: &mut Game) -> Step {
+    if game.begin_agents_exercise() { Step::Drive(None) } else { Step::Stay }
 }
 
 /// The control of the pause leads straight back to the car, past a review below this page.

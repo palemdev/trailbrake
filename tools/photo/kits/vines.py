@@ -317,14 +317,15 @@ class Vines(Solids):
         rng, parts = self.k.rng, []
         top = strip / 4
         v = lambda z: top + 0.25 * np.clip((LOW + LONG / 4 - z) / (LONG / 4), 0.012, 0.988)
-        columns, rows = np.linspace(-LONG / 2, LONG / 2, 6), (LOW, 1.15, LOW + LONG / 4)
+        columns, rows = np.sort(np.append(np.linspace(-LONG / 2, LONG / 2, 6), (0.2 - LONG / 2, LONG / 2 - 0.2))), (LOW, 1.15, LOW + LONG / 4)
+        last = len(columns) - 1
         for side in (1, -1):
             p, uv, n, sees = [], [], [], []
-            # They nearly meet at both ends, or one would see the lit inside of the other one there.
+            # They meet within the last 20 cm of both ends, or one would see the lit inside of the other one there.
             for z, y, up, open_ in zip(rows, (0.15, 0.27, 0.06), (-0.1, 0.35, 0.9), (0.62, 0.86, 1.0)):
                 for i, x in enumerate(columns):
-                    wave = rng.uniform(-0.06, 0.06) if 0 < i < 5 else 0
-                    p.append((x, side * max(y + wave, 0.02) * (1 if 0 < i < 5 else 0.5), z))
+                    wave = rng.uniform(-0.06, 0.06) if 1 < i < last - 1 else 0
+                    p.append((x, side * max(y + wave, 0.02) * (1 if 1 < i < last - 1 else 0.7 if 0 < i < last else 0.04), z))
                     uv.append(((x / LONG + 0.5) * 0.998 + 0.001, v(z)))
                     n.append((0, side, up)), sees.append(open_)
             c = len(columns)

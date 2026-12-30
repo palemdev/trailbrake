@@ -1,24 +1,31 @@
 //! Large buildings that there is one of, so that one knows from afar where one is. They are landmarks, as in `harbour`.
 
+use super::Part;
 use super::build::Builder;
 use super::harbour::containers;
+use super::scans::{
+    BOARDS_LEVEL, BRICK_OLD, CLOTH, CONCRETE_STAINED, COPPER_GREEN, HULL_PAINT, PLANKS_GREY, PLASTER_SMOOTH, STEEL_PAINTED, STONE_DRESSED,
+    STONE_GRANITE, TILES_CLAY, TILES_SLATE,
+};
 use super::site::{BACK, Body, FRONT, Grid, LEFT, PANE, RIGHT, Site};
 use super::yards::{RUBBLE, crown};
 use math::blend;
 use tb_types::{Finish, Material};
 
-const WHITE: Finish = Finish::new(Material::Plain, [0.78, 0.77, 0.73]);
-const STONE: Finish = Finish::new(Material::Concrete, [0.50, 0.44, 0.34]);
-const PALE: Finish = Finish::new(Material::Concrete, [0.62, 0.58, 0.49]);
-const GREY: Finish = Finish::new(Material::Concrete, [0.40, 0.40, 0.385]);
-const BRICK: Finish = Finish::new(Material::Concrete, [0.270, 0.094, 0.058]);
-const TILES: Finish = Finish::new(Material::Plain, [0.230, 0.078, 0.044]);
-const SLATE: Finish = Finish::new(Material::Steel, [0.055, 0.062, 0.072]);
-const COPPER: Finish = Finish::new(Material::Steel, [0.150, 0.330, 0.260]);
-const DARK: Finish = Finish::new(Material::Steel, [0.035, 0.038, 0.044]);
-const WOOD: Finish = Finish::new(Material::Plain, [0.150, 0.100, 0.062]);
+const WHITE: Finish = Finish::new(Material::Plain, [0.78, 0.77, 0.73]).scanned(PLASTER_SMOOTH);
+/// The same white on steel.
+const ENAMEL: Finish = WHITE.scanned(STEEL_PAINTED);
+const STONE: Finish = Finish::new(Material::Concrete, [0.50, 0.44, 0.34]).scanned(STONE_DRESSED);
+const PALE: Finish = Finish::new(Material::Concrete, [0.62, 0.58, 0.49]).scanned(STONE_DRESSED);
+const GREY: Finish = Finish::new(Material::Concrete, [0.40, 0.40, 0.385]).scanned(CONCRETE_STAINED);
+const BRICK: Finish = Finish::new(Material::Concrete, [0.270, 0.094, 0.058]).scanned(BRICK_OLD);
+const TILES: Finish = Finish::new(Material::Plain, [0.230, 0.078, 0.044]).scanned(TILES_CLAY);
+const SLATE: Finish = Finish::new(Material::Steel, [0.055, 0.062, 0.072]).scanned(TILES_SLATE);
+const COPPER: Finish = Finish::new(Material::Steel, [0.150, 0.330, 0.260]).scanned(COPPER_GREEN);
+const DARK: Finish = Finish::new(Material::Steel, [0.035, 0.038, 0.044]).scanned(STEEL_PAINTED);
+const WOOD: Finish = Finish::new(Material::Plain, [0.150, 0.100, 0.062]).scanned(PLANKS_GREY);
 const TURF: Finish = Finish::new(Material::Grass, [0.070, 0.115, 0.034]);
-const ROCK: Finish = Finish::new(Material::Concrete, [0.255, 0.235, 0.200]);
+const ROCK: Finish = Finish::new(Material::Concrete, [0.255, 0.235, 0.200]).scanned(STONE_GRANITE);
 const GOLD: Finish = Finish::new(Material::Metal, [0.80, 0.56, 0.18]);
 const PI: f64 = std::f64::consts::PI;
 
@@ -204,8 +211,8 @@ pub(super) fn customs_house(site: &Site, builder: &mut Builder) {
     }
 }
 
-/// Long and white, with balconies along each floor. It looks at the sea.
-pub(super) fn hotel(site: &Site, builder: &mut Builder) {
+/// Long and white, with balconies along each floor. It looks at the sea. `photo` is for what only photographs show.
+pub(super) fn hotel(site: &Site, builder: &mut Builder, photo: &mut Builder) {
     const FLOORS: usize = 5;
     const STOREY: f64 = 3.6;
     let high = 1.0 + STOREY * FLOORS as f64;
@@ -219,7 +226,7 @@ pub(super) fn hotel(site: &Site, builder: &mut Builder) {
     builder.face(&[body.at(half, high, depth), body.at(-half, high, depth), body.at(-half, top, depth - 1.8), body.at(half, top, depth - 1.8)], SLATE);
     builder.face(&[body.at(-half, top, 1.8), body.at(half, top, 1.8), body.at(half, top, depth - 1.8), body.at(-half, top, depth - 1.8)], SLATE);
     body.ledge(high - 0.3, 0.5, 0.5, PALE, builder);
-    let cloth = Finish::new(Material::Plain, [0.10, 0.28, 0.42]);
+    let cloth = Finish::new(Material::Plain, [0.10, 0.28, 0.42]).scanned(CLOTH);
     let count = 14;
     let place = |i: usize| (i as f64 - 0.5 * (count as f64 - 1.0)) * 2.55;
     for floor in 0..FLOORS {
@@ -282,15 +289,34 @@ pub(super) fn hotel(site: &Site, builder: &mut Builder) {
         let colour = [[0.08, 0.22, 0.48], [0.62, 0.07, 0.05], [0.75, 0.55, 0.08], [0.10, 0.36, 0.20]][i];
         body.site.bar(builder, [-3.0, across, top], [-3.0, across, top + 5.5], 0.05, WHITE);
         let [a, b, c, d] = [(0.0, 4.0), (2.3, 3.8), (2.3, 5.2), (0.0, 5.4)].map(|(left, up)| body.site.at(-3.0, across + left, top + up));
-        builder.face(&[a, b, c, d], Finish::new(Material::Plain, colour));
-        builder.face(&[b, a, d, c], Finish::new(Material::Plain, colour));
+        builder.as_part(Part::PLAIN, |builder| {
+            builder.face(&[a, b, c, d], Finish::new(Material::Plain, colour));
+            builder.face(&[b, a, d, c], Finish::new(Material::Plain, colour));
+        });
+        flag(&body.site.moved(-3.0, across, top + 4.0), photo);
+    }
+}
+
+/// The hotel's own, in the wind to the left: navy with a band of cream, so that nobody takes it for a marshal's.
+fn flag(site: &Site, builder: &mut Builder) {
+    const NAVY: Finish = Finish::new(Material::Plain, [0.050, 0.070, 0.120]).scanned(CLOTH);
+    const CREAM: Finish = Finish::new(Material::Plain, [0.500, 0.460, 0.370]).scanned(CLOTH);
+    // How far along, to the side and down each fold is.
+    const FOLDS: [(f64, f64, f64); 5] = [(0.0, 0.0, 0.0), (0.6, 0.13, 0.03), (1.2, -0.10, 0.09), (1.75, 0.11, 0.15), (2.3, -0.04, 0.24)];
+    for (low, high, finish) in [(0.0, 0.5, NAVY), (0.5, 0.9, CREAM), (0.9, 1.4, NAVY)] {
+        for pair in FOLDS.windows(2) {
+            let on = |(along, aside, down): (f64, f64, f64), up: f64| site.at(aside, along, up - down);
+            let [a, b, c, d] = [on(pair[0], low), on(pair[1], low), on(pair[1], high), on(pair[0], high)];
+            builder.face(&[a, b, c, d], finish);
+            builder.face(&[b, a, d, c], finish);
+        }
     }
 }
 
 /// The ship's bow is ahead. The crane goes over it on rails.
 pub(super) fn dock(site: &Site, builder: &mut Builder) {
-    let red = Finish::new(Material::Steel, [0.330, 0.085, 0.045]);
-    let primer = Finish::new(Material::Steel, [0.36, 0.37, 0.36]);
+    let red = Finish::new(Material::Steel, [0.330, 0.085, 0.045]).scanned(HULL_PAINT);
+    let primer = Finish::new(Material::Steel, [0.36, 0.37, 0.36]).scanned(HULL_PAINT);
     let ship = site.moved(-2.0, 0.0, 2.2);
     let frames = [(-30.0, 6.5, 13.0), (-22.0, 8.6, 11.8), (12.0, 8.6, 11.8), (20.0, 7.6, 13.0), (27.0, 4.6, 14.4), (33.0, 0.2, 16.0)];
     ship.hull(builder, &frames, 5.0, red, primer);
@@ -298,26 +324,28 @@ pub(super) fn dock(site: &Site, builder: &mut Builder) {
     for i in 0..9 {
         site.block(builder, [-28.0 + 6.4 * i as f64, 0.0, -4.0], 1.6, 9.0, 5.6, WOOD);
     }
-    ship.block(builder, [-20.0, 0.0, 11.8], 11.0, 13.0, 6.5, WHITE.times(0.85));
+    ship.block(builder, [-20.0, 0.0, 11.8], 11.0, 13.0, 6.5, ENAMEL.times(0.85));
     ship.block(builder, [-21.0, 0.0, 18.3], 7.0, 10.0, 2.8, primer);
     ship.block(builder, [-20.0, 0.0, 14.8], 11.1, 11.0, 0.9, PANE);
     ship.block(builder, [6.0, 0.0, 11.8], 9.0, 10.0, 1.4, red.times(1.2));
-    // Scaffolds along both sides.
-    for side in [-1.0, 1.0] {
-        for i in 0..10 {
-            let ahead = -29.0 + 5.4 * i as f64;
-            for out in [10.0, 11.6] {
-                site.bar(builder, [ahead, side * out, -2.0], [ahead, side * out, 14.5], 0.07, GREY);
+    // Scaffolds along both sides. Those of the kits take their place in photographs.
+    builder.as_part(Part::PLAIN, |builder| {
+        for side in [-1.0, 1.0] {
+            for i in 0..10 {
+                let ahead = -29.0 + 5.4 * i as f64;
+                for out in [10.0, 11.6] {
+                    site.bar(builder, [ahead, side * out, -2.0], [ahead, side * out, 14.5], 0.07, GREY);
+                }
+            }
+            for level in 0..4 {
+                let up = 3.2 + 3.4 * level as f64;
+                site.slab(builder, [-4.7, side * 10.8, up], 49.0, 1.5, 0.12, WOOD);
+                site.bar(builder, [-29.0, side * 11.6, up + 1.0], [19.6, side * 11.6, up + 1.0], 0.05, GREY);
             }
         }
-        for level in 0..4 {
-            let up = 3.2 + 3.4 * level as f64;
-            site.slab(builder, [-4.7, side * 10.8, up], 49.0, 1.5, 0.12, WOOD);
-            site.bar(builder, [-29.0, side * 11.6, up + 1.0], [19.6, side * 11.6, up + 1.0], 0.05, GREY);
-        }
-    }
+    });
     // The crane, in the shipyard's yellow.
-    let yellow = Finish::new(Material::Steel, [0.62, 0.40, 0.035]);
+    let yellow = Finish::new(Material::Steel, [0.62, 0.40, 0.035]).scanned(STEEL_PAINTED);
     let at = 4.0;
     const HIGH: f64 = 40.0;
     for side in [-1.0, 1.0] {
@@ -335,7 +363,7 @@ pub(super) fn dock(site: &Site, builder: &mut Builder) {
     for side in [-1.0, 1.0] {
         site.block(builder, [at, side * 18.4, HIGH + 0.3], 8.2, 0.9, 3.6, DARK);
     }
-    site.block(builder, [at, 4.0, HIGH + 4.2], 9.0, 5.0, 2.6, WHITE);
+    site.block(builder, [at, 4.0, HIGH + 4.2], 9.0, 5.0, 2.6, ENAMEL);
     site.slab(builder, [at, 4.0, HIGH - 2.6], 3.0, 3.0, 2.4, PANE);
     for (ahead, left) in [(-1.6, 1.0), (1.6, 1.0), (-1.6, 7.0), (1.6, 7.0)] {
         site.bar(builder, [at + ahead, left, 28.5], [at + ahead, left, HIGH], 0.06, DARK);
@@ -345,7 +373,7 @@ pub(super) fn dock(site: &Site, builder: &mut Builder) {
 
 /// Its arm goes ahead over a ship, and back over the containers behind it.
 pub(super) fn gantry(site: &Site, dice: &impl Fn(u64) -> f64, builder: &mut Builder) {
-    let paint = Finish::new(Material::Steel, [[0.055, 0.17, 0.33], [0.50, 0.075, 0.045], [0.60, 0.62, 0.60]][((dice(0) * 3.0) as usize).min(2)]);
+    let paint = Finish::new(Material::Steel, [[0.055, 0.17, 0.33], [0.50, 0.075, 0.045], [0.60, 0.62, 0.60]][((dice(0) * 3.0) as usize).min(2)]).scanned(STEEL_PAINTED);
     const HIGH: f64 = 27.0;
     const TIP: f64 = 45.0;
     for left in [-8.0, 8.0] {
@@ -371,7 +399,7 @@ pub(super) fn gantry(site: &Site, dice: &impl Fn(u64) -> f64, builder: &mut Buil
         site.bar(builder, [ahead, -2.8, HIGH + 1.0], [ahead, 2.8, HIGH + 1.0], 0.16, paint);
     }
     // The house with its motors, the cab, and a container on its ropes.
-    site.block(builder, [-12.0, 0.0, HIGH + 2.0], 9.0, 6.0, 4.0, WHITE);
+    site.block(builder, [-12.0, 0.0, HIGH + 2.0], 9.0, 6.0, 4.0, ENAMEL);
     let at = blend(-4.0, 14.0, dice(1));
     site.slab(builder, [at, 3.2, HIGH - 3.0], 2.4, 2.2, 2.6, PANE);
     let up = blend(8.0, 19.0, dice(2));
@@ -416,7 +444,7 @@ pub(super) fn silos(site: &Site, builder: &mut Builder) {
 /// The first of it is where it leaves the land. Its foot is the water.
 pub(super) fn pier(site: &Site, builder: &mut Builder) {
     const DECK: f64 = 3.4;
-    let planks = Finish::new(Material::Plain, [0.33, 0.25, 0.17]);
+    let planks = Finish::new(Material::Plain, [0.33, 0.25, 0.17]).scanned(BOARDS_LEVEL);
     let mut part = |from: f64, to: f64, half: f64| {
         site.slab(builder, [0.5 * (from + to), 0.0, DECK - 0.4], to - from, 2.0 * half, 0.4, planks);
         let count = ((to - from) / 6.0).ceil() as usize;
@@ -427,7 +455,7 @@ pub(super) fn pier(site: &Site, builder: &mut Builder) {
             }
         }
         for side in [-1.0, 1.0] {
-            site.railing(builder, [from, side * (half - 0.15), DECK], [to, side * (half - 0.15), DECK], 1.05, 0.5, WHITE);
+            site.railing(builder, [from, side * (half - 0.15), DECK], [to, side * (half - 0.15), DECK], 1.05, 0.5, ENAMEL);
         }
     };
     part(0.0, 34.0, 3.6);
@@ -439,8 +467,8 @@ pub(super) fn pier(site: &Site, builder: &mut Builder) {
         let ahead = 4.0 + 6.0 * i as f64;
         let half = if (34.0..58.0).contains(&ahead) { 8.6 } else { 3.2 };
         for side in [-1.0, 1.0] {
-            site.bar(builder, [ahead, side * half, DECK], [ahead, side * half, DECK + 3.6], 0.06, WHITE);
-            site.block(builder, [ahead, side * half, DECK + 3.6], 0.36, 0.36, 0.4, WHITE);
+            site.bar(builder, [ahead, side * half, DECK], [ahead, side * half, DECK + 3.6], 0.06, ENAMEL);
+            site.block(builder, [ahead, side * half, DECK + 3.6], 0.36, 0.36, 0.4, ENAMEL);
         }
     }
     // The wheel turns across the pier.
@@ -452,16 +480,16 @@ pub(super) fn pier(site: &Site, builder: &mut Builder) {
     };
     for ahead in [-1.1, 1.1] {
         for side in [-1.0, 1.0] {
-            site.bar(builder, [at + 3.4 * ahead, side * 7.0, DECK], [at + 1.5 * ahead, 0.0, hub], 0.32, WHITE);
+            site.bar(builder, [at + 3.4 * ahead, side * 7.0, DECK], [at + 1.5 * ahead, 0.0, hub], 0.32, ENAMEL);
         }
         for i in 0..24 {
             let (a, b) = (around(i, RADIUS), around(i + 1, RADIUS));
-            site.bar(builder, [at + ahead, a.0, a.1], [at + ahead, b.0, b.1], 0.16, WHITE);
+            site.bar(builder, [at + ahead, a.0, a.1], [at + ahead, b.0, b.1], 0.16, ENAMEL);
             let (c, d) = (around(i, 0.82 * RADIUS), around(i + 1, 0.82 * RADIUS));
-            site.bar(builder, [at + ahead, c.0, c.1], [at + ahead, d.0, d.1], 0.09, WHITE);
-            site.bar(builder, [at + ahead, c.0, c.1], [at + ahead, b.0, b.1], 0.06, WHITE);
+            site.bar(builder, [at + ahead, c.0, c.1], [at + ahead, d.0, d.1], 0.09, ENAMEL);
+            site.bar(builder, [at + ahead, c.0, c.1], [at + ahead, b.0, b.1], 0.06, ENAMEL);
             if i % 2 == 0 {
-                site.bar(builder, [at + 0.6 * ahead, 0.0, hub], [at + ahead, a.0, a.1], 0.07, WHITE);
+                site.bar(builder, [at + 0.6 * ahead, 0.0, hub], [at + ahead, a.0, a.1], 0.07, ENAMEL);
             }
         }
     }
@@ -474,7 +502,7 @@ pub(super) fn pier(site: &Site, builder: &mut Builder) {
         site.slab(builder, [at, left, up - 2.3], 1.7, 1.9, 0.9, paint);
         site.slab(builder, [at, left, up - 0.35], 1.9, 2.1, 0.2, paint);
         for (ahead, side) in [(0.75, 0.85), (0.75, -0.85), (-0.75, 0.85), (-0.75, -0.85)] {
-            site.bar(builder, [at + ahead, left + side, up - 1.4], [at + ahead, left + side, up - 0.35], 0.05, WHITE);
+            site.bar(builder, [at + ahead, left + side, up - 1.4], [at + ahead, left + side, up - 0.35], 0.05, ENAMEL);
         }
     }
     // The pavilion at the end, with a dome between two small ones.

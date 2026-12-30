@@ -270,7 +270,7 @@ static void destroy_pipelines(VkPipeline pipelines[TB_PIPELINE_COUNT]) {
 
 int32_t tb_gfx_pipeline_set_format(VkFormat format) {
     if (tb_gfx.format == format) {
-        return TB_OK;
+        return tb_gfx_is_photo() ? tb_gfx_photo_prepare() : TB_OK; // which may have failed the last time
     }
     int32_t code = tb_gfx_wait(tb_gfx.submitted, TB_FRAME_TIMEOUT);
     if (code != TB_OK) {

@@ -99,6 +99,9 @@ impl Stage {
     pub fn show_track(&mut self) -> Result<(), String> {
         let Some(Built { track, mut pieces, trees, posts, pools, looks: Some(looks), photo }) = self.built.take() else { return Ok(()) };
         let (looks, _) = upload_looks(&mut self.backend, looks)?;
+        self.painter.has_photo = looks.has_photo();
+        self.set.usual = self.painter.graphics(self.set.usual);
+        self.backend.set_graphics(self.set.usual).map_err(graphics)?;
         let photo = upload_photo(&mut self.backend, photo)?;
         let woods = plant(&looks, &photo, &track, trees, &mut pieces);
         let mut scenery = Vec::new();

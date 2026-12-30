@@ -149,6 +149,10 @@ fn driven(
         looks = Some(loaded.looks.clone());
         round.take_track(loaded);
     }
+    let asked = kept.settings.present().graphics();
+    if round.painter.graphics(asked) != asked {
+        backend.set_graphics(round.painter.graphics(asked)).map_err(graphics)?;
+    }
     let mut script = options.script.map(|script| {
         Driver::new(script, round.track.as_ref().map(|track| track.track.clone()))
     });

@@ -14,6 +14,7 @@ conductor (via merge.lock) with no background daemon:
   - If a batch fails, it automatically binary-splits to land healthy branches and reject only the broken branch.
   - Main never receives anything unchecked, unapproved, or broken.
 """
+import difflib
 import fcntl
 import importlib.util
 import json
@@ -300,6 +301,84 @@ def save_checked_cache(queue_dir, base, tree):
     atomic_write_json(queue_dir / "last-checked.json", {"base": base, "tree": tree})
 
 
+def merge_news_pure_bullets(base_text, ours_text, theirs_text):
+    """Auto-merges a docs/NEWS.md conflict ONLY when every edit on both sides is a pure `- ` bullet insertion.
+
+    Any modification, deletion, heading (`#...`), or prose change on either side returns None so the merge stays
+    a real conflict rather than silently duplicating stale text or breaking release headings.
+    """
+    base = base_text.splitlines(keepends=True)
+    ours = ours_text.splitlines(keepends=True)
+    theirs = theirs_text.splitlines(keepends=True)
+    o_edits = [op for op in difflib.SequenceMatcher(None, base, ours, autojunk=False).get_opcodes() if op[0] != "equal"]
+    t_edits = [op for op in difflib.SequenceMatcher(None, base, theirs, autojunk=False).get_opcodes() if op[0] != "equal"]
+    if not o_edits or not t_edits:
+        return None
+    if any(op[0] != "insert" for op in o_edits + t_edits):
+        return None
+
+    def is_pure_bullets(lines):
+        has_bullet = False
+        for line in lines:
+            if not line.endswith("\n"):
+                return False
+            if not line.strip():
+                continue
+            if not line.startswith("- "):
+                return False
+            has_bullet = True
+        return has_bullet
+
+    for _, _, _, j1, j2 in o_edits:
+        if not is_pure_bullets(ours[j1:j2]):
+            return None
+    for _, _, _, j1, j2 in t_edits:
+        if not is_pure_bullets(theirs[j1:j2]):
+            return None
+
+    by_pos = {}
+    for _, i1, _, j1, j2 in o_edits:
+        by_pos.setdefault(i1, [[], []])[0].extend(ours[j1:j2])
+    for _, i1, _, j1, j2 in t_edits:
+        by_pos.setdefault(i1, [[], []])[1].extend(theirs[j1:j2])
+    if len(base) in by_pos and base and not base[-1].endswith("\n"):
+        return None
+
+    out = []
+    for idx in range(len(base) + 1):
+        if idx in by_pos:
+            o_ins, t_ins = by_pos[idx]
+            out.extend(o_ins)
+            for line in t_ins:
+                if line not in o_ins:
+                    out.append(line)
+        if idx < len(base):
+            out.append(base[idx])
+    return "".join(out)
+
+
+def try_resolve_news_conflict(train_dir, message):
+    """If the only unmerged file is docs/NEWS.md and both sides purely added bullets, resolve and commit the merge."""
+    unmerged = git(train_dir, "diff", "--name-only", "--diff-filter=U", check=False)
+    if unmerged.returncode != 0 or unmerged.stdout.splitlines() != ["docs/NEWS.md"]:
+        return False
+    base = git(train_dir, "show", ":1:docs/NEWS.md", check=False)
+    ours = git(train_dir, "show", ":2:docs/NEWS.md", check=False)
+    theirs = git(train_dir, "show", ":3:docs/NEWS.md", check=False)
+    if base.returncode != 0 or ours.returncode != 0 or theirs.returncode != 0:
+        return False
+    merged = merge_news_pure_bullets(base.stdout, ours.stdout, theirs.stdout)
+    if merged is None:
+        return False
+    (train_dir / "docs/NEWS.md").write_text(merged)
+    if git(train_dir, "add", "docs/NEWS.md", check=False).returncode != 0:
+        return False
+    still = git(train_dir, "diff", "--name-only", "--diff-filter=U", check=False)
+    if still.returncode != 0 or still.stdout.strip():
+        return False
+    return git(train_dir, "commit", "--no-edit", "-m", message, check=False).returncode == 0
+
+
 def assemble_train(repo, train_dir, base, batch):
     """Merges `batch` onto `base` in `train_dir`. Returns (included_pairs, conflicted_first, deferred)."""
     ensure_train_worktree(repo, train_dir, base)
@@ -323,6 +402,10 @@ def assemble_train(repo, train_dir, base, batch):
             check=False,
         )
         if res.returncode != 0:
+            if try_resolve_news_conflict(train_dir, ticket["message"]):
+                cur_tip = git(train_dir, "rev-parse", "HEAD").stdout.strip()
+                included.append((ticket, cur_tip))
+                continue
             git(train_dir, "merge", "--abort", check=False)
             if not included:
                 return [], ticket, batch[1:]
@@ -1092,6 +1175,70 @@ def self_test():
         log_msgs = g(main_wt, "log", "--first-parent", "-n", "2", "--format=%s").splitlines()
         assert log_msgs == ["Merge heavy-change", "Merge doc-behind"], log_msgs
         assert finish_order[0][0] == "doc", f"doc caller blocked on heavy instead of handing off: {finish_order}"
+
+        # 9. PURE-BULLET docs/NEWS.md AUTO-MERGE: pure bullet additions batch in 1 check; edits/headings still conflict.
+        (main_wt / "docs").mkdir(exist_ok=True)
+        news_base_text = "# What is new\n\n## Next\n\n- Existing item\n"
+        (main_wt / "docs/NEWS.md").write_text(news_base_text)
+        g(main_wt, "add", "docs/NEWS.md")
+        g(main_wt, "commit", "-qm", "add NEWS.md")
+        g(main_wt, "push", "-q", "origin", "main")
+        news_base = g(main_wt, "rev-parse", "main")
+        wt_n1, _ = make_branch("news-feat-1", "feat1.rs", "1\n", base=news_base)
+        (wt_n1 / "docs/NEWS.md").write_text("# What is new\n\n## Next\n\n- Feature one\n- Existing item\n")
+        g(wt_n1, "add", "docs/NEWS.md")
+        g(wt_n1, "commit", "-qm", "add news 1")
+        sha_n1 = g(wt_n1, "rev-parse", "HEAD")
+        wt_n2, _ = make_branch("news-feat-2", "feat2.rs", "2\n", base=news_base)
+        (wt_n2 / "docs/NEWS.md").write_text("# What is new\n\n## Next\n\n- Feature two\n- Existing item\n")
+        g(wt_n2, "add", "docs/NEWS.md")
+        g(wt_n2, "commit", "-qm", "add news 2")
+        sha_n2 = g(wt_n2, "rev-parse", "HEAD")
+        before_news = seen_count()
+        lfd = os.open(root / "lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(lfd, fcntl.LOCK_EX)
+        results.clear()
+        t_n1 = threading.Thread(target=launch, args=("n1", wt_n1, sha_n1))
+        t_n2 = threading.Thread(target=launch, args=("n2", wt_n2, sha_n2))
+        t_n1.start()
+        t_n2.start()
+        deadline = time.time() + 10
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 2:
+            time.sleep(0.02)
+        assert len(list(qdir.glob("[0-9]*.ticket.json"))) == 2
+        fcntl.flock(lfd, fcntl.LOCK_UN)
+        os.close(lfd)
+        t_n1.join(timeout=30)
+        t_n2.join(timeout=30)
+        assert results["n1"].returncode == 0, results["n1"].stdout
+        assert results["n2"].returncode == 0, results["n2"].stdout
+        assert seen_count() == before_news + 1, f"expected 1 batched check for NEWS.md pure bullets, got {seen_count() - before_news}"
+        merged_news = (main_wt / "docs/NEWS.md").read_text()
+        assert "- Feature one" in merged_news and "- Feature two" in merged_news and "- Existing item" in merged_news, merged_news
+        assert "<<<<<<<" not in merged_news, merged_news
+
+        # 9b. Retitling a heading or editing an existing bullet in docs/NEWS.md must NOT auto-merge (stays a real conflict).
+        assert merge_news_pure_bullets(
+            news_base_text,
+            "# What is new\n\n## Title A\n\n- Existing item\n",
+            "# What is new\n\n## Title B\n\n- Existing item\n",
+        ) is None
+        assert merge_news_pure_bullets(
+            news_base_text,
+            "# What is new\n\n## Next\n\n- Rewritten item\n",
+            "# What is new\n\n## Next\n\n- Added bullet\n- Existing item\n",
+        ) is None
+        assert merge_news_pure_bullets(
+            news_base_text,
+            "# What is new\n\n## New Release\n\n- Release item\n\n## Next\n\n- Existing item\n",
+            "# What is new\n\n## Next\n\n- Branch item\n- Existing item\n",
+        ) is None
+        wt_retitle, _ = make_branch("news-retitle", "feat3.rs", "3\n", base=news_base)
+        (wt_retitle / "docs/NEWS.md").write_text("# What is new\n\n## Retitled\n\n- Retitle item\n- Existing item\n")
+        g(wt_retitle, "add", "docs/NEWS.md")
+        g(wt_retitle, "commit", "-qm", "retitle news")
+        sha_retitle = g(wt_retitle, "rev-parse", "HEAD")
+        assert_refused(wt_retitle, sha_retitle, "by itself")
 
     print("merge --test: batched train, binary split, fast-track, conflicts and all safety guards passed")
 

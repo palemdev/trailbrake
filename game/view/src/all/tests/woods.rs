@@ -14,7 +14,7 @@ fn woods(trees: &[(usize, Vec3)]) -> Woods {
         Kind { meshes: [Some(NEAR), Some(MIDDLE), Some(FAR)], height: 12.0, reach: 3.0, least: 0.0 },
         Kind { meshes: [Some(BUSH), Some(Mesh(71)), None], height: 1.0, reach: 1.0, least: 0.0 },
     ];
-    let tree = |&(kind, foot): &(usize, Vec3)| Tree { kind, foot, turn: 0.4, size: 1.0, tint: [0.9, 1.0, 1.1] };
+    let tree = |&(kind, foot): &(usize, Vec3)| Tree { kind, foot, turn: 0.4, size: 1.0, tint: [0.9, 1.0, 1.1], front: None };
     Woods { kinds, trees: trees.iter().map(tree).collect(), photo: Default::default(), has_kits: false }
 }
 
@@ -193,7 +193,7 @@ fn the_inside_of_a_forest_is_only_drawn_from_above() {
     viewer.set_quality(Quality::Photo);
     let mut all = woods(&[]);
     let inside = Kind { meshes: [None, None, Some(FAR)], height: 16.0, reach: 9.0, least: 0.0 };
-    all.add_photo(&[inside], &[Tree { kind: 0, foot: vec3(60.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], true);
+    all.add_photo(&[inside], &[Tree { kind: 0, foot: vec3(60.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3], front: None }], true);
     viewer.set_woods(all);
     let mut solid = |height: f64| {
         viewer.set_shot(Some(Shot::Still { eye: vec3(0.0, 0.0, height), target: vec3(60.0, 0.0, 5.0), field: 1.0 }));
@@ -214,7 +214,7 @@ fn a_lawn_ends_far_away_and_slowly() {
     let lawn = Kind { meshes: [Some(NEAR), Some(MIDDLE), None], height: 0.14, reach: 1.4, least: 0.0 };
     let mut solid = |ahead: f64| {
         let mut all = woods(&[]);
-        all.add_photo(&[lawn], &[Tree { kind: 0, foot: vec3(ahead, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], true);
+        all.add_photo(&[lawn], &[Tree { kind: 0, foot: vec3(ahead, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3], front: None }], true);
         viewer.set_woods(all);
         leaves(&look(&mut viewer, &at_rest(), FRAME)).iter().map(|draw| draw.tint[3]).fold(0.0, f32::max)
     };
@@ -235,11 +235,38 @@ fn small_solid_things_keep_their_near_shape_for_longer() {
     let mut nearest = |least: f64, ahead: f64| {
         let mut all = woods(&[]);
         let person = Kind { meshes: [Some(NEAR), Some(MIDDLE), Some(FAR)], height: 1.75, reach: 0.4, least };
-        all.add_photo(&[person], &[Tree { kind: 0, foot: vec3(ahead, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], true);
+        all.add_photo(&[person], &[Tree { kind: 0, foot: vec3(ahead, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3], front: None }], true);
         viewer.set_woods(all);
         let picture = look(&mut viewer, &at_rest(), FRAME);
         let seen = leaves(&picture).iter().any(|draw| draw.mesh == NEAR);
         seen
     };
     assert!(!nearest(0.0, 3.0) && nearest(5.0, 3.0) && !nearest(5.0, 12.0));
+}
+
+/// One sees a window from before its wall and from beside it, also in the mirror, but not from behind, and it throws no shadow. Turned
+/// round, or without a wall, all of it is the other way.
+#[test]
+fn a_window_is_only_there_from_before_its_wall() {
+    let window = Kind { meshes: [Some(NEAR), Some(NEAR), Some(NEAR)], height: 3.0, reach: 1.0, least: 0.0 };
+    let shown = |foot: Vec3, front: Option<Vec3>| {
+        let mut viewer = on_scenery();
+        viewer.set_quality(Quality::Photo);
+        viewer.set_mirror(Some([700, 30, 480, 120]));
+        let mut all = woods(&[]);
+        all.add_photo(&[window], &[Tree { kind: 0, foot, turn: 0.0, size: 1.0, tint: [1.0; 3], front }], true);
+        viewer.set_woods(all);
+        let picture = look(&mut viewer, &at_rest(), FRAME);
+        let casts = leaves(&picture).iter().any(|draw| draw.flags & maps() != 0);
+        let is_seen = leaves(&picture).iter().any(|draw| draw.flags & Draw::UNSEEN == 0);
+        (is_seen, picture.mirror_draws.iter().any(|draw| draw.flags & Draw::LEAVES != 0), casts)
+    };
+    let (ahead, back) = (vec3(20.0, 0.0, 0.0), vec3(-30.0, 0.0, 0.0));
+    let to_the_camera = vec3(-1.0, 0.0, 0.0);
+    assert!(shown(ahead, None) == (true, false, true) && shown(back, None).1);
+    assert!(shown(ahead, Some(to_the_camera)) == (true, false, false) && shown(ahead, Some(-to_the_camera)) == (false, false, false));
+    assert!(shown(back, Some(-to_the_camera)).1 && !shown(back, Some(to_the_camera)).1);
+    // Far off and a little behind the wall, its frame still shows past the corner of the house.
+    let aslant = |angle: f64| shown(vec3(80.0, 0.0, 0.0), Some(vec3(angle.sin(), angle.cos(), 0.0))).0;
+    assert!(aslant(0.3) && !aslant(0.5));
 }

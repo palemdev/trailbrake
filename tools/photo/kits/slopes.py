@@ -4,7 +4,8 @@ oak_       12 to 17 m, five of them, each of another habit      edge_      7 m o
 birch_     14 to 18 m, one of them with three stems             trunk_     fallen ones, and `pile_` cut wood, its front to -y
 young_     oaks of 4 to 6 m                                     bramble_, fern_
 
-Its two sheets hold several pictures each: LEAVES has sprays, a frond, bark and a cut end, FAR has all that is seen from afar.
+Its three sheets hold several pictures each: LEAVES has sprays, a frond, bark and a cut end, FAR has all that is seen from afar, on two.
+A tree is flat from 4.6 times its height on, so some 60 to 80 m away, and then as many pixels high as its picture.
 """
 import time
 
@@ -21,13 +22,11 @@ THREADS = 4
 LEAVES = {"oak_0": (0, 0, 512, 512), "oak_1": (512, 0, 1024, 512), "birch_0": (0, 512, 256, 1024), "birch_1": (256, 512, 512, 1024),
           "bramble_0": (512, 512, 768, 768), "bramble_1": (768, 512, 1024, 768), "fern": (512, 768, 768, 1024),
           "birch_bark": (768, 768, 896, 1024), "cut": (896, 768, 1024, 896), "bark": (896, 896, 1024, 1024)}
-FAR = {**{f"oak_{one}": [(512 * (i % 2) + 256 * v, 256 * (i // 2), 512 * (i % 2) + 256 * v + 256, 256 * (i // 2) + 256) for v in (0, 1)] for i, one in enumerate("abcd")},
-       "oak_e": [(256 * v, 768, 256 * v + 256, 1024) for v in (0, 1)],
-       **{f"birch_{one}": [(256 * i + 128 * v, 512, 256 * i + 128 * v + 128, 768) for v in (0, 1)] for i, one in enumerate("abc")},
-       "birch_d": [(512 + 128 * v, 768, 640 + 128 * v, 1024) for v in (0, 1)],
-       **{f"young_{one}": [(768 + 128 * v, 512 + 128 * i, 896 + 128 * v, 640 + 128 * i) for v in (0, 1)] for i, one in enumerate("ab")},
-       **{f"bramble_{one}": [(768 + 128 * v, 768 + 64 * i, 896 + 128 * v, 832 + 64 * i) for v in (0, 1)] for i, one in enumerate("ab")},
-       "pile": [(768, 896, 1024, 1024)]}
+# The same with the sheet's number first. A tree has one picture, which both of its crossed cards show: nobody sees that, but a coarse one.
+FAR = {**{f"oak_{one}": [(0, 512 * (i % 2), 512 * (i // 2), 512 * (i % 2) + 512, 512 * (i // 2) + 512)] for i, one in enumerate("abcd")},
+       "oak_e": [(1, 0, 0, 512, 512)], "birch_a": [(1, 512, 0, 768, 512)], "birch_b": [(1, 768, 0, 1024, 512)], "birch_c": [(1, 0, 512, 256, 1024)], "birch_d": [(1, 256, 512, 512, 1024)],
+       **{f"bramble_{one}": [(1, 512 + 256 * v, 512 + 128 * i, 768 + 256 * v, 640 + 128 * i) for v in (0, 1)] for i, one in enumerate("ab")},
+       "pile": [(1, 512, 768, 1024, 1024)]}
 # On the scans of ambientCG: the middle of each leaf, and half its length and width, as shares of the sheet.
 OAK = [(0.165, 0.235), (0.50, 0.235), (0.835, 0.235), (0.165, 0.755), (0.51, 0.755), (0.80, 0.755)]
 BEECH = [(u, v) for u in (0.165, 0.50, 0.84) for v in (0.17, 0.50, 0.82)]
@@ -104,11 +103,11 @@ class Tree:
 class Slopes(Solids):
     def __init__(self, k):
         super().__init__(k)
-        self.bark, self.leaf, self.afar = k.surface("bark"), OWN, OWN + 1
-        self.far = np.zeros((SIDE, SIDE, 4), np.float32)
+        self.bark = k.surface("bark")
+        self.far = np.zeros((2, SIDE, SIDE, 4), np.float32)
         # Is at first there for the number alone.
         self.leaf = k.add_sheet(np.zeros((SIDE, SIDE, 3), np.float32), np.zeros((SIDE, SIDE, 1), np.float32))
-        self.afar = k.add_sheet(np.zeros((SIDE, SIDE, 3), np.float32), np.zeros((SIDE, SIDE, 1), np.float32))
+        self.afar = [k.add_sheet(np.zeros((SIDE, SIDE, 3), np.float32), np.zeros((SIDE, SIDE, 1), np.float32)) for _ in range(2)]
         self.draw_leaves()
 
     def photograph(self, whole, name):
@@ -356,7 +355,7 @@ class Slopes(Solids):
             out.append(unit(rng.normal(0, 1, (n, 3))) * rng.uniform(0.15, 1, n)[:, None] ** 0.45 * c[[3, 3, 4]] + c[:3])
         return np.concatenate(out)
 
-    def crown(self, tree, clouds, word, count, size, light):
+    def crown(self, tree, clouds, word, count, size, light, bow=0.0):
         """Cards on the thin branches. Fewer ones are larger."""
         rng, out = self.k.rng, []
         thin = [i for i in range(tree.stem, len(tree.nodes)) if len(tree.kids[i]) < 2 and tree.r[i] < 0.05]
@@ -365,7 +364,8 @@ class Slopes(Solids):
         picked = [picked[i % len(picked)] for i in range(count)]
         at = tree.nodes[picked]
         ways = unit(at - tree.nodes[[tree.parent[i] for i in picked]])
-        at = at + rng.normal(0, 0.42 if word == "oak" else 0.22, at.shape) - ways * 0.35 * size
+        # Small ones sit further from the twigs' ends, or else they'd make knots.
+        at = at + rng.normal(0, 0.42 if word == "oak" else 0.22, at.shape) - ways * 0.35 * max(size, 0.6)
         hangs = word == "birch"
         for p, way in zip(at, ways):
             way = unit(way + rng.normal(0, 0.55, 3) + ((0, 0, -1.7) if hangs else (0, 0, -0.10)))
@@ -373,31 +373,48 @@ class Slopes(Solids):
             sees, normal = light(p + way * one * 0.6)
             up = unit((0, 0, 1) + rng.normal(0, 0.55, 3)) if not hangs else unit(rng.normal(0, 1, 3))
             colour = self.tint[word] * rng.uniform(0.82, 1.16) * (rng.uniform(0.92, 1.12), 1, 1)
-            out.append(self.card(p, way, up, one, f"{word}_{rng.integers(2)}", sees[0], normal[0], colour, 0.0 if hangs else 0.12 * (count > 700)))
+            out.append(self.card(p, way, up, one, f"{word}_{rng.integers(2)}", sees[0], normal[0], colour, 0.0 if hangs else bow))
         return out
 
     # ---- From afar
+
+    @staticmethod
+    def livelier(light, solid, scale):
+        """What to multiply a crown's picture by, so that its heaps of leaves stay lit and dark when it is drawn at half its size, where
+        single leaves become an even green. As bright as before in all."""
+        def soft(what, wide):
+            across, down = np.fft.fftfreq(what.shape[1]), np.fft.fftfreq(what.shape[0])[:, None]
+            return np.fft.ifft2(np.fft.fft2(what) * np.exp(-2 * (np.pi * wide) ** 2 * (across**2 + down**2))).real
+        weight = solid + 1e-3
+        fine, middle = (soft(light * weight, wide * scale) / np.maximum(soft(weight, wide * scale), 1e-3) for wide in (2.0, 14.0))
+        mean = (light * weight).sum() / weight.sum()
+        more = np.clip((np.maximum(fine, 1e-4) / np.maximum(middle, 1e-4)) ** 1.1 * (np.maximum(middle, 1e-4) / mean) ** 0.3, 0.3, 2.6)
+        return more * mean / max((light * more * weight).sum() / weight.sum(), 1e-6)
 
     def from_afar(self, name, whole, bright=1.0):
         """Two pictures of a thing on the sheet for all, on two cards that cross."""
         corners = whole[0]
         rects = FAR[name]
-        l, t, r, b = rects[0]
+        _, l, t, r, b = rects[0]
         aspect = (r - l) / (b - t)
         tall = corners[:, 2].max() * 1.02
         half = max(np.abs(corners[:, :2]).max() * 1.02, tall * aspect / 2)
         tall = 2 * half / aspect
         thing, camera = self.photograph(whole, name)
         out = []
-        for view, (l, t, r, b) in enumerate(rects):
-            turn = view * np.pi / 2
-            seen = self.k.shot(camera, (100 * np.sin(turn), -100 * np.cos(turn), tall / 2), (np.pi / 2, 0, turn), max(tall, 2 * half), 2 * (r - l), 2 * (b - t))
-            seen = seen.reshape(b - t, 2, r - l, 2, 4).mean((1, 3))
-            # Crisp, or else what is half covered makes round heaps of leaves.
-            solid = np.clip((seen[..., 3:] - 0.5) * 1.8 + 0.42, 0, 1)
-            self.far[t:b, l:r] = np.where(seen[..., 3:] > 0.02, seen / np.maximum(seen[..., 3:], 0.02), 0) * solid
-            self.far[t, l:r] = 0
-            self.far[t:b, [l, r - 1]] = 0
+        for view in (0, 1):
+            sheet, l, t, r, b = rects[view % len(rects)]
+            if view < len(rects):
+                turn, far = view * np.pi / 2, self.far[sheet]
+                seen = self.k.shot(camera, (100 * np.sin(turn), -100 * np.cos(turn), tall / 2), (np.pi / 2, 0, turn), max(tall, 2 * half), 2 * (r - l), 2 * (b - t))
+                seen = seen.reshape(b - t, 2, r - l, 2, 4).mean((1, 3))
+                # A little crisper, or else what is half covered makes round heaps of leaves.
+                solid = np.clip((seen[..., 3:] - 0.5) * 1.5 + 0.41, 0, 1)
+                bare = np.where(seen[..., 3:] > 0.02, seen / np.maximum(seen[..., 3:], 0.02), 0)
+                bare[..., :3] *= self.livelier(bare[..., :3].mean(-1), solid[..., 0], (b - t) / 512)[..., None]
+                far[t:b, l:r] = bare * solid
+                far[t, l:r] = 0
+                far[t:b, [l, r - 1]] = 0
             across = np.array([[1.0, 0, 0], [0, 1.0, 0]][view])
             p, uv, n = [], [], []
             for v in (0, 0.5, 1):
@@ -406,7 +423,7 @@ class Slopes(Solids):
                     uv.append((u, 1 - v))
                     n.append(across * (2 * u - 1) * 0.22 + (0, 0, 0.75 + 0.25 * v))
             tri = [q for r in range(2) for c in range(2) for q in ([r * 3 + c, r * 3 + c + 1, r * 3 + c + 4], [r * 3 + c, r * 3 + c + 4, r * 3 + c + 3])]
-            out.append(shape(p, inside((l, t, r, b), uv, 1.0), unit(np.array(n)), 0.9, (bright,) * 3, self.afar, 0, tri))
+            out.append(shape(p, inside((l, t, r, b), uv, 1.0), unit(np.array(n)), 0.9, (bright,) * 3, self.afar[sheet], 0, tri))
         self.k.remove(thing)
         return together(out)
 
@@ -432,9 +449,9 @@ class Slopes(Solids):
             t = np.linspace(0, 1, 6)[:, None]
             line = start * (1 - t) + end * t + rng.normal(0, 0.16, (6, 3)) * np.sin(np.pi * t)
             spare.append(self.tube(line, np.linspace(0.07, 0.015, 6), 4, self.bark, np.array(k.colour("bark")) * 1.25, 0.85))
-        near = self.wood(tree, 46, 0.016, 8, sees) + spare + self.crown(tree, clouds, word, cards[0], size, light)
-        middle = self.wood(tree, 12, 0.05, 4, sees) + spare + self.crown(tree, clouds, word, int(cards[1] * 1.35), size * 1.45, light)
-        full = self.wood(tree, 80, 0.013, 6, sees) + spare + self.crown(tree, clouds, word, int(cards[0] * 1.25), size * 0.86, light)
+        near = self.wood(tree, 46, 0.016, 8, sees) + spare + self.crown(tree, clouds, word, cards[0], size, light, 0.12 * (cards[0] > 700))
+        middle = self.wood(tree, 12, 0.05, 4, sees) + spare + self.crown(tree, clouds, word, int(cards[1] * 4.4), size * 0.72, light)
+        full = self.wood(tree, 80, 0.013, 6, sees) + spare + self.crown(tree, clouds, word, int(cards[0] * 3.6), size * 0.42, light)
         shapes = self.done(name, near, middle, full)
         if tall < 8:
             # So small a tree is seen like this from 28 m on, and there two crossed pictures would show that they are.
@@ -472,13 +489,13 @@ class Slopes(Solids):
         light = self.light_in(clouds)
         sees = lambda p: np.clip(light(p)[0] * 0.45 + 0.52, 0.5, 0.95)
         near = self.wood(tree, 40, 0.010, 7, sees, True) + self.crown(tree, clouds, "birch", cards[0], 0.92, light)
-        middle = self.wood(tree, 9, 0.03, 4, sees, True) + self.crown(tree, clouds, "birch", cards[1], 1.5, light)
-        full = self.wood(tree, 70, 0.009, 6, sees, True) + self.crown(tree, clouds, "birch", int(cards[0] * 1.35), 0.8, light)
+        middle = self.wood(tree, 9, 0.03, 4, sees, True) + self.crown(tree, clouds, "birch", int(cards[1] * 3.2), 0.80, light)
+        full = self.wood(tree, 70, 0.009, 6, sees, True) + self.crown(tree, clouds, "birch", int(cards[0] * 5), 0.50, light)
         return self.done(name, near, middle, full)
 
-    def done(self, name, near, middle, full):
-        shapes = [together(near), together(middle), self.from_afar(name, together(full))]
-        say(name, "triangles", [len(t) for _, t in shapes], "tall", round(shapes[0][0][:, 2].max(), 1), "wide", round(2 * np.abs(shapes[0][0][:, :2]).max(), 1))
+    def done(self, name, near, middle, full, bright=1.0):
+        shapes = [together(near), together(middle), self.from_afar(name, together(full), bright) if name in FAR else None]
+        say(name, "triangles", [len(one[1]) for one in shapes if one], "tall", round(shapes[0][0][:, 2].max(), 1), "wide", round(2 * np.abs(shapes[0][0][:, :2]).max(), 1))
         return shapes
 
     def bramble(self, name, seed, long, deep, tall, cards):
@@ -512,8 +529,8 @@ class Slopes(Solids):
             for p, q in zip(line[1:], line[2:]):
                 colour = self.tint["bramble"] * rng.uniform(0.95, 1.3)
                 canes.append(self.card(p, q - p + rng.normal(0, 0.1, 3), (0, 0, 1), rng.uniform(0.22, 0.34), f"bramble_{rng.integers(2)}", 0.85, (0, 0, 1), colour))
-        near, middle = leaves(cards, 0.42) + canes, leaves(cards // 4, 0.80)
-        return self.done(name, near, middle, leaves(cards * 2, 0.36) + canes)
+        near, middle = leaves(cards, 0.42) + canes, leaves(cards // 2, 0.56)
+        return self.done(name, near, middle, leaves(cards * 3, 0.30) + canes, 0.72)
 
     def fern(self, seed, plants, spread, tall):
         """Some that stand together."""
@@ -607,7 +624,7 @@ class Slopes(Solids):
         near = together(near)
         # From further away a box with the picture of all these ends.
         rect, = FAR["pile"]
-        l, t, r, b = rect
+        sheet, l, t, r, b = rect
         thing, camera = self.photograph(near, "pile")
         wide = long + 0.3
         seen = k.shot(camera, (0, -100, wide / 4), (np.pi / 2, 0, 0), wide, 2 * (r - l), 2 * (b - t))
@@ -616,12 +633,12 @@ class Slopes(Solids):
         # Between the ends it is dark.
         inner = (np.arange(b - t)[::-1] + 0.5) / (b - t) * wide / 2 < top
         seen[inner] += (1 - seen[inner, :, 3:]) * (0.012, 0.009, 0.006, 1.0)
-        self.far[t:b, l:r] = seen
+        self.far[sheet][t:b, l:r] = seen
         out, half = [], long / 2 - 0.02
         for sign in (-1, 1):
             corners = [(-half * -sign, sign * deep / 2, 0), (half * -sign, sign * deep / 2, 0), (half * -sign, sign * deep / 2, top - 0.06), (-half * -sign, sign * deep / 2, top - 0.06)]
             uv = [(0.5 + x / wide, 1 - z / (wide / 2)) for x, _, z in corners]
-            out.append(shape(corners, inside(rect, uv, 1.0), (0, sign, 0.1), 0.85, (1.0, 1.0, 1.0), self.afar, 1, [[0, 1, 2], [0, 2, 3]]))
+            out.append(shape(corners, inside(rect[1:], uv, 1.0), (0, sign, 0.1), 0.85, (1.0, 1.0, 1.0), self.afar[sheet], 1, [[0, 1, 2], [0, 2, 3]]))
         for sign in (-1, 1):
             out.append(self.face([(sign * half, -sign * deep / 2, 0), (sign * half, sign * deep / 2, 0), (sign * half, sign * deep / 2, top - 0.06), (sign * half, -sign * deep / 2, top - 0.06)], self.bark, colour * 0.8))
         out.append(self.face([(-half, -deep / 2, top - 0.06), (half, -deep / 2, top - 0.06), (half, deep / 2, top - 0.06), (-half, deep / 2, top - 0.06)], self.bark, colour))
@@ -659,5 +676,6 @@ def make(k):
             three.append(together(there))
         kinds["edge_" + letter] = three
         say("edge_" + letter, "triangles", [len(t) for _, t in three])
-    s.put_sheet(s.afar, s.far, 1.0)
+    for sheet, pixels in zip(s.afar, s.far):
+        s.put_sheet(sheet, pixels, 1.0)
     return kinds

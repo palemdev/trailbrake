@@ -57,6 +57,8 @@ pub struct Photo {
     trees: Vec<view::Tree>,
     are_all: bool,
     has_scans: bool,
+    /// What `Light::scans` says of the track's sheets.
+    scans: f32,
     left_out: u16,
     /// See `photo::wear`. 0 without any sheets.
     wear: f32,
@@ -526,7 +528,7 @@ impl Painter {
         };
         for camera in [&mut picture.camera, &mut picture.mirror.camera] {
             camera.light.wear = self.photo.wear;
-            camera.light.scans = if self.photo.has_scans { 1.0 } else { 0.0 };
+            camera.light.scans = self.photo.scans;
         }
         if photo::has_light(self.quality, self.hour, view::AFTERNOON, self.weather) {
             for camera in [&mut picture.camera, &mut picture.mirror.camera] {
@@ -686,7 +688,7 @@ pub fn upload_looks(backend: &mut Backend, looks: NewLooks) -> Result<(Looks, us
 /// What the track has for the quality "photo". Where the graphics card can't take it, it goes on without: whoever plays with
 /// another quality doesn't need it, so that it is missing is no reason to end.
 pub fn upload_photo(backend: &mut Backend, new: Option<NewPhoto>) -> Result<Photo, String> {
-    let Some(NewPhoto { sheets, shapes, trees, are_all, has_scans, left_out, length }) = new else { return Ok(Photo::default()) };
+    let Some(NewPhoto { sheets, shapes, trees, are_all, has_scans, map, glazed, left_out, length }) = new else { return Ok(Photo::default()) };
     match backend.set_images(sheets.kind, sheets.side, sheets.layers, sheets.blocks()) {
         Ok(()) => {}
         Err(error @ (Error::Limit | Error::Graphics)) => {
@@ -701,7 +703,10 @@ pub fn upload_photo(backend: &mut Backend, new: Option<NewPhoto>) -> Result<Phot
             for (kind, TreeShape { shapes: [near, ..], .. }) in kinds.iter_mut().zip(&shapes).filter(|_| has_scans) {
                 kind.least = if is_solid(near) { SOLID } else { 0.0 };
             }
-            Ok(Photo { kinds, trees, are_all, has_scans, left_out, wear: photo::wear(length) as f32 })
+            // A sum: 1, the first layer of the map, 256 times the first sheet with panes, and 65536 times how many there are. That is
+            // less than 2^24, so it fits.
+            let scans = if has_scans { 1.0 + map as f32 + 256.0 * glazed[0] as f32 + 65536.0 * glazed[1] as f32 } else { 0.0 };
+            Ok(Photo { kinds, trees, are_all, has_scans, scans, left_out, wear: photo::wear(length) as f32 })
         }
         Err(message) => {
             complain(&format!("the track has nothing of its own for the quality photo: {message}"));

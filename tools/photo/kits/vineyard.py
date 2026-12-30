@@ -294,7 +294,7 @@ class Vineyard(Solids):
         spans = [x] if not hole else [(x[0], hole[0]), (hole[1], x[1])]
         for a, b in spans:
             out.append(self.face([(b, DEEP, PATH - 0.3), (a, DEEP, PATH - 0.3), (a, DEEP, HIGH + 0.02), (b, DEEP, HIGH + 0.02)], self.dry, self.stone * 0.85, sees=0.6))
-            tint = self.k.colour("blades_dry", 0.62)
+            tint = self.k.colour("lawn", 0.50)
             for low, high in (((DEEP, PATH + 0.03), (1.4, PATH - 0.02)), ((1.4, PATH - 0.02), (WIDE_PATH, PATH - 0.1)), ((WIDE_PATH, PATH - 0.1), (WIDE_PATH + 0.7, 0.2))):
                 out.append(self.face([(a, *low), (b, *low), (b, *high), (a, *high)], self.k.surface("roof_thatch"), tint, sees=0.85))
             for _ in range(int((b - a) * (2.4 if fine else 1.2))):

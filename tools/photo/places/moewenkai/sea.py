@@ -9,10 +9,10 @@ LONG, EDGE, RISE = 12.0, 0.9, 0.16  # as in kits/sea.py and game/scenery/src/all
 HEIGHTS = (1.45, 1.68, 1.91, 2.14)
 # Of each shore in the track's .scene file, from where to where the wall gets stones, in m along it from its point with the land on the left.
 # Beyond that nobody comes near, and the quay climbs.
-PARTS = ((0, -228.0, None), (1, None, -113.0), (1, 118.0, None), (2, None, 160.0))
+PARTS = ((0, -228.0, None), (1, None, -113.0), (1, 103.4, None), (2, None, 160.0))
 SHORES = ((0, -38, -90), (619, 91, -42), (760, 300, 0))
-# Between the two on the second shore, group 25 has its beach, from 2740 to 2965 m of the track, with sand, rocks and groynes.
-BEACH = (-108.0, 112.0)
+# Between the two on the second shore, from 2752 to 2965 m of the track, group 25 has a slope of sand. Its rocks lie over the ends of the quay.
+BEACH = (-108.0, 101.0)
 SURF, SHALLOW = 10.0, 7.1  # as in kits/sea.py
 # The lighthouse's foot reaches over the edge there: which shore, and from where to where.
 LIGHTHOUSE = ((1, 189.0, 230.0), (2, -80.0, -44.0))

@@ -21,7 +21,7 @@ SHALLOW, FALL = 7.1, 0.226  # so far out the sand of kits/beach.py meets the wat
 class Quay(Solids):
     def __init__(self, k):
         super().__init__(k)
-        self.stone, self.granite, self.weed, self.tread = (k.surface(name) for name in ("stone_blocks", "stone_granite", "weed", "stone_steps"))
+        self.stone, self.weed, self.tread = (k.surface(name) for name in ("stone_blocks", "weed", "stone_steps"))
         self.wood, self.rust = k.surface("timber_beam"), k.surface("rust")
 
     def sheeted(self, x, rows, y, sheet, wide, colours, sees):
@@ -45,7 +45,7 @@ class Quay(Solids):
         dirt = rng.uniform(0.80, 1.18, (4, 13, 1))
         dirt[:, [0, -1]] = 1.0
         rows = [0.0, 0.5, 0.95, high]
-        colours = np.array([self.k.colour("granite_wet", 0.75), self.k.colour("granite_wet", 1.1), self.k.colour("stone_dressed", 0.60), self.k.colour("stone_dressed", 0.78)])[:, None] * dirt
+        colours = np.array([self.k.colour("granite_wet", 0.75), self.k.colour("granite_wet", 1.1), self.k.colour("stone_granite", 0.62), self.k.colour("stone_granite", 0.80)])[:, None] * dirt
         at = slice(None) if fine else slice(None, None, 3)
         return [self.sheeted(x[at], rows, [-0.05] * 4, self.stone, 2.0, colours[:, at], [0.35, 0.55, 0.75, 0.70])]
 
@@ -69,8 +69,8 @@ class Quay(Solids):
             # Tufts that hang to the water.
             for at in rng.uniform(-LONG / 2 + 0.2, LONG / 2 - 0.2, 34):
                 high, wide, lean = rng.uniform(0.22, 0.42), rng.uniform(0.07, 0.16), rng.uniform(-0.05, 0.05)
-                foot = -0.02
-                out.append(self.face([(at + lean - 0.3 * wide, -0.24, foot), (at + lean + 0.3 * wide, -0.24, foot), (at + wide, -0.09, high), (at - wide, -0.09, high)],
+                foot = -0.15
+                out.append(self.face([(at + lean - 0.12 * wide, -0.20, foot), (at + lean + 0.12 * wide, -0.20, foot), (at + wide, -0.09, high), (at - wide, -0.09, high)],
                                      self.weed, np.array(self.k.colour("wrack")) * rng.uniform(0.8, 1.7), sees=0.7))
         return out
 
@@ -79,21 +79,21 @@ class Quay(Solids):
         rng = np.random.default_rng(seed)
         cuts = np.cumsum(rng.uniform(1.15, 1.75, 20))
         cuts = np.concatenate([[0], cuts[cuts < long - 0.8], [long]]) - long / 2
-        out, gap, worn = [], 0.012 if fine else 0.0, 0.05
+        out, gap, worn = [], 0.006 if fine else 0.0, 0.05
         for a, b in zip(cuts, cuts[1:]):
-            colour = np.array(self.k.colour("stone_granite")) * rng.uniform(0.95, 1.4)
+            colour = np.array(self.k.colour("stone_granite")) * rng.uniform(1.0, 1.45)
             top, front = 0.045 + rng.uniform(-0.008, 0.012), -0.11 + rng.uniform(-0.012, 0.012)
             a, b = a + gap, b - gap
             y = front, EDGE + 0.06
-            out.append(self.face([(a, y[0] + worn, top), (b, y[0] + worn, top), (b, y[1], top), (a, y[1], top)], self.granite, colour, sees=0.96))
-            out.append(self.face([(a, y[0], top - worn), (b, y[0], top - worn), (b, y[0] + worn, top), (a, y[0] + worn, top)], self.granite, colour * 1.1, sees=0.92))
-            out.append(self.face([(a, y[0], -0.33), (b, y[0], -0.33), (b, y[0], top - worn), (a, y[0], top - worn)], self.granite, colour * 0.85, sees=0.7))
-            out.append(self.face([(b, y[1], top - 0.3), (a, y[1], top - 0.3), (a, y[1], top), (b, y[1], top)], self.granite, colour, sees=0.8))
+            out.append(self.face([(a, y[0] + worn, top), (b, y[0] + worn, top), (b, y[1], top), (a, y[1], top)], self.tread, colour, sees=0.96))
+            out.append(self.face([(a, y[0], top - worn), (b, y[0], top - worn), (b, y[0] + worn, top), (a, y[0] + worn, top)], self.tread, colour * 1.1, sees=0.92))
+            out.append(self.face([(a, y[0], -0.33), (b, y[0], -0.33), (b, y[0], top - worn), (a, y[0], top - worn)], self.tread, colour * 0.85, sees=0.7))
+            out.append(self.face([(b, y[1], top - 0.3), (a, y[1], top - 0.3), (a, y[1], top), (b, y[1], top)], self.tread, colour, sees=0.8))
             if fine:
-                out.append(self.face([(a, -0.04, -0.33), (b, -0.04, -0.33), (b, y[0], -0.33), (a, y[0], -0.33)], self.granite, colour * 0.6, sees=0.3))
+                out.append(self.face([(a, -0.04, -0.33), (b, -0.04, -0.33), (b, y[0], -0.33), (a, y[0], -0.33)], self.tread, colour * 0.6, sees=0.3))
                 for x, turn in ((a, -1), (b, 1)):
                     side = [(x, y[1], top - 0.3), (x, y[0], -0.3), (x, y[0], top - worn), (x, y[0] + worn, top), (x, y[1], top)]
-                    out.append(self.face(side if turn < 0 else side[::-1], self.granite, colour * 0.6, sees=0.35))
+                    out.append(self.face(side if turn < 0 else side[::-1], self.tread, colour * 0.6, sees=0.35))
         return out
 
     def stairs(self, fine):
@@ -116,18 +116,17 @@ class Quay(Solids):
             out.append(self.face([(a, y[0] - 0.01, low), (b, y[0] - 0.01, low), (b, y[0] - 0.01, min(z, middle)), (a, y[0] - 0.01, min(z, middle))], self.weed, wet * 0.8, sees=0.45))
         for z, top, sheet, colour in ((-1.12, 0.03, self.stone, dry * 0.75), (low, -1.12, self.weed, wet * 0.8)):
             out.append(self.face([(-1.4, y[1], z), (-1.4, y[0], z), (-1.4, y[0], top), (-1.4, y[1], top)], sheet, colour, sees=0.6))
-        if fine:
-            # A rope along the wall in iron eyes would be too fine to be seen; a rail of iron isn't.
-            iron = self.k.colour("rust_old")
-            for i in range(0, count, 3):
-                x, z = (i + 0.5) * TREAD, -(i + 1) * RISE
-                out += self.beam((x, y[0] + 0.08, z), (x, y[0] + 0.08, z + 0.92), 0.045, self.rust, iron)
-        rail = self.k.colour("rust_old")
-        out += self.beam((0.15, y[0] + 0.08, 0.75), (0.15 + 12 * TREAD, y[0] + 0.08, 0.75 - 12 * RISE), 0.05, self.rust, rail)
+        # A rail that ends above the water, on a post for each fourth step.
+        iron, along = self.k.colour("rust_dark", 1.25), lambda i: ((i + 0.5) * TREAD, y[0] + 0.08, -(i + 1) * RISE)
+        for i in (0, 4, 8):
+            x, side, z = along(i)
+            out += self.beam((x, side, z), (x, side, z + 0.92), 0.045, self.rust, iron)
+        (x, side, z), (x_end, _, z_end) = along(-0.6), along(8.4)
+        out += self.beam((x, side, z + 0.92), (x_end, side, z_end + 0.92), 0.05, self.rust, iron)
         return out
 
     def ladder(self, fine):
-        iron, green = np.array(self.k.colour("rust_old", 1.1)), np.array(self.k.colour("algae", 1.3))
+        iron, green = np.array(self.k.colour("rust_dark", 1.3)), np.array(self.k.colour("algae", 1.3))
         out, y, half, thick = [], -0.24, 0.21, 0.05
         for x in (-half, half):
             out += self.beam((x, y, -1.15), (x, y, 0.42 if fine else 0.05), thick, self.rust, iron)
@@ -204,7 +203,7 @@ def foam(k):
     wash = np.where(edge < 0, -1.0, np.where(edge < 0.018 + 0.006 * broad, 1.0, 0.34 - 1.05 * edge + 0.10 * broad - net))
     # A breaker: thick in the middle, torn at both sides, and with gaps.
     middle = np.abs(v - 0.75 - 0.8 * wander)
-    wave = 0.55 - 7.5 * middle + 0.28 * broad - 0.6 * net
+    wave = 0.16 - 7.0 * middle + 0.26 * broad - 0.75 * net
     thick = np.where(v < 0.5, wash, wave)
     alpha = np.clip(0.5 + 3.5 * thick, 0, 1)
     alpha[504:520] = 0
@@ -236,9 +235,9 @@ def make(k):
     kinds["stairs"], kinds["ladder"] = both(q.stairs), both(q.ladder)
     kinds["fender_a"], kinds["fender_b"] = both(q.fender, 90), both(q.fender, 91)
     white = foam(k)
-    shown = (0.95, 0.95, 0.95)
+    shown, thin = (0.72, 0.74, 0.74), (0.50, 0.55, 0.55)
     lift = 0.03
     kinds["wash"] = [strip(white, [(SHALLOW - 0.9, 0.9 * FALL + lift, 0.01), (SHALLOW, lift, 0.18), (SHALLOW + 1.6, lift, 0.49)], shown)] * 3
-    kinds["breaker"] = [strip(white, [(0.55, 0.03, 0.62), (0.0, 0.11, 0.74), (-0.6, 0.02, 0.88)], shown)] * 3
+    kinds["breaker"] = [strip(white, [(-0.45, 0.02, 0.60), (0.0, 0.07, 0.74), (0.5, 0.02, 0.90)], thin)] * 3
     kinds["ring"] = [together(q.ring(True)), None, None]
     return kinds

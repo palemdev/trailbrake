@@ -1,0 +1,2 @@
+# Sources of the kit "barriers": none of its own. Its two sheets are painted by the script, with the structure of these shared
+# surfaces of surfaces.txt, whose scans sources.txt lists: steel_painted, rust, concrete_stained, rubber_old.

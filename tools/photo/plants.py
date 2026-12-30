@@ -584,7 +584,7 @@ def canopy(trees):
         c[:, 5], c[:, 6] = np.cos(turn) * nx - np.sin(turn) * ny, np.sin(turn) * nx + np.cos(turn) * ny
         c[:, 9:12] *= rng.uniform(0.8, 1.1)
         parts.append((c, triangles))
-    return [together(parts)] * 3
+    return [None, None, together(parts)]
 
 
 # ---- Files

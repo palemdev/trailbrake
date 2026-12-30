@@ -276,6 +276,7 @@ int32_t tb_gfx_pipeline_set_format(VkFormat format) {
     if (code != TB_OK) {
         return code;
     }
+    tb_gfx_photo_settle(); // it reads the format
     // Keep the old pipelines until the new ones exist, so that a failure leaves offscreen images working.
     VkPipeline pipelines[TB_PIPELINE_COUNT] = {VK_NULL_HANDLE}, dark[TB_PIPELINE_COUNT] = {VK_NULL_HANDLE};
     for (uint32_t i = 0; i < TB_PIPELINE_COUNT; i++) {

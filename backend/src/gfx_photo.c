@@ -142,20 +142,9 @@ static void pipelines_destroy(void) {
     photo->format = VK_FORMAT_UNDEFINED;
 }
 
-int32_t tb_gfx_photo_prepare(void) {
+static int32_t pipelines_create(void) {
     TbPhoto *photo = &tb_gfx.photo;
-    if (photo->format == tb_gfx.format) {
-        return TB_OK;
-    }
-    int32_t code = tb_gfx_wait(tb_gfx.submitted, TB_FRAME_TIMEOUT);
-    if (code == TB_OK && !photo->pool) {
-        tb_gfx_photo_shutdown(); // of what an earlier failure has left
-        code = layouts_create();
-    }
-    if (code != TB_OK) {
-        return code;
-    }
-    pipelines_destroy();
+    int32_t code = TB_OK;
     for (uint32_t i = 0; i < TB_PHOTO_STEPS && code == TB_OK; i++) {
         code = step_create((Step)i, &photo->steps[i]);
     }
@@ -164,13 +153,103 @@ int32_t tb_gfx_photo_prepare(void) {
     }
     if (code != TB_OK) {
         pipelines_destroy();
+    }
+    return code;
+}
+
+// A driver takes a second or more to compile them, unless it has done so before. With a window, a thread of its own does that
+// while the frames go on in the quality that is in use. Until it has ended, nobody else touches the pipelines or tb_gfx.format.
+static struct {
+    SDL_Thread *thread;
+    _Atomic bool is_done;
+    int32_t code;
+    bool has_failed;
+} maker;
+
+static int SDLCALL make(void *unused) {
+    (void)unused;
+    maker.code = pipelines_create();
+    maker.is_done = true;
+    return 0;
+}
+
+void tb_gfx_photo_settle(void) {
+    if (!maker.thread) {
+        return;
+    }
+    SDL_WaitThread(maker.thread, NULL);
+    maker.thread = NULL;
+    maker.has_failed = maker.code != TB_OK;
+    if (maker.code == TB_OK) {
+        tb_gfx.photo.format = tb_gfx.format;
+    }
+}
+
+bool tb_gfx_photo_is_ready(void) {
+    return !maker.thread && tb_gfx.photo.format == tb_gfx.format;
+}
+
+bool tb_gfx_photo_has_failed(void) {
+    return maker.has_failed;
+}
+
+void tb_gfx_photo_forget(void) {
+    maker.has_failed = false;
+}
+
+// All but the pipelines. None is there afterwards.
+static int32_t begin(void) {
+    const int32_t code = tb_gfx_wait(tb_gfx.submitted, TB_FRAME_TIMEOUT);
+    if (code != TB_OK) {
         return code;
     }
-    photo->format = tb_gfx.format;
+    if (!tb_gfx.photo.pool) {
+        tb_gfx_photo_shutdown(); // of what an earlier failure has left
+        return layouts_create();
+    }
+    pipelines_destroy();
+    tb_gfx.photo.format = VK_FORMAT_UNDEFINED;
     return TB_OK;
 }
 
+int32_t tb_gfx_photo_prepare(void) {
+    tb_gfx_photo_settle();
+    if (tb_gfx_photo_is_ready()) {
+        return TB_OK;
+    }
+    int32_t code = begin();
+    if (code == TB_OK) {
+        code = pipelines_create();
+    }
+    if (code == TB_OK) {
+        tb_gfx.photo.format = tb_gfx.format;
+    }
+    return code;
+}
+
+int32_t tb_gfx_photo_advance(void) {
+    if (maker.thread) {
+        if (!maker.is_done) {
+            return TB_OK;
+        }
+        tb_gfx_photo_settle();
+        return maker.code;
+    }
+    int32_t code = begin();
+    if (code == TB_OK) {
+        maker.is_done = false;
+        maker.thread = SDL_CreateThread(make, "photo pipelines", NULL);
+        if (!maker.thread) {
+            code = tb_gfx_photo_prepare();
+        }
+    }
+    maker.has_failed = code == TB_ERR_GRAPHICS;
+    return code;
+}
+
 void tb_gfx_photo_shutdown(void) {
+    tb_gfx_photo_settle();
+    maker.has_failed = false;
     TbPhoto *photo = &tb_gfx.photo;
     pipelines_destroy();
     vkDestroyPipelineLayout(tb_gfx.device, photo->pipeline_layout, NULL);

@@ -1,6 +1,6 @@
 # A track like a photo: the first two corners
 
-Status: a plan of 2026-12-29, which the owner asked for. The owner took the three decisions in section 9 that day, as recommended, and said to start. The four pictures of step 1 are drawn since the same day, and the owner approved the look that evening. Step 2 was ready that evening, and the owner then asked for the whole track overnight. It is there since the night to 2026-12-30, on this branch only: see "The whole lap" in section 6. No independent reviewer has read the plan yet.
+Status: a plan of 2026-12-29, which the owner asked for. The owner took the three decisions in section 9 that day, as recommended, and said to start. The four pictures of step 1 are drawn since the same day, and the owner approved the look that evening. Step 2 was ready that evening, and the owner then asked for the whole track overnight. It is there since the night to 2026-12-30, with all that stands beside it, on this branch only: see "The whole lap" in section 6. No independent reviewer has read the plan yet.
 
 ## Overview
 
@@ -165,13 +165,14 @@ With twelve cars around, 5.5 ms are the limit, which still gives 144 images a se
 Since the night to 2026-12-30 the look goes round all 4.4 km. The costs above are those of the first sample.
 
 - **What is new there:** forest of conifers and broadleaf trees behind the walls, with undergrowth and old leaves, grass on every verge, a worn road with marks, seams and dust, worn kerbs, dirty gravel, and rust and dirt on rails and concrete.
-- **It costs 3.3 ms** for an image over a lap (median, 3440x1440, RTX 3080), 4.7 ms in the worst hundredth and 4.9 at most. Of 23 fixed places at the wheel, 22 keep the limit of 4.5 ms. The avenue at 1300 m takes 4.6 to 4.7.
-- **From outside it costs more:** 7 to 8 ms where a camera stands beside the forest. No limit was set for that.
+COSTS
 - **What made it cheaper:** wider rows of trees, fewer and larger sprays of leaves, simpler shapes from nearer on, and pictures of dense forest behind the first 15 m.
 - **`tools/photo/plants`** makes all of it from the scans in about 80 s. `tools/photo/export` writes the track as numbers for it, `ground.py` makes the ground's sheets, `plants.py` the shapes and `places.py` says where they stand.
-- **Not made:** new models for tyres, boards, stands, marshals' posts and the sawmill, reeds and the pond. They are the game's own, with dirt on some. Nobody has compared the lap with the target pictures side by side.
-- **Not measured:** flicker in motion, twelve cars around one, VR and three monitors.
-- **A pause:** the first time that Photo is chosen after the shaders changed, the driver needs 1 to 2 s to translate them. The backend's test `random` notices that.
+- **What stands beside it,** which the owner asked for on 2026-12-30: a sawmill at Sägewerk, a pond with reeds and a jetty at Weiher, a house at Försterei, a hunter's seat at 1690 m, kilns and a hut at Köhlerkehre, rocks at Dachsbau, stacks of logs at Holzplatz, a quarry at Steinbruch, and trucks, tents and covered cars behind the pits. `things.py` makes them, and `SITES` in `places.py` says where they stand, for this track only. Beside each marshals' post stand a cabinet, tyres and blocks.
+- **The forest goes on for 420 m** behind the walls. Its inside is only drawn for a camera more than 14 m above it, since it took 0.5 to 1 ms at the wheel.
+- **Only worn, and not made anew:** tyre walls, rails, boards, stands, pits, bridges and the marshals' posts have the shapes of the other levels, with dust, dirt, rust and bleached colours from the shader. The people are the same flat pictures.
+- **Not measured:** flicker in motion, twelve cars around one, VR and three monitors. Nobody has compared the lap with the target pictures side by side.
+- **No pause any more:** the driver translates the shaders beside the game, which goes on in the level before until they are ready. That takes half a second to two seconds. The backend's tests `random` and `gfx_window` check it.
 
 ## 7. Steps
 

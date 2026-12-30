@@ -223,6 +223,20 @@ static void run(const char *shader_dir, uint32_t flags) {
     SDL_SyncWindow(window);
     wait_for_frames();
 
+    // The quality "photo" is made beside the frames, which `slowest_ms` checks, and until then the old one stays in use.
+    CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_PHOTO, 100));
+    start = now_ms();
+    tb_gfx_stats(&stats);
+    while (stats.quality != TB_QUALITY_PHOTO && now_ms() - start < 20000) {
+        frames_for(50);
+        tb_gfx_stats(&stats);
+        CHECK(!stats.lacks_memory);
+    }
+    CHECK(stats.quality == TB_QUALITY_PHOTO);
+    printf(", photo after %.0f ms", now_ms() - start);
+    CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_AUTO, 0));
+    frames_for(50);
+
     CHECK(SDL_HideWindow(window));
     SDL_SyncWindow(window);
     CHECK(frames_for(200) == 0);

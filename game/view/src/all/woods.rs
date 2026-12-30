@@ -13,7 +13,8 @@ pub const DISTANCES: usize = 3;
 /// One kind of tree.
 #[derive(Clone, Copy, Debug)]
 pub struct Kind {
-    /// From near to far. Beyond the last one that is there, the tree isn't drawn.
+    /// From near to far. Beyond the last one that is there, the tree isn't drawn. With only the last one, it is a piece of a forest's
+    /// inside, which is drawn for a camera high above it.
     pub meshes: [Option<Mesh>; DISTANCES],
     /// Of its shapes above the foot, and to all sides, in m.
     pub height: f64,
@@ -24,6 +25,10 @@ impl Kind {
     /// Undergrowth, which isn't drawn from afar.
     fn is_low(&self) -> bool {
         self.meshes[DISTANCES - 1].is_none()
+    }
+
+    fn is_inside(&self) -> bool {
+        self.meshes[0].is_none() && !self.is_low()
     }
 }
 
@@ -67,6 +72,10 @@ struct Square {
     radius: f64,
     /// Of the highest one in m, if all of them end at a distance. 0 if one is to be seen from everywhere.
     low: f64,
+    /// Only for a camera high above it.
+    is_inside: bool,
+    /// The height of its lowest foot in the world.
+    ground: f64,
 }
 
 /// In m.
@@ -74,8 +83,8 @@ const SQUARE: f64 = 32.0;
 
 impl Groves {
     fn new(kinds: &[Kind], mut trees: Vec<Tree>) -> Groves {
-        let is_low = |tree: &Tree| kinds.get(tree.kind).is_some_and(Kind::is_low);
-        let key = |tree: &Tree| ((tree.foot.x / SQUARE).floor() as i64, (tree.foot.y / SQUARE).floor() as i64, is_low(tree));
+        let sort = |tree: &Tree| kinds.get(tree.kind).map(|kind| (kind.is_low(), kind.is_inside()));
+        let key = |tree: &Tree| ((tree.foot.x / SQUARE).floor() as i64, (tree.foot.y / SQUARE).floor() as i64, sort(tree));
         trees.sort_by_key(key);
         let mut squares: Vec<Square> = Vec::new();
         let (mut from, mut last) = (0, None);
@@ -110,12 +119,17 @@ impl Square {
             has_high |= !kind.is_low();
         }
         let middle = (least + most) * 0.5;
-        Square { from, to, middle, radius: (most - least).length() * 0.5, low: if has_high { 0.0 } else { low } }
+        let is_inside = own.iter().all(|tree| kinds.get(tree.kind).is_some_and(Kind::is_inside));
+        Square { from, to, middle, radius: (most - least).length() * 0.5, low: if has_high { 0.0 } else { low }, is_inside, ground: least.z }
     }
 }
 
 /// Grass and what is as low throws no shadow in `Quality::Photo`: its shade is in its colours. In m.
 const LAWN: f64 = 1.0;
+
+/// From so many m above its foot one sees a forest's inside, and all of it from the second number on. Below, the trees at the edge
+/// hide it.
+const ABOVE: [f64; 2] = [14.0, 19.0];
 
 /// A new plant takes the place of the trees within so many metres.
 const TAKEN: f64 = 4.0;
@@ -250,7 +264,10 @@ pub(super) fn draws(
             if square.low > 0.0 && near > square.low * LOW_CHANGES[DISTANCES - 2] * (1.0 + FADE) {
                 continue;
             }
-            let has_shadow = shadows.is_some_and(|shadows| shadows.flags(square.middle, square.radius) != 0);
+            if square.is_inside && views.eye.position.z < square.ground + ABOVE[0] {
+                continue;
+            }
+            let has_shadow = !square.is_inside && shadows.is_some_and(|shadows| shadows.flags(square.middle, square.radius) != 0);
             if has_shadow || views.hidden(place, square.radius) != NOWHERE {
                 trees.extend(woods.photo.trees.get(square.from..square.to).unwrap_or(&[]));
             }
@@ -282,6 +299,13 @@ pub(super) fn draws(
             continue;
         }
         let distance = middle.length();
+        if kind.is_inside() {
+            let faded = 1.0 - clamp((-place.z - ABOVE[0]) / (ABOVE[1] - ABOVE[0]), 0.0, 1.0);
+            if hidden != NOWHERE && faded < 1.0 {
+                shown.push(Shown { tree, kind, place, distance, flags: hidden, shape: DISTANCES - 1, faded });
+            }
+            continue;
+        }
         let heights = distance / height.max(0.1);
         let mut add = |flags: u32, shape: usize, faded: f64| {
             shown.push(Shown { tree, kind, place, distance, flags, shape, faded });
@@ -342,6 +366,8 @@ pub(super) fn draws(
             // A low one that ends. Its shadow goes before all of it has gone.
             let solid = 1.0 - faded;
             add(shape, solid, if solid < 0.5 { flags & NOWHERE } else { flags });
+        } else if shape + 1 == DISTANCES {
+            add(shape, 1.0 - faded, flags);
         } else if faded <= 0.0 || is_unseen(flags) {
             // Shadows don't fade.
             add(shape, 1.0, flags);

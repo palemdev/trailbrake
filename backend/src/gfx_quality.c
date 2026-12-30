@@ -40,15 +40,33 @@ static uint32_t scale_for(uint32_t quality) {
     return quality == TB_QUALITY_LOW ? LOW_SCALE : MAX_SCALE;
 }
 
+static bool can_be_photo(void) {
+    return !tb_vr_is_open() && tb_gfx.samples == VK_SAMPLE_COUNT_4_BIT;
+}
+
+// Whether the quality "photo" is asked for and still being made. An image without a window waits for it instead.
+static bool awaits_photo(void) {
+    return tb_gfx.asked.quality == TB_QUALITY_PHOTO && tb_gfx.window && can_be_photo() && !tb_gfx_photo_is_ready() && !tb_gfx_photo_has_failed();
+}
+
 // With numbers in place of "automatic".
 TbSettings tb_gfx_settings_wanted(void) {
     uint32_t quality = tb_gfx.asked.quality;
     if (quality == TB_QUALITY_AUTO) {
         quality = tb_gfx.is_discrete ? TB_QUALITY_MEDIUM : TB_QUALITY_LOW;
     }
-    if (quality == TB_QUALITY_PHOTO && (tb_vr_is_open() || tb_gfx.samples != VK_SAMPLE_COUNT_4_BIT)) {
+    if (quality == TB_QUALITY_PHOTO && !can_be_photo()) {
         quality = TB_QUALITY_HIGH;
     }
+    return (TbSettings){quality, scale_for(quality)};
+}
+
+// What can be in use now: the same, but while the quality "photo" is being made, the one before.
+static TbSettings settings_now(void) {
+    if (!awaits_photo()) {
+        return tb_gfx_settings_wanted();
+    }
+    const uint32_t quality = tb_gfx.used.quality != TB_QUALITY_AUTO ? tb_gfx.used.quality : TB_QUALITY_HIGH;
     return (TbSettings){quality, scale_for(quality)};
 }
 
@@ -72,6 +90,7 @@ int32_t tb_gfx_graphics_set(uint32_t quality, uint32_t scale) {
         return TB_ERR_ARGUMENT;
     }
     tb_gfx.asked = (TbSettings){quality, scale};
+    tb_gfx_photo_forget();
     tb_gfx.refused = (TbSettings){0}; // so a wish that failed is tried again
     return TB_OK;
 }
@@ -82,7 +101,7 @@ VkExtent2D tb_gfx_world_extent(VkExtent2D extent) {
 }
 
 int32_t tb_gfx_settings_init(void) {
-    tb_gfx.used = tb_gfx_settings_wanted();
+    tb_gfx.used = settings_now();
     int32_t code = tb_gfx_maps_create(tb_gfx_level()->map_side, &tb_gfx.maps);
     return code == TB_ERR_GRAPHICS ? tb_gfx_settings_lower() : code;
 }
@@ -115,7 +134,16 @@ int32_t tb_gfx_settings_apply(void) {
         }
         tb_gfx_frame_bind();
     }
-    const TbSettings wanted = tb_gfx_settings_wanted(), before = tb_gfx.used;
+    if (awaits_photo()) {
+        const int32_t code = tb_gfx_photo_advance();
+        if (code == TB_ERR_GRAPHICS) {
+            tb_gfx.refused = tb_gfx_settings_wanted();
+            tb_log("the graphics settings stay as they were");
+        } else if (code != TB_OK) {
+            return code;
+        }
+    }
+    const TbSettings wanted = settings_now(), before = tb_gfx.used;
     if (same(wanted, before) || same(wanted, tb_gfx.refused)) {
         return TB_OK;
     }

@@ -186,6 +186,9 @@ void main() {
     } else if (is_pond || (KIND == 0 && material == TB_MATERIAL_WATER)) {
         light = mix(hazy(direction), water(place + frame.eye.xyz, direction, own, to_right, to_below), exp(-far * frame.sun.w));
         if (is_pond) {
+#ifdef PHOTO
+            gl_SampleMask[0] = 15; // of all four, since without a word they are undefined
+#endif
             // It mirrors the forest round it more than the sky.
             light *= vec3(0.42, 0.50, 0.42);
         }
@@ -216,7 +219,7 @@ void main() {
                 case TB_MATERIAL_STEEL: weather(at, flat_normal, pixel, true, own, look.rough); break;
                 case TB_MATERIAL_PLAIN:
                     // Plaster. What is painted otherwise may be on a car, which moves.
-                    if (min(own.r, min(own.g, own.b)) > 0.45) {
+                    if (min(own.r, min(own.g, own.b)) > 0.55) {
                         weather(at, flat_normal, pixel, false, own, look.rough);
                     }
                     break;

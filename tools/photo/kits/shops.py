@@ -2,12 +2,13 @@
 
 A front is wood that stands 0.3 m before a house's wall. All its parts have their back on the wall, at y 0, and their foot on the pavement:
 
-- `bay_SHOP` is a window with its goods, 2.1 m wide, `bay_SHOP_mirrored` the same for the next window, and `door_PAINT` a door of the same width.
-- `pier_PAINT_30`, 60 and 90 cm wide, stand 4 cm further back than those and fill what is left between them and at the ends. One may
-  reach 15 cm behind a window, which is as wide as its posts are.
-- `head_PAINT` and `headlong_PAINT` are the board above, from their left end on, and `name_SHOP` stands before it.
+- `bay_SHOP` is a window with its goods, `bay_SHOP_mirrored` the same for the next window, and `door_PAINT` a door. Each has its own piece
+  of the board above and of the plinth, and wings that stand back a little: it is WIDE in all. Set closer than that, down to CLOSE from
+  middle to middle, the wings slide behind each other and behind the posts of their neighbours, so a few sizes fill any front.
+- `pier_PAINT` goes further back behind the wings where a gap is left all the same, of 0.55 m at most.
+- `name_SHOP` stands before the board above, with two lamps on it.
 - `awning_CLOTH` is 2.4 m of an awning, and `sign_SHOP` hangs from the wall, with the lower edge of its board at 0.
-- `lamp` stands on the head's cornice, whose top is at HEAD. `menu` and `cask` stand on the pavement.
+- `menu` and `cask` stand on the pavement.
 
 The goods are modelled here too, but in so many triangles that the game gets a picture of them: `Window` draws it, with light from
 lamps above, and near by some of the same goods stand before it.
@@ -22,6 +23,8 @@ from lib.solids import FOOT, Solids
 # Of the front, in m: the middle of a window to the edge of its glass, and from the pavement up to the parts above each other.
 GLASS, HALF, SILL, LIGHT, TOP, HEAD = 0.88, 1.05, 0.68, 2.28, 2.55, 3.14
 OUT, HIGH = 0.30, LIGHT - SILL
+# With its wings, and how close the middles of two may come before a wing shows behind the glass beside it.
+WIDE, CLOSE = 2.6, 2.2
 # Paint of the wood, by the names of colours.txt, and the colour of the letters on it. All names are made up.
 PAINTS = {"green": ("door_green", 1.25), "blue": ("door_blue", 1.35), "red": ("door_red", 1.45), "oak": ("varnish", 0.85)}
 GOLD, BONE = (0.44, 0.31, 0.12), (0.50, 0.46, 0.36)
@@ -786,9 +789,8 @@ class Fronts(Solids):
         if level == 2:
             return together([self.face(self.flat((-HALF, HALF), (FOOT, TOP), -OUT), self.wood_, colour),
                              self.picture(self.flat((-GLASS, GLASS), (SILL, LIGHT), -OUT - 0.04), self.panes, PANES[name], show, part=part),
-                             self.face([(-HALF, 0, 0), (-HALF, -OUT, 0), (-HALF, -OUT, TOP), (-HALF, 0, TOP)], self.wood_, colour),
-                             self.face([(HALF, -OUT, 0), (HALF, 0, 0), (HALF, 0, TOP), (HALF, -OUT, TOP)], self.wood_, colour)])
-        out = self.plinth((-HALF, HALF), -OUT - 0.05, fine)
+                             *self.around(level, colour)])
+        out = self.around(level, colour) + self.plinth((-HALF, HALF), -OUT - 0.05, fine)
         for side in (-1, 1):
             out += self.post((side * 0.975 - 0.075, side * 0.975 + 0.075), colour, fine)
         out += self.box((-0.9, 0.9), (-OUT, 0), (0.1, SILL - 0.05), self.wood_, colour)
@@ -828,9 +830,8 @@ class Fronts(Solids):
             return together([self.face(self.flat((-HALF, HALF), (FOOT, TOP), -OUT), self.wood_, colour),
                              self.face(self.flat((-0.48, 0.48), (0.05, 2.46), -OUT - 0.03), self.wood_, tuple(0.8 * c for c in leaf), sees=0.55),
                              self.picture(self.flat(*light, -OUT - 0.07), self.panes, PANES["curtain"], 1.1, part=(0.2, 0, 0.8, 0.95)),
-                             self.face([(-HALF, 0, 0), (-HALF, -OUT, 0), (-HALF, -OUT, TOP), (-HALF, 0, TOP)], self.wood_, colour),
-                             self.face([(HALF, -OUT, 0), (HALF, 0, 0), (HALF, 0, TOP), (HALF, -OUT, TOP)], self.wood_, colour)])
-        out = []
+                             *self.around(level, colour)])
+        out = self.around(level, colour)
         for side in (-1, 1):
             out += self.post((side * 0.975 - 0.075, side * 0.975 + 0.075), colour, fine)
             x = tuple(sorted((side * 0.48, side * 0.9)))
@@ -855,38 +856,52 @@ class Fronts(Solids):
             out += self.box((-0.12, 0.12), (-0.085, -0.07), (0.945, 0.97), self.steel, brass, sees=0.8)
         return together(out)
 
-    def pier(self, level, paint, wide):
-        colour, half, y = self.k.colour(*PAINTS[paint]), wide / 200, -OUT + 0.04
-        if level == 2:
-            return together([self.face(self.flat((-half, half), (FOOT, TOP), y), self.wood_, colour),
-                             self.face([(-half, 0, 0), (-half, y, 0), (-half, y, TOP), (-half, 0, TOP)], self.wood_, colour),
-                             self.face([(half, y, 0), (half, 0, 0), (half, 0, TOP), (half, y, TOP)], self.wood_, colour)])
-        out = self.plinth((-half, half), -OUT, True) + self.box((-half, half), (y, 0), (0.1, TOP), self.wood_, colour)
-        for z in ((0.20, 0.57), (0.72, 2.42)):
-            out += self.panel((0.05 - half, half - 0.05), z, y, colour, level == 0)
+    def around(self, level, colour):
+        """The wings of a window or a door, and its piece of the board above. The right wing stands 1 cm further back than the left
+        one, so that two that share a place don't fight for it."""
+        out = self.head(level, colour, WIDE / 2)
+        for side in (-1, 1):
+            x, y = tuple(sorted((side * (HALF - 0.01), side * WIDE / 2))), -OUT + (0.04 if side < 0 else 0.05)
+            end = [(x[side > 0], 0, 0), (x[side > 0], y, 0), (x[side > 0], y, TOP), (x[side > 0], 0, TOP)]
+            out += [self.face(self.flat(x, (FOOT if level == 2 else 0.1, TOP), y), self.wood_, colour), self.face(end[::-side], self.wood_, colour)]
+            if level < 2:
+                out += self.plinth(x, y - 0.04, False)
+        return out
+
+    def pier(self, level, paint):
+        colour, half, y = self.k.colour(*PAINTS[paint]), 0.30, -OUT + 0.06
+        out = self.head(level, colour, half) + [self.face(self.flat((-half, half), (FOOT, TOP), y), self.wood_, colour)]
+        if level < 2:
+            out += self.plinth((-half, half), y - 0.04, True)
+            for z in ((0.20, 0.57), (0.72, 2.42)):
+                out += self.panel((0.09 - half, half - 0.09), z, y, colour, level == 0)
         return together(out)
 
-    def head(self, level, paint, long):
-        """From its left end on, so that two of them, one from each end, make any length."""
-        colour = self.k.colour(*PAINTS[paint])
-        x, lead = (0, long), self.k.colour("zinc", 0.7)
+    def head(self, level, colour, half):
+        """The board above, so far to both sides. Pieces of it lie in each other, so all have the same grain in the same place: it
+        doesn't change along the board."""
+        x, lead = (-half, half), self.k.colour("zinc", 0.7)
         if level == 2:
-            return together(self.box(x, (-OUT - 0.06, 0), (TOP, HEAD), self.wood_, colour, sees=0.85))
-        out = self.box(x, (-OUT - 0.01, 0), (TOP, 3.06), self.wood_, colour, sees=0.8)
-        out += self.box(x, (-OUT - 0.10, 0), (3.06, 3.12), self.wood_, colour, sees=0.9)
-        out += self.box(x, (-OUT - 0.115, 0), (3.12, HEAD), self.k.surface("roof_metal"), lead, sees=0.95)
+            out = self.box(x, (-OUT - 0.06, 0), (TOP, HEAD), self.wood_, colour, sees=0.85)
+        else:
+            out = self.box(x, (-OUT - 0.01, 0), (TOP, 3.06), self.wood_, colour, sees=0.8)
+            out += self.box(x, (-OUT - 0.10, 0), (3.06, 3.12), self.wood_, colour, sees=0.9)
+            out += self.box(x, (-OUT - 0.115, 0), (3.12, HEAD), self.k.surface("roof_metal"), lead, sees=0.95)
         if level == 0:
             out += self.box(x, (-OUT - 0.05, 0), (3.02, 3.06), self.wood_, colour, sees=0.75)
             out += self.box(x, (-OUT - 0.04, 0), (TOP, TOP + 0.035), self.wood_, colour, sees=0.8)
-        return together(out)
+        for corners, _ in out:
+            corners[:, 3], corners[:, 4] = 0.37, (corners[:, 1] - corners[:, 2]) / self.k.wide(self.wood_) + 4
+        return out
 
     def name(self, level, shop):
         y = -OUT - 0.075
+        lamps = [moved(self.lamp(level), (x, 0, HEAD)) for x in (-0.75, 0.75)]
         if level == 2:
-            return together([self.picture(self.flat((-1.3, 1.3), (2.59, 3.04), y - 0.02), self.prints, NAMES[shop], 1.0, 0.9)])
+            return together([*lamps, self.picture(self.flat((-1.3, 1.3), (2.59, 3.04), y - 0.02), self.prints, NAMES[shop], 1.0, 0.9)])
         colour = self.k.colour(*PAINTS[SHOPS[shop][0]])
         out = self.box((-1.3, 1.3), (y, -OUT), (2.59, 3.04), self.wood_, colour, sees=0.85)[1:]
-        return together([self.picture(self.flat((-1.3, 1.3), (2.59, 3.04), y), self.prints, NAMES[shop], 1.0, 0.9), *out])
+        return together([*lamps, self.picture(self.flat((-1.3, 1.3), (2.59, 3.04), y), self.prints, NAMES[shop], 1.0, 0.9), *out])
 
     def awning(self, level, cloth):
         """Cloth over a frame. It sags between the arms and has a waved edge. The game shows it from below too, as bright as
@@ -1009,10 +1024,8 @@ def make(k):
         shapes[f"bay_{shop}_mirrored"] = levels(f.bay, shop, True)
     for paint in PAINTS:
         shapes[f"door_{paint}"] = levels(f.door, paint)
-        for wide in (30, 60, 90):
-            shapes[f"pier_{paint}_{wide}"] = levels(f.pier, paint, wide)
-        shapes[f"head_{paint}"], shapes[f"headlong_{paint}"] = levels(f.head, paint, 3.0), levels(f.head, paint, 5.4)
+        shapes[f"pier_{paint}"] = levels(f.pier, paint)
     for cloth in CLOTHS:
         shapes[f"awning_{cloth}"] = levels(f.awning, cloth)
-    shapes["lamp"], shapes["menu"], shapes["cask"] = levels(f.lamp), levels(f.menu), levels(f.cask)
+    shapes["menu"], shapes["cask"] = levels(f.menu), levels(f.cask)
     return shapes

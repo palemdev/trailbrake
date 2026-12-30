@@ -3,13 +3,16 @@
 use super::first::First;
 use super::{plain, Screen, Step};
 use crate::game::Game;
-use ::settings::{Sheet, FIRST_DRIVE, GRAPHICS_TEST, HEADSET, MONITORS, SCREEN, WHEEL};
+use ::settings::{leave_out_photo, Sheet, FIRST_DRIVE, GRAPHICS_TEST, HEADSET, MONITORS, SCREEN, WHEEL};
 use menu::{Answer, Page};
 
 pub(super) fn page(sheet: &Sheet, game: &Game) -> Page {
     let mut page = sheet.page(&game.settings, &game.names);
     if let Some(item) = page.items.iter_mut().find(|item| item.id == GRAPHICS_TEST) {
         item.why_not = game.why_no_graphics_test().map(String::from);
+    }
+    if !game.painter.has_photo {
+        leave_out_photo(&mut page.items);
     }
     Page { subtitle: game.title(), ..page }
 }

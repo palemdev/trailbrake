@@ -1,5 +1,5 @@
 use super::super::sheet::{HEADSET, MONITORS, SCREEN};
-use super::super::{change, headset_items, monitor_items, race_items, screen_items, Names, Setting, Settings, Sheet};
+use super::super::{change, headset_items, leave_out_photo, monitor_items, race_items, screen_items, Names, Setting, Settings, Sheet};
 use super::standard;
 use input::{Control, Controls};
 use menu::{Answer, Kind, Page};
@@ -281,4 +281,20 @@ fn names_go_by_the_layout() {
     assert!(controls.assign_key(Control::Recover, true, W).is_ok());
     let names = Names::of(&controls, PadKind::Xbox, french);
     assert!(names.keys(Control::Throttle) == "Up arrow" && names.keys(Control::Recover) == "T or Z");
+}
+
+#[test]
+fn only_a_game_with_its_files_offers_photo() {
+    let mut settings = standard();
+    let mut sheet = Sheet::new();
+    sheet.answer(&Answer::Tab(1), &mut settings, false);
+    let offers = |settings: &Settings| {
+        let mut items = page(&sheet, settings).items;
+        leave_out_photo(&mut items);
+        let quality = items.into_iter().find(|item| item.label == "Quality").unwrap();
+        matches!(quality.kind, Kind::Choice { options, .. } if options.iter().any(|name| name == "Photo") && options.len() == 5)
+    };
+    assert!(!offers(&settings));
+    settings.choose(Setting::Quality, 4.0);
+    assert!(offers(&settings));
 }

@@ -53,6 +53,10 @@ impl Looks {
     pub fn has_woods(&self) -> bool {
         !self.kinds.is_empty()
     }
+
+    pub fn has_photo(&self) -> bool {
+        self.photo.is_some()
+    }
 }
 
 pub struct Painter {
@@ -115,6 +119,8 @@ pub struct Painter {
     pub watched: Option<&'static str>,
     /// That the graphics card draws with.
     pub quality: Quality,
+    /// This copy of the game has the files for the quality "photo", whatever the track.
+    pub has_photo: bool,
     /// For viewers of a race.
     captions: Captions,
     /// What the cars of the opponents are, unless they are like the session's.
@@ -188,6 +194,7 @@ impl Painter {
             shown: ("none", "none", true),
             watched: None,
             quality: Quality::Medium,
+            has_photo: false,
             captions: Captions::new(letters),
             rivals_info: None,
             effects: Effects::new(),

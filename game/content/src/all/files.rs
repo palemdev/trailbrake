@@ -399,17 +399,11 @@ fn read_images(folder: &str) -> Vec<ImageFile> {
     images
 }
 
-/// A square metre of grass changes from one shape to the next as if it were so high, in m.
-const LAWN: f64 = 1.0;
-
 fn read_plants(folder: &str, images: &[ImageFile]) -> Option<NewPlants> {
     images.iter().find(|file| file.kind == Images::Plants)?;
     let read = |name: &str| std::fs::read(format!("{folder}/../photo/{name}")).map_err(|error| error.to_string());
     let all = || {
-        let mut shapes = scenery::read_trees(&read("plants.shapes")?)?;
-        for shape in shapes.iter_mut().filter(|shape| shape.shapes[2].indices.is_empty()) {
-            shape.height = shape.height.max(LAWN);
-        }
+        let shapes = scenery::read_trees(&read("plants.shapes")?)?;
         let plants = photo::read_plants(&read("plants.places")?, shapes.len())?;
         let tree = |&photo::Plant { kind, foot, turn, size, brightness }: &photo::Plant| view::Tree { kind, foot, turn, size, tint: [brightness; 3] };
         Ok(NewPlants { shapes, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, length: plants.length })

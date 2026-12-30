@@ -148,7 +148,8 @@ fn the_shader_hears_of_the_rain_and_the_windscreen() {
     now.body.velocity = vec3(30.0, 0.0, 40.0);
     for weather in [Weather::Dry, Weather::Damp] {
         viewer.set_sky(15.0, weather);
-        assert!(look(&mut viewer, &now, FRAME).camera.light.rain == [0.0; 4]);
+        let [time, rest @ ..] = look(&mut viewer, &now, FRAME).camera.light.rain;
+        assert!(time < 0.0 && rest == [0.0; 3]);
     }
     viewer.set_sky(15.0, Weather::Rain);
     let rain = |viewer: &mut Viewer, now: &Snapshot| look(viewer, now, FRAME).camera.light.rain;

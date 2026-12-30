@@ -289,6 +289,9 @@ pub struct NewPhoto {
     pub are_all: bool,
     /// `Images::SCANS` are surfaces.
     pub has_scans: bool,
+    /// See `photo::Plants`.
+    pub map: u16,
+    pub glazed: [u16; 2],
     /// The sum of the parts of the scenery that something better stands in for: `scenery::Part`.
     pub left_out: u16,
     /// Of the track, in m.
@@ -439,11 +442,19 @@ fn read_photo(folder: &str, file: &str, length: f64) -> Option<NewPhoto> {
         } else {
             sheets
         };
+        // The shares and the colours of one tile, or of four.
+        let of_map = (sheets.layers as usize).saturating_sub(plants.map as usize);
+        if plants.map != 0 && of_map != 2 && of_map != 8 {
+            return Err(format!("plants.places: its map of the land would have {of_map} sheets, and not 2 or 8"));
+        }
+        if (plants.glazed[0] + plants.glazed[1]) as u32 > sheets.layers {
+            return Err(String::from("plants.places: it has sheets with panes that aren't in plants.images"));
+        }
         if (plants.length - length).abs() >= 0.5 {
             return Err(format!("plants.places: it is for a track of {:.1} m, and this one has {length:.1}", plants.length));
         }
         let tree = |&photo::Plant { kind, foot, turn, size, brightness }: &photo::Plant| view::Tree { kind, foot, turn, size, tint: [brightness; 3] };
-        Ok(NewPhoto { sheets, shapes, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, has_scans: plants.has_scans, left_out: plants.left_out | if plants.has_scans { scenery::Part::PLAIN } else { 0 }, length })
+        Ok(NewPhoto { sheets, shapes, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, has_scans: plants.has_scans, map: plants.map, glazed: plants.glazed, left_out: plants.left_out | if plants.has_scans { scenery::Part::PLAIN } else { 0 }, length })
     };
     all().map_err(|error: String| complain(&format!("nothing for the best quality from {folder}/{error}"))).ok()
 }
@@ -494,6 +505,9 @@ mod tests {
         let row = |length: f32, has_scans: f32| [-1.0, length, 1.0, has_scans, 0.0, 0.0, 0.0, 0.0];
         write(&format!("{content}/photo/one"), 12, row(1000.0, 0.0));
         write(&format!("{content}/photo/two"), 13, row(2000.0, 1.0));
+        let with_map = |map: f32| [-1.0, 5000.0, 1.0, 1.0, 0.0, map, 0.0, 0.0];
+        write(&format!("{content}/photo/map"), 15, with_map(61.0));
+        write(&format!("{content}/photo/short"), 15, with_map(60.0));
         write(&format!("{content}/photo/damaged"), 11, row(3000.0, 1.0));
         write(&format!("{content}/photo/full"), 81, row(4000.0, 1.0));
         assert!(read_photo(&images, "two.track", 2000.0).is_none());
@@ -505,6 +519,7 @@ mod tests {
         assert!(one.sheets.layers == 12 && !one.has_scans && one.trees.len() == 1 && one.trees[0].foot.x == 1000.0);
         let two = read_photo(&images, "two.track", 2000.0).unwrap();
         assert!(two.sheets.layers == 61 && two.has_scans && two.trees[0].foot.x == 2000.0);
+        assert!(two.map == 0 && read_photo(&images, "map.track", 5000.0).unwrap().map == 61 && read_photo(&images, "short.track", 5000.0).is_none());
         // The shared ones are in the middle.
         for (sheet, expected) in [(0, 7), (11, 7), (12, 9), (59, 9), (60, 7)] {
             assert!(two.sheets.blocks()[sheet * 48..(sheet + 1) * 48].iter().all(|byte| *byte == expected));

@@ -2,10 +2,9 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
-## A track like a photo, opponents that fight, and falling rain
+## A track like a photo, and falling rain
 
 - **The Falkenbruchring almost like a photo:** choose the quality "Photo" in Settings, Display. It needs a strong graphics card, and looks best on a dry afternoon. The other two tracks look as before. The download is about three times as large now.
-- **The computer's drivers race harder,** against each other and against you: closer together, side by side, and they attack and defend more firmly. Races against them that you recorded before can't be watched any more.
 - **Rain falls,** with spray behind the cars, drops on the windows, a wiper and its sound. Steering in the wet is easier with a gamepad, keyboard or mouse, and the rain tyres of the GT3 and the touring car hold better. Their best laps in the wet start again.
 - **Smoke, dust and rubber marks** show where a tyre locked, spun or left the road.
 - **The Möwenkai has a city, a castle, a port, a shipyard and a promenade now.**
@@ -14,7 +13,7 @@ Each release has a section here, the newest first, written for the people who te
 - **A first drive for newcomers:** one easy lap that explains everything, one corner, and a slow ghost to catch. It is in Settings, Driving, too.
 - Everybody needs the new version to play together, servers too.
 
-I'd like to know: does "Photo" run smoothly, and with which graphics card? And are the computer's drivers fun to fight, or do they hit you?
+I'd like to know: does "Photo" run smoothly, and with which graphics card? And how does the car feel in the rain?
 
 ## Race weekends, a wet track, and driving at night
 

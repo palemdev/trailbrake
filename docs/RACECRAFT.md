@@ -353,7 +353,7 @@ Tried and dropped: reckoning that a person on the brakes goes on with that for 0
 
 They changed for opponents too where the driving did: closing the door on one 9 m behind is no longer dear, only on one 4.5 m behind, and they don't defend against each other.
 
-**Still open, before the next release:** `rude` (whoever brakes, and in "Stands" whoever is about to stop, 4 of 8 trials each), `strangers` and the 1 contact a race of `limits` break in the full `tools/check_races`. The owner decides on them then, with the numbers of every car on every track. The GT3 on the Möwenkai still hits a person hard from behind, nearly twice a race. The touring car there touches another opponent at 1.5 m/s in one of 12 `starts` behind a car that stands. On 2026-12-30 the owner decided to skip the full `tools/check_races` for the release that brings these drivers, and only for that one. The limits stay as they are, and what they miss counts as known until the next release.
+**Still open:** `rude` (whoever brakes, and in "Stands" whoever is about to stop, 4 of 8 trials each), `strangers` and the 1 contact a race of `limits` break in the full `tools/check_races`. The GT3 on the Möwenkai still hits a person hard from behind, nearly twice a race. The touring car there touches another opponent at 1.5 m/s in one of 12 `starts` behind a car that stands. On 2026-12-30 the owner decided to skip the full `tools/check_races` for the release that brings these drivers, and only for that one. The limits stay as they are, and what they miss counts as known until the release after it. Before that one, the owner decides on them with the numbers of every car on every track.
 
 ### What the inside costs
 

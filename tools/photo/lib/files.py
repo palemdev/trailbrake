@@ -18,7 +18,7 @@ GROUND, OWN = 12, 60
 WATER, GRASS, EARTH, GRAVEL, TAR = 0, 8, 9, 10, 11
 
 # What the game takes: game/scenery/src/all/shapes.rs, game/photo/src/all/plants.rs and FORMATS.md.
-MOST_SHEETS, MOST_KINDS, MOST_CORNERS, MOST_BYTES, MOST_PLACES = 128, 128, 100_000, 20_000_000, 200_000
+MOST_SHEETS, MOST_KINDS, MOST_CORNERS, MOST_BYTES, MOST_PLACES = 128, 512, 100_000, 60_000_000, 200_000
 
 CORNER = np.dtype([("place", "<f4", 3), ("uv", "<u2", 2), ("normal", "i1", 3), ("sees", "u1"), ("colour", "u1", 3), ("what", "u1")])
 

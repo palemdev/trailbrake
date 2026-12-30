@@ -1,0 +1,20 @@
+#!/bin/bash
+# Compiles the programs that tools/photo/build needs, with stock Rust: export, pack and join.
+#
+#   tools/photo/compile OUT
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+[ $# = 1 ] || { sed -n '2,4s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+out=$1
+mkdir -p "$out"
+rustc=$(rustup which --toolchain 1.100.1 rustc 2> /dev/null) || rustc=rustc
+STOCK=(--edition 2024 -C opt-level=3 -L "$out" --out-dir "$out")
+below=()
+for entry in elementary:sim/elementary math:sim/math tb_types:types tb_text:text track:sim/track scenery:game/scenery; do
+    "$rustc" "${STOCK[@]}" ${below[@]+"${below[@]}"} -A dead_code --crate-type rlib --crate-name "${entry%%:*}" "${entry#*:}/src/stock.rs"
+    below+=(--extern "${entry%%:*}=$out/lib${entry%%:*}.rlib")
+done
+for entry in export:tools/photo/export.rs join:tools/photo/join.rs pack:tools/images/pack.rs; do
+    "$rustc" "${STOCK[@]}" "${below[@]}" --crate-name "${entry%%:*}" "${entry#*:}" &
+done
+wait -n && wait -n && wait -n

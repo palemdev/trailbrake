@@ -43,7 +43,7 @@ The owner's decision of 2026-12-28 is that the agent gets lots of freedom. Three
 
 | Block | What it shows | Where its numbers come from |
 |---|---|---|
-| `text` | A heading and a paragraph, up to 600 characters | The agent |
+| `text` | A heading and a text of up to 600 characters in up to 12 lines | The agent |
 | `numbers` | Up to four large values, each with a label and a small line, such as "28 m too early" | The agent |
 | `chart` | Up to four curves over the place on the track, of any channel, or the gap in time. The corners are named below it, and places can be marked, such as "brake here". | Laps and attempts |
 | `bars` | One bar for each thing, such as the time lost in each corner, or the lowest speed of each attempt | The agent, or the attempts |

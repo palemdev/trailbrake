@@ -29,6 +29,7 @@ fn blocks() -> Vec<Block> {
     let bar = |value: f64| Bar { label: "W".repeat(24), value, text: "W".repeat(12), tone: Tone::Good };
     vec![
         Block::Text { title: "W".repeat(60), text: "W".repeat(600) },
+        Block::Text { title: String::new(), text: vec!["W".repeat(49); 12].join("\n") },
         Block::Numbers(vec![number; 4]),
         Block::Chart(chart(3)),
         Block::Chart(chart(1)),

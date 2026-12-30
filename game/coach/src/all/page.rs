@@ -17,6 +17,9 @@ pub const MOST_SPANS: usize = 60;
 pub const MOST_ROWS: usize = 12;
 pub const MOST_COLUMNS: usize = 6;
 
+/// Of a text, as the agent has broken it.
+pub const MOST_LINES: usize = 12;
+
 /// In characters.
 pub const LONGEST_TITLE: usize = 60;
 pub const LONGEST_TEXT: usize = 600;
@@ -40,6 +43,7 @@ pub struct Page {
 /// Below each other, in this order. Titles may be empty.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
+    /// Its lines have `\n` between them. Each may still take several on the page.
     Text { title: String, text: String },
     /// Large, beside each other.
     Numbers(Vec<Number>),
@@ -189,7 +193,9 @@ impl Page {
             match block {
                 Block::Text { title, text } => {
                     to.words(&section, "title", title);
-                    to.words(&section, "text", text);
+                    for (i, line) in text.split('\n').enumerate() {
+                        to.words(&section, &format!("text_{}", i + 1), line);
+                    }
                 }
                 Block::Numbers(numbers) => {
                     for (i, Number { value, label, detail, tone }) in numbers.iter().enumerate() {
@@ -355,7 +361,21 @@ fn block(from: &mut Reader<'_>, section: &str) -> Block {
             Block::Bars { title, rows }
         }
         4 => table(from, section),
-        _ => Block::Text { title: words_if(from, section, "title", LONGEST_TITLE), text: words(from, section, "text", LONGEST_TEXT) },
+        _ => {
+            let title = words_if(from, section, "title", LONGEST_TITLE);
+            let mut lines = Vec::new();
+            for i in numbered(from, section, "text", MOST_LINES) {
+                lines.push(words(from, section, &format!("text_{i}"), LONGEST_TEXT));
+            }
+            let text = lines.join("\n");
+            let count = text.chars().count();
+            if lines.is_empty() {
+                refuse(from, section, "kind", "is text, but there is no `text_1`");
+            } else if count > LONGEST_TEXT {
+                refuse(from, section, &format!("text_{}", lines.len()), &format!("makes {count} characters together, and {LONGEST_TEXT} have room"));
+            }
+            Block::Text { title, text }
+        }
     }
 }
 

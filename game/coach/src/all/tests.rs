@@ -187,7 +187,8 @@ cell_2_1 = 10
 
 [block 5]
 kind = text
-text = One hard push.
+text_1 = One hard push.
+text_2 = Then let go.
 ";
 
 #[test]
@@ -199,7 +200,7 @@ fn a_page_is_read_and_written() {
     assert!(numbers[0].detail.is_empty() && numbers[1].detail == "of 0.33 s" && numbers[1].tone == Tone::Quiet);
     assert!(chart.lanes.len() == 1 && chart.lanes[0].curves[1].values == [197.0, 97.0] && chart.lanes[0].curves[1].from == 10.0);
     assert!(chart.spans[0].from == -20.0 && chart.marks[0].place == 88.0 && chart.drives[1].tone == Tone::Other);
-    assert!(bars[0].value == -0.31 && rows[1] == ["10", ""] && title.is_empty() && text == "One hard push.");
+    assert!(bars[0].value == -0.31 && rows[1] == ["10", ""] && title.is_empty() && text == "One hard push.\nThen let go.");
     assert!(Plan::read(&plan.text()).unwrap() == plan);
 }
 
@@ -210,8 +211,11 @@ fn a_wrong_page_is_refused_with_its_block() {
     let changes = [
         ("title = Kanzel: brake later", "", "[page] lacks `title`"),
         ("title = Kanzel: brake later", &format!("title = {long}"), "in [page], `title` has 61 characters, and 60 have room"),
-        ("text = One hard push.", &format!("text = {longer}"), "in [block 5], `text` has 601 characters"),
-        ("text = One hard push.", "text = One \u{1f600} push.", "which the game's letters lack"),
+        ("text_1 = One hard push.", &format!("text_1 = {longer}"), "in [block 5], `text_1` has 601 characters"),
+        ("text_1 = One hard push.", &format!("text_1 = {}", "y".repeat(590)), "`text_2` makes 603 characters together"),
+        ("text_1 = One hard push.\ntext_2 = Then let go.", "", "there is no `text_1`"),
+        ("text_2 = Then let go.", "text_3 = Then let go.", "text_3"),
+        ("text_1 = One hard push.", "text_1 = One \u{1f600} push.", "which the game's letters lack"),
         ("kind = text", "kind = film", "kind"),
         ("[block 5]", "[block 6]", "block 6"),
         ("tone_2 = quiet", "tone_2 = pink", "tone_2"),

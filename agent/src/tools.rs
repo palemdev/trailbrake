@@ -500,7 +500,7 @@ impl Desk {
             }
             Which::Attempt { exercise, number, beside } => (exercise, *number, *beside),
         };
-        let name = exercise.clone().or_else(|| self.last_exercise()).ok_or(String::from("There is no exercise yet, so there are no attempts. A chart can show laps."))?;
+        let name = exercise.clone().or_else(|| self.running_or_last()).ok_or(String::from("There is no exercise yet, so there are no attempts. A chart can show laps."))?;
         let plan = Plan::read(&self.disk.text(&PLAN, &format!("{FOLDER}/{name}"))).map_err(|_| format!("There is no exercise {}.", plain(&name)))?;
         if plan.track != track.name || plan.car != car {
             return Err(format!("The exercise {name} was on {} with {}, and the player is on {} with {} now.", plan.track, plan.car, track.name, car));
@@ -534,8 +534,7 @@ impl Desk {
         let is_for_review = from.is_on("review")?.unwrap_or(false);
         let name = match from.words("exercise")? {
             Some(name) => name,
-            // The newest one may be refused, or wait for the end of the one that the player drives.
-            None => self.game().filter(|_| is_for_review).and_then(|now| now.running).map(|(name, _)| name).or_else(|| self.last_exercise()).ok_or(String::from("There is no exercise yet."))?,
+            None => if is_for_review { self.running_or_last() } else { self.last_exercise() }.ok_or(String::from("There is no exercise yet."))?,
         };
         let (attempt, other) = (from.whole("attempt", 0.0, 1e6)?, from.whole("other", 0.0, 1e6)?);
         let wait = from.number("wait", 0.0, MOST_WAITING)?.unwrap_or(0.0);
@@ -588,6 +587,11 @@ then `say` in one or two sentences what to do differently. With `show_page` you 
             text.push_str(&look(track, &mut one, other.as_mut(), &from, true)?);
         }
         Ok(text)
+    }
+
+    /// The newest one may be refused, or wait for the end of the one that the player drives.
+    fn running_or_last(&self) -> Option<String> {
+        self.game().and_then(|now| now.running).map(|(name, _)| name).or_else(|| self.last_exercise())
     }
 
     /// One with an exercise in it, and not just words.

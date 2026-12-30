@@ -260,7 +260,7 @@ fn a_goal_brings_a_review_and_then_the_next_exercise() {
 fn a_page_waits_until_it_is_opened() {
     let (mut trainer, mut program) = (trainer("stay"), Program::default());
     trainer.agent.is_on = true;
-    let page = || Plan::read("[practice]\nversion = 1\ntrack = other\ncar = other\n[page]\ntitle = Look\n[block 1]\nkind = text\ntext = Later.\n").unwrap();
+    let page = || Plan::read("[practice]\nversion = 1\ntrack = other\ncar = other\n[page]\ntitle = Look\n[block 1]\nkind = text\ntext_1 = Later.\n").unwrap();
     let now = Now::read("");
     trainer.agent.take_plan(&mut program, String::from("one"), page(), &now);
     program.is_reviewing = true;

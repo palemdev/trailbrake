@@ -97,6 +97,21 @@ fn a_piece_that_a_drive_lacks_is_left_out() {
     assert!(refused.contains("Attempt 1 has nothing from 600 m to 700 m. It goes from 100 m to 400 m"), "{refused}");
 }
 
+/// The game may have refused the newest one, or keep it for later.
+#[test]
+fn attempts_are_those_of_the_exercise_that_runs() {
+    let mut player = with_attempts("running");
+    fs::write(format!("{}/practice/b.exercise", player.folder), ordered(WISH).unwrap().text()).unwrap();
+    let one = r#"{"kind":"chart","channels":["speed"],"drives":[{"attempt":1}]}"#;
+    assert!(player.ask("show_page", &block(one)).unwrap_err().contains("hasn't answered b yet"));
+    // Named once, it is meant for all.
+    let both = r#"{"kind":"chart","channels":["speed"],"drives":[{"attempt":2,"exercise":"a"},{"attempt":0}]}"#;
+    assert!(chart(&mut player, both).lanes[0].curves[1].from == 0.0);
+    let now = Now { time: TIME, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), weather: Weather::Dry, is_mph: false, is_agent_on: true, running: Some((String::from("a"), 1)) };
+    fs::write(format!("{}/practice/game.txt", player.folder), now.text()).unwrap();
+    assert!(chart(&mut player, one).drives[0].name == "Attempt 1, 9.840 s");
+}
+
 #[test]
 fn laps_are_shown_from_line_to_line_and_in_the_players_unit() {
     let mut player = Player::new("page-laps");
@@ -130,12 +145,12 @@ fn all_other_blocks_become_what_the_agent_wrote() {
         {"kind":"numbers","items":[{"value":28,"label":"m too early"},{"value":"0.31 s","label":"lost","detail":"by the exit","tone":"bad"}]},
         {"kind":"bars","title":"Lost","items":[{"label":"Kanzel","value":0.25},{"label":"Kehre","value":-0.1,"text":"-0.10 s","tone":"good"}]},
         {"kind":"table","columns":["Corner",2],"rows":[["Kanzel",81.5],["","-"]]},
-        {"kind":"text","text":"One\n hard push."}]}"#);
+        {"kind":"text","text":"1. One  hard push.\n\n 2. Let go. \n"}]}"#);
     assert_eq!(page.title, "Brake later - here's why");
     let [Block::Numbers(numbers), Block::Bars { rows, .. }, Block::Table { columns, rows: cells, .. }, Block::Text { text, title }] = &page.blocks[..] else { panic!("{page:?}") };
     assert!(numbers[0].value == "28" && numbers[0].tone == Tone::You && numbers[1].tone == Tone::Bad && numbers[1].detail == "by the exit");
     assert!(rows[0].text == "0.25" && rows[1].value == -0.1 && rows[1].text == "-0.10 s");
-    assert!(columns[1] == "2" && cells[0][1] == "81.5" && cells[1][0].is_empty() && text == "One hard push." && title.is_empty());
+    assert!(columns[1] == "2" && cells[0][1] == "81.5" && cells[1][0].is_empty() && text == "1. One hard push.\n2. Let go." && title.is_empty());
 }
 
 #[test]
@@ -145,6 +160,8 @@ fn a_wrong_page_is_refused_with_its_reason() {
         (r#"{"kind":"picture"}"#, "`blocks[0].kind` has to be text, numbers"),
         (r#"{"text":"A"}"#, "`blocks[0].kind` has to be"),
         (r#"{"kind":"text"}"#, "`blocks[0].text` is missing"),
+        (r#"{"kind":"text","text":" \n "}"#, "`blocks[0].text` is empty"),
+        (r#"{"kind":"text","text":"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13"}"#, "has 13 lines, and 12 have room"),
         (r#"{"kind":"text","text":"Good 🙂"}"#, "`blocks[0].text` has the sign 🙂"),
         (r##"{"kind":"text","text":"# One"}"##, "signs that a file can't hold"),
         (r#"{"kind":"text","text":"A","items":[]}"#, "There is no `blocks[0].items`"),

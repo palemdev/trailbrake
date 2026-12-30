@@ -3,7 +3,7 @@
 
 use coach::page::{
     shown, Bar, Block, Chart, Curve, Drive as Named, Lane, Mark, Number, Page, Span, Tone, LONGEST_LABEL, LONGEST_MARK, LONGEST_TEXT, LONGEST_TITLE,
-    LONGEST_VALUE, MOST_BLOCKS, MOST_COLUMNS, MOST_DRIVES, MOST_LANES, MOST_MARKS, MOST_NUMBERS, MOST_ROWS, MOST_SPANS, WIDEST_TABLE,
+    LONGEST_VALUE, MOST_BLOCKS, MOST_COLUMNS, MOST_DRIVES, MOST_LANES, MOST_LINES, MOST_MARKS, MOST_NUMBERS, MOST_ROWS, MOST_SPANS, WIDEST_TABLE,
 };
 use coach::corners_within;
 use json::Json;
@@ -67,7 +67,7 @@ pub fn page(arguments: &Json, track: &TrackFile, is_mph: bool, mut find: impl Fn
         blocks.push(match kind {
             "text" => {
                 let from = of(&["kind", "title", "text"])?;
-                Block::Text { title: heading(&from)?, text: needed(&from, "text", LONGEST_TEXT)? }
+                Block::Text { title: heading(&from)?, text: lines(&from)? }
             }
             "numbers" => numbers(&of(&["kind", "items"])?)?,
             "chart" => Block::Chart(chart(&of(&["kind", "title", "channels", "drives", "from", "to", "marks"])?, track, is_mph, &mut find)?),
@@ -97,6 +97,23 @@ fn optional(from: &Arguments<'_>, name: &str, most: usize) -> Result<Option<Stri
 
 fn needed(from: &Arguments<'_>, name: &str, most: usize) -> Result<String, String> {
     from.needed(name, optional(from, name, most)?.filter(|words| !words.is_empty()))
+}
+
+/// A text whose lines stay as the agent has broken it, such as the steps of a list.
+fn lines(from: &Arguments<'_>) -> Result<String, String> {
+    let text = from.needed("text", from.words("text")?)?;
+    let at = from.path("text");
+    let mut lines = Vec::new();
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        lines.push(read(&at, &Json::of(line), LONGEST_TEXT)?);
+    }
+    let (count, text) = (lines.len(), lines.join("\n"));
+    match text.chars().count() {
+        0 => Err(format!("`{at}` is empty.")),
+        long if long > LONGEST_TEXT => Err(format!("`{at}` has {long} characters, and {LONGEST_TEXT} have room.")),
+        _ if count > MOST_LINES => Err(format!("`{at}` has {count} lines, and {MOST_LINES} have room.")),
+        _ => Ok(text),
+    }
 }
 
 fn heading(from: &Arguments<'_>) -> Result<String, String> {
@@ -159,6 +176,16 @@ fn drives(from: &Arguments<'_>) -> Result<Vec<(Which, Option<Tone>)>, String> {
             _ => return Err(format!("`{}` needs either `lap`, or `attempt` and perhaps `exercise`.", from.path(&format!("drives[{at}]")))),
         };
         drives.push((which, tone(&one)?));
+    }
+    // An agent that names the exercise once means it for all.
+    let named = drives.iter().find_map(|(which, _)| match which {
+        Which::Attempt { exercise, .. } => exercise.clone(),
+        Which::Lap(_) => None,
+    });
+    for (which, _) in &mut drives {
+        if let Which::Attempt { exercise, .. } = which {
+            *exercise = exercise.take().or_else(|| named.clone());
+        }
     }
     // Two attempts may have had different starts, and 0 is the first drive from that of the attempt beside it.
     let attempts: Vec<(Option<String>, u32)> = drives.iter().filter_map(|(which, _)| match which {
@@ -316,8 +343,8 @@ pub fn page_schema() -> Json {
     ]);
     let drive = schema("", &[], vec![
         ("lap", words("Name of a kept lap.")),
-        ("attempt", whole("In place of a lap: number of an attempt. 0 is the first drive from the same start.")),
-        ("exercise", words("Of the attempt. Left out, it is the last one.")),
+        ("attempt", whole("In place of a lap: number of an attempt. 0 is the first drive from the same start, which the player sees as the computer.")),
+        ("exercise", words("Of the attempt. Left out, it is that of the chart's other attempts, or else the one that the player drives now or drove last.")),
         ("tone", words("Left out, the first drive is you and the last one is other.")),
     ]);
     let mark = schema("", &["place", "text"], vec![("place", number("In m along the track.")), ("text", words("Up to 24 characters, such as: Brake here."))]);
@@ -326,7 +353,7 @@ pub fn page_schema() -> Json {
     let block = schema("", &["kind"], vec![
         ("kind", words(kinds)),
         ("title", words("Its heading, up to 60 characters. Not for numbers.")),
-        ("text", words("Of a text: one paragraph, up to 600 characters.")),
+        ("text", words("Of a text: up to 600 characters in up to 12 lines. A chart counts its metres from its left edge, and the player sees no other places, so say where something is by the corner or by a mark of the chart.")),
         ("items", list(item, "Of numbers, up to 4, or of bars, up to 12.")),
         ("channels", list(text(), &format!("Of a chart: 1 to 3, each with curves of its own below each other. The gap is the time that each drive loses to the last one. There are {}.", channels.join(", ")))),
         ("drives", list(drive, "Of a chart: 1 to 4. The game writes their names and times beside the curves. For a comparison, the player's comes first and the better one last.")),

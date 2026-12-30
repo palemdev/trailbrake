@@ -90,7 +90,7 @@ impl Reader {
     /// The button for the next sheet, if there are several.
     pub(super) fn turning(&self, id: Id, shelf: Option<&Shelf>) -> Option<Item> {
         let kept = self.present(shelf).filter(|kept| kept.sheets > 1)?;
-        Some(Item::button(id, &format!("Next sheet   {} of {}", self.sheet + 1, kept.sheets)).with_help("This page of your coach's goes on there."))
+        Some(Item::button(id, &format!("Next sheet   {} of {}", self.sheet + 1, kept.sheets)).with_help("This page has more than one sheet. After the last one comes the first again."))
     }
 }
 

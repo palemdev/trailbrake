@@ -15,7 +15,7 @@ const VALUE: f64 = 32.0;
 pub(super) const HEADED: f64 = 34.0;
 const LINE: f64 = 25.0;
 /// More than the longest paragraph has, also where the board is narrow.
-const MOST_LINES: usize = 20;
+const MOST_LINES: usize = 28;
 
 const VALUE_LINE: f64 = 44.0;
 const LABEL_LINE: f64 = 21.0;

@@ -57,6 +57,7 @@ pub struct Board {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
     /// Either may be empty.
+    /// With `\n` where a line has to end.
     Text { title: String, text: String },
     /// Large, beside each other.
     Numbers(Vec<Number>),

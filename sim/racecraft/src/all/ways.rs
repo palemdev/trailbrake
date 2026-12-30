@@ -126,6 +126,8 @@ const CUT_TIME: f64 = 0.6;
 /// It may go in front of an opponent with so many m from its tail to their nose, and so many more for each m/s that they are
 /// quicker.
 const DOOR: (f64, f64) = (1.0, 0.6);
+/// But only at more than so many m/s. At a start behind a car that stood, they shut each other in until some got stuck.
+const DOOR_SPEED: f64 = 30.0;
 /// How far ahead a car looks to see if its braking has begun, in s.
 const BRAKES_SOON: f64 = 0.5;
 /// What it costs for each m/s to have to brake harder than `Form::gentle` for the car that one moves behind.
@@ -967,7 +969,7 @@ impl Desk {
                 // An opponent (or racing person) behind has to look out for itself, so we hold our own line and
                 // defending lane instead of jumping out of their way for free.
                 // So does one who isn't beside it yet when it closes the door.
-                let closes = rival.gap < -(length + DOOR.0 + DOOR.1 * (rival.speed - own.speed).max(0.0));
+                let closes = own.speed > DOOR_SPEED && rival.gap < -(length + DOOR.0 + DOOR.1 * (rival.speed - own.speed).max(0.0));
                 let looks_out = (is_kept || closes) && !rival.future.is_guess && !rival.laps && rival.gap < -0.6 * length;
                 // Compare against this way at the rival's station, not our own offset far back around a bend.
                 // Never treat a wrong-way or standing car as `same_lane`, otherwise head-on steps skip `CLASH`.

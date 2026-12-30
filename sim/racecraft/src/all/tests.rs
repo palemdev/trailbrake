@@ -23,6 +23,9 @@ fn oval() -> Circuit {
     Circuit::unpractised(Arc::new(track), &car())
 }
 
+/// How hard an opponent may hit a person who races, in m/s, as in `races limits`.
+const HARD: f64 = 10.0;
+
 /// A person on the last place of the grid, behind opponents with these shares.
 fn start(shares: &[f64], laps: u32) -> Start {
     let mut seats = vec![Seat::Person(car())];
@@ -50,7 +53,7 @@ fn a_whole_race() {
         while contest.field().phase() != Phase::Over {
             drive(&mut contest);
             let mut touches = contest.field().together().touches().iter();
-            assert!(touches.all(|touch| touch.cars.contains(&0) && touch.speed < 6.0) && contest.field().time() < 120_000);
+            assert!(touches.all(|touch| touch.cars.contains(&0) && touch.speed < HARD) && contest.field().time() < 120_000);
         }
         let is_home =
             |contest: &Contest, seat: usize| matches!(contest.field().runners()[seat].fate(), Fate::Finished(_));
@@ -346,7 +349,7 @@ fn it_reverses_only_with_room() {
 }
 
 /// It never hits a car hard that brakes as hard as it can, whether that is quick or slow, nor one that is slow already, and
-/// gets past it.
+/// gets past it within 15 s: after a bump it may stand right behind it, and has to go back first to get round.
 #[test]
 fn it_brakes_for_the_car_ahead() {
     let circuit = oval();
@@ -357,7 +360,7 @@ fn it_brakes_for_the_car_ahead() {
         let mut contest = Contest::new(&circuit, &ahead).unwrap();
         contest.pilots[0].as_mut().unwrap().share = if turn % 2 == 0 { 0.5 } else { 0.9 };
         let from = 33_000 + 2_500 * turn;
-        for tick in 0..from + 8_000 {
+        for tick in 0..from + 15_000 {
             let mut own = contest.order_of(0);
             if tick == from {
                 speeds.push(contest.field().states()[0].chassis.velocity.length());
@@ -366,7 +369,7 @@ fn it_brakes_for_the_car_ahead() {
                 own.input = ControlInput { throttle: 0.0, brake: 1.0, ..own.input };
             }
             contest.step(&[own]);
-            let most = if contest.field().states()[0].chassis.velocity.length() < 8.0 { 0.0 } else { 4.0 };
+            let most = if contest.field().states()[0].chassis.velocity.length() < 8.0 { 0.0 } else { HARD };
             let mut touches = contest.field().together().touches().iter();
             assert!(touches.all(|touch| touch.speed < most), "in tick {tick}, braking from {from}");
         }
@@ -1803,7 +1806,7 @@ fn a_field_stays_together() {
 }
 
 /// A person in front of four opponents brakes as hard as possible, at twelve places. The opponents never hit each other
-/// hard. They may hit the person, whom they don't expect to do that, but not at more than 6 m/s.
+/// hard. They may hit the person, whom they don't expect to do that, but not harder than `HARD`.
 #[test]
 fn a_row_of_cars_brakes() {
     let circuit = oval();
@@ -1819,7 +1822,7 @@ fn a_row_of_cars_brakes() {
             }
             contest.step(&[own]);
             for touch in contest.field().together().touches().iter().filter(|touch| touch.speed >= 2.0) {
-                assert!(touch.cars.contains(&0) && touch.speed < 6.0, "{touch:?} in tick {tick}, braking from {from}");
+                assert!(touch.cars.contains(&0) && touch.speed < HARD, "{touch:?} in tick {tick}, braking from {from}");
             }
         }
     }

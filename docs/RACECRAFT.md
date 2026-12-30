@@ -313,7 +313,7 @@ None of them went in. What makes the opponents harder to pass comes with the gri
 
 ### The aggressive prototype
 
-Built on 2026-12-30 on the branch `racecraft-aggressive`. The owner approved the second version below the same day. They wanted opponents who don't brake for a person, turn in, and may cause a crash. So a person who races gets no room as a present (`Rival::is_fought`). That is anybody at more than 8 m/s who drives the right way round and doesn't slide. Whoever laps an opponent still gets room. Among themselves the opponents still give each other room and brake for each other, but three things have changed: they dive past each other, don't defend against each other, and may close the door on one who isn't beside them yet.
+Built on 2026-12-30 on the branch `racecraft-aggressive`. The owner approved the second version below the same day. They wanted opponents who don't brake for a person, turn in, and may cause a crash. So a person who races gets no room as a present (`Rival::is_fought`). That is anybody at more than 8 m/s who drives the right way round and doesn't slide. Whoever laps an opponent still gets room. Among themselves the opponents still give each other room and brake for each other, but three things have changed: they dive past each other, don't defend against each other, and may close the door on one who isn't beside them yet, at more than 30 m/s (`DOOR_SPEED`).
 
 - **Beside a person it doesn't lift,** and turns in as if nobody were there.
 - **Behind a person it brakes only for their bumper,** as late as it can, and in the first version it always pushed a little.
@@ -353,7 +353,7 @@ Tried and dropped: reckoning that a person on the brakes goes on with that for 0
 
 They changed for opponents too where the driving did: closing the door on one 9 m behind is no longer dear, only on one 4.5 m behind, and they don't defend against each other.
 
-**Still open, before the next release:** `rude` (whoever brakes, and in "Stands" whoever is about to stop, 4 of 8 trials each), `strangers` and the 1 contact a race of `limits` break in the full `tools/check_races`. The owner decides on them then, with the numbers of every car on every track. The GT3 on the Möwenkai still hits a person hard from behind, nearly twice a race.
+**Still open, before the next release:** `rude` (whoever brakes, and in "Stands" whoever is about to stop, 4 of 8 trials each), `strangers` and the 1 contact a race of `limits` break in the full `tools/check_races`. The owner decides on them then, with the numbers of every car on every track. The GT3 on the Möwenkai still hits a person hard from behind, nearly twice a race. The touring car there touches another opponent at 1.5 m/s in one of 12 `starts` behind a car that stands.
 
 ### What the inside costs
 

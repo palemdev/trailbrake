@@ -187,6 +187,12 @@ impl Lot {
     }
 
     fn dice(&self, use_of: u64) -> f64 {
+        // Scans: about as far from the neighbours as can be, so that two of five, side by side in a list, never come three times
+        // in a row, and one of three never twice. The steps are the golden section and the root of 2.
+        if let 58 | 59 = use_of {
+            let step = if use_of == 58 { 0.618_034 } else { 0.414_214 };
+            return (dice(0, self.row, use_of) + step * self.index as f64).fract();
+        }
         let who = match use_of {
             11 | 12 => self.kin[0],
             13 | 14 => self.kin[1],

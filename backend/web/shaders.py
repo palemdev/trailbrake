@@ -16,6 +16,15 @@ if sys.argv[1:] == ['--check']:
         made = sorted(Path(folder).iterdir())
         said = [subprocess.run(['glslangValidator', path], capture_output=True, text=True) for path in made]
     wrong = [one.stdout for one in said if one.returncode]
+    # With a block that is smaller than the shaders' one, WebGL draws nothing of the world.
+    here = Path(__file__).resolve().parent
+    def fields(text, begin, end):
+        text = re.sub(r'//.*', '', text.split(begin)[1].split(end)[0])
+        return re.findall(r'(\w+)(?:\[\w+\])*\s*[,;]', text)
+    theirs = fields((here.parent/'shaders/light.glsl').read_text(), 'uniform Frame {', '} frame;')
+    ours = fields((here/'gfx_web.c').read_text().split('} Level;')[1], 'typedef struct {', '} Block;')
+    if theirs != ours:
+        wrong.append(f'shaders.py: `Block` in gfx_web.c is {ours},\nand `Frame` in light.glsl is {theirs}')
     sys.exit(''.join(wrong) if wrong else print(f'shaders.py: glslang takes all {len(made)} shaders of the demo'))
 src, out = Path(sys.argv[1]), Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)

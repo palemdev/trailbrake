@@ -262,9 +262,14 @@ class Rock(Solids):
             grid.append(place), sees.append(light), colour.append(paint), edge.append((x1, y1, z1))
         p, sees, colour, edge = map(np.array, (grid, sees, colour, edge))
         # The picture follows the beds, and is as long as the face is on average, so that it is drawn out neither below ledges nor at the ends.
-        up, along = np.linalg.norm(np.diff(p, axis=1), axis=2), np.linalg.norm(np.diff(p, axis=0), axis=2)
-        up = (up * (up > 0.02)).sum(0) / np.maximum((up > 0.02).sum(0), 1)
-        uv = np.stack(np.meshgrid(np.r_[0, np.cumsum(np.median(along, 1))], -np.r_[0, np.cumsum(up)], indexing="ij"), -1) / WIDE
+        if "long" not in plan:
+            up, along = np.linalg.norm(np.diff(p, axis=1), axis=2), np.linalg.norm(np.diff(p, axis=0), axis=2)
+            up = (up * (up > 0.02)).sum(0) / np.maximum((up > 0.02).sum(0), 1)
+            plan["long"] = x_all, np.r_[0, np.cumsum(np.median(along, 1))], np.r_[0, np.cumsum(up)]
+        # From further away it is where the finest shape has it, or one would see it jump.
+        across, far = np.interp(x_all, *plan["long"][:2]), plan["long"][2]
+        far = np.r_[far[:-4].reshape(len(beds), 3)[:, rows].ravel(), far[-4:]]
+        uv = np.stack(np.meshgrid(across, -far, indexing="ij"), -1) / WIDE
         parts = [self.skin(p, uv + plan["shift"], sees, colour, len(rows))]
         if fringe:
             parts += self.turf(edge, plan["seed"], fringe)
@@ -329,7 +334,8 @@ class Rock(Solids):
                 p, uv, n = [], [], []
                 for share, up, off in ((0.0, -0.34, -0.17), (0.40, 0.03, -0.09), (1.0, 0.60, 0.07)):
                     for j, u in ((i, begin), (i + 1, end)):
-                        p.append((x[j], y[j] + off + back, z[j] + 0.10 + up * high + 0.05 * row))
+                        # Lower at both ends, where the next piece's goes on.
+                        p.append((x[j], y[j] + off + back, z[j] + 0.10 + up * high * (0.55 if j in (0, 4) and up > 0.1 else 1) + 0.05 * row))
                         uv.append((np.clip(u, left + 0.002, right - 0.002), bottom - 0.004 + (top - bottom + 0.008) * share))
                         n.append((0, -0.5, 0.75))
                 out.append(shape(p, uv, unit(np.array(n)), [[0.6], [0.6], [0.75], [0.75], [0.95], [0.95]], np.ones(3) * rng.uniform(0.85, 1.1), self.thin, 0, [[0, 1, 3], [0, 3, 2], [2, 3, 5], [2, 5, 4]]))

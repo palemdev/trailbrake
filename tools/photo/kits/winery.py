@@ -5,13 +5,15 @@ Each shape has its front to -y and its foot at 0, and the yard's floor follows t
 import bpy
 import numpy as np
 
-from lib.files import GRAVEL, SIDE
+from lib.files import SIDE
 from lib.shapes import coded, moved, shape, together, unit
 from lib.solids import Solids, same
 
 FOOT = -0.9
 # How much the land rises there for each m along x and y, and how it bends along x.
 SLOPE, BEND = (-0.0295, -0.0051), -0.00006
+# Faded green on planks, whose scan is a bluish green already: wood_green, but without that.
+GREEN = (0.52, 0.71, 0.48)
 NAME, YEAR = "WEINGUT DORNAMSEL", "1783"
 # Pictures on the first sheet, in pixels: left, top, right and bottom.
 SIGN, HEAD, ENDS, GRAPES = (0, 0, 1024, 200), (0, 208, 256, 464), (264, 208, 776, 720), (0, 472, 256, 728)
@@ -106,7 +108,7 @@ def solid_sheet(k):
             cy = ENDS[1] + (row + 0.5) * down + rng.uniform(-1.2, 1.2)
             box = (max(int(cx - 20), ENDS[0]), max(int(cy - 20), ENDS[1]), min(int(cx + 20), ENDS[2]), min(int(cy + 20), ENDS[3]))
             away = np.hypot(x - cx, y - cy)[..., None]
-            glass = np.array([0.020, 0.042, 0.020]) if rng.random() < 0.8 else np.array([0.060, 0.034, 0.014])
+            glass = np.array([0.050, 0.092, 0.040]) if rng.random() < 0.8 else np.array([0.130, 0.078, 0.032])
             light = 0.55 + 0.75 * np.clip(1 - np.abs(away - 12.5) / 3.0, 0, 1) - 0.35 * np.clip(1 - away / 7, 0, 1) + 0.35 * np.clip((cy - y)[..., None] / 16, -0.5, 1)
             on(box, glass * light * rng.uniform(0.7, 1.35) + 0.012 * np.clip(0.4 + dirt, 0, 1), np.clip(16.4 - away, 0, 1))
             spark = np.hypot(x - cx + 4.5, y - cy + 7.5)[..., None]
@@ -120,7 +122,7 @@ def solid_sheet(k):
             continue
         away = np.hypot(x - cx, y - cy)[..., None]
         light = np.clip(1.25 - 0.09 * (np.hypot(x - cx + 2.2, y - cy + 2.8)[..., None]), 0.25, 1.2) * rng.uniform(0.6, 1.2)
-        colour = np.array([0.050, 0.038, 0.072]) if i % 23 else np.array([0.095, 0.110, 0.030])
+        colour = np.array([0.036, 0.024, 0.040]) if i % 23 else np.array([0.095, 0.110, 0.030])
         on(box, colour * light, np.clip(size - away, 0, 1))
     # The year on the stone above the cellar's door, cut into it.
     stone = paint("sandstone", 1.05) * (1 + 0.10 * dirt + 0.10 * fine)
@@ -391,7 +393,7 @@ class Winery(Solids):
     def house(self, fine):
         """Its gable looks to the track, and its long side to those who come along it, which is +x."""
         w, long, floor, eaves, ridge = 4.5, 13.0, 2.9, 5.6, 10.3
-        stone, plaster, green = self.c("vineyard_stone", 1.15), self.c("paint_ivory", 0.86), self.c("wood_green", 0.95)
+        stone, plaster, green = self.c("vineyard_stone", 1.15), self.c("paint_cream", 0.84), GREEN
         out = []
         cut = lambda x, z, a, b: (x - a / 2, x + a / 2, z, z + b)
         front_up, side_up, small = [(-2.7, 3.55), (0, 3.55), (2.7, 3.55)], [(1.9, 3.55), (4.9, 3.55), (8.0, 3.55), (11.1, 3.55)], [(2.0, 1.25), (4.5, 1.25), (10.9, 1.25)]
@@ -423,7 +425,7 @@ class Winery(Solids):
         side = self.wall((0, long), (FOOT, floor), self.stone_rubble, stone, [cut(x, z, 0.8, 0.85) for x, z in small] + [(7.2, 8.4, FOOT, 2.55)], 0.3)
         for x, z in small:
             side += self.pane(x, z, 0.8, 0.85, fine, curtain=False)
-        side.append(self.face([(7.2, 0.2, 0), (8.4, 0.2, 0), (8.4, 0.2, 2.55), (7.2, 0.2, 2.55)], self.planks_painted, self.c("door_green", 1.6), sees=0.65))
+        side.append(self.face([(7.2, 0.2, 0), (8.4, 0.2, 0), (8.4, 0.2, 2.55), (7.2, 0.2, 2.55)], self.planks_painted, np.array(GREEN) * 0.72, sees=0.65))
         side.append(self.face([(7.45, 0.19, 1.6), (8.15, 0.19, 1.6), (8.15, 0.19, 2.3), (7.45, 0.19, 2.3)], self.glass, self.c("glass"), sees=0.8))
         for lo, hi, zz in ((7.0, 7.2, (0, 2.55)), (8.4, 8.6, (0, 2.55)), (6.95, 8.65, (2.55, 2.8))):
             side += self.box((lo, hi), (-0.04, 0.02), zz, self.stone_steps, self.c("sandstone"))
@@ -452,7 +454,7 @@ class Winery(Solids):
             out += self.box(x, y, (floor - 0.09, floor + 0.09), self.stone_steps, self.c("sandstone"))
         if fine:
             out += self.quoins(w, (floor + 0.1, eaves - 0.1), self.c("sandstone")) + self.quoins(-w, (floor + 0.1, eaves - 0.1), self.c("sandstone"))
-        out += self.turned(self.roof((0, long), w, eaves, ridge, 0.5, self.tiles_clay, self.c("tile_red_pale", 1.02), fine), 90)
+        out += self.turned(self.roof((0, long), w, eaves + 0.17, ridge + 0.17, 0.5, self.tiles_clay, self.c("tile_red", 1.02), fine), 90)
         # A chimney of brick with a slab on it, and the pipes from the gutters.
         out += self.box((0.5, 1.2), (8.2, 8.95), (8.6, 11.35), self.brick_old, self.c("brick_brown", 1.1), sees=0.85) + self.box((0.42, 1.28), (8.12, 9.03), (11.35, 11.45), self.stone_steps, self.c("concrete_old"))
         for y in (0.22, long - 0.22):
@@ -473,7 +475,7 @@ class Winery(Solids):
             if t < 0.36:
                 across, z = rng.uniform(0.0, 0.9), 0.5 + t / 0.36 * 2.6
             else:
-                across, z = (rng.uniform(0, 7.0) if on_side else rng.uniform(0, 1.7)), rng.normal(3.05, 0.16)
+                across, z = (rng.uniform(0, 7.0) if on_side else rng.uniform(0, 1.7)), rng.normal(3.05, 0.13 + 0.12 * (rng.random() < 0.3))
             s = size * rng.uniform(0.75, 1.25)
             lean, roll = rng.uniform(0.04, 0.22), rng.uniform(-0.5, 0.5)
             hangs = t > 0.36 and rng.random() < 0.30
@@ -482,7 +484,7 @@ class Winery(Solids):
             if hangs:
                 z -= 0.35 * s
             corners = [(across - c + d, y - lean * s * 0.4, z - d - c), (across + c + d, y - lean * s * 0.4, z + d - c), (across + c - d, y, z + d + c), (across - c - d, y, z - d + c)]
-            card = self.picture(corners, SHOOTS if hangs else LEAVES[i % 2], 0.62 + 0.3 * rng.random(), np.ones(3) * rng.uniform(0.8, 1.15), self.leaves, 0)
+            card = self.picture(corners, SHOOTS if hangs else LEAVES[i % 2], 0.62 + 0.3 * rng.random(), np.ones(3) * rng.uniform(0.5, 0.98), self.leaves, 0)
             card[0][:, 5:8] = unit(np.array([rng.normal(0, 0.35), -1.0, 0.35 + rng.normal(0, 0.25)]))
             out.append(moved(card, (4.5, 0, 0), np.pi / 2) if on_side else moved((card[0] * np.r_[-1, np.ones(14 - 1)], card[1][:, ::-1]), (4.5, 0, 0)))
         return out
@@ -545,7 +547,7 @@ class Winery(Solids):
         end += self.box((-0.9, 0.9), (-0.06, 0), (4.75, 5.95), self.planks_grey, self.c("planks_grey", 0.7)) + self.box((-0.08, 0.08), (-1.0, 0.1), (7.72, 7.9), self.timber_beam, beam)
         out += self.turned(end, 90, (w, half, 0)) + self.turned(end, -90, (-w, half, 0))
         out += self.turned(self.wall((-w, w), (FOOT, 1.0), self.stone_rubble, stone) + self.wall((-w, w), (1.0, eaves), self.planks_grey, wood, foot=False, below=0.55), 180, (0, 2 * half, 0))
-        out += self.turned(self.roof((-w, w), half, eaves, ridge, 0.65, self.tiles_flat, self.c("tile_red_dark", 1.12), fine, 0.45), 0, (0, half, 0))
+        out += self.turned(self.roof((-w, w), half, eaves + 0.19, ridge + 0.19, 0.65, self.tiles_flat, self.c("tile_red_dark", 1.12), fine, 0.45), 0, (0, half, 0))
         return together(out)
 
     def gate(self, fine):
@@ -566,13 +568,13 @@ class Winery(Solids):
         y = -deep / 2 - 0.13
         out += self.box((-1.85, 1.85), (y, y + 0.06), (3.87, 4.45), self.planks_grey, self.c("door_green"))
         out.append(self.picture([(-1.85, y - 0.004, 3.87), (1.85, y - 0.004, 3.87), (1.85, y - 0.004, 4.45), (-1.85, y - 0.004, 4.45)], SIGN, 0.85))
-        # Two iron bars hold it, and a lamp hangs beside the arch.
+        # Two irons hold it from below, and a lamp hangs beside the arch.
         for x in (-1.5, 1.5):
-            out += self.box((x - 0.025, x + 0.025), (y - 0.02, -deep / 2), (3.8, 4.52), self.steel_painted, self.c("iron"))
-        out += self.beam((2.3, -0.3, 3.0), (2.3, -0.75, 3.1), 0.035, self.steel_painted, self.c("iron")) + self.box((2.2, 2.4), (-0.85, -0.65), (2.62, 2.95), self.glass, self.c("iron"))
+            out += self.box((x - 0.03, x + 0.03), (y - 0.03, -deep / 2), (3.80, 3.88), self.steel_painted, self.c("iron"))
+        out += self.beam((2.3, -0.3, 3.0), (2.3, -0.75, 3.1), 0.035, self.steel_painted, self.c("iron")) + self.box((2.2, 2.4), (-0.85, -0.65), (2.62, 2.95), self.steel_painted, self.c("steel_graphite")) + self.box((2.16, 2.44), (-0.89, -0.61), (2.95, 3.0), self.steel_painted, self.c("iron"))
         # Both halves of the gate stand open towards the yard.
         for x in (-r + 0.02, r - 0.09):
-            out += self.box((x, x + 0.07), (deep / 2, deep / 2 + 1.7), (0.08, 2.5), self.planks_painted, self.c("door_green", 1.5), sees=0.6)
+            out += self.box((x, x + 0.07), (deep / 2, deep / 2 + 1.7), (0.08, 2.5), self.planks_painted, np.array(GREEN) * 0.72, sees=0.6)
         return together(out)
 
     def yard_wall(self, fine, seed):
@@ -636,7 +638,7 @@ class Winery(Solids):
     def press(self, fine):
         """An old basket press on a base of stone: two posts, a beam, the screw, and a basket of laths."""
         out, sides = [], 20 if fine else 12
-        wood, iron = self.c("timber_beam", 1.1), self.c("rust_old", 0.9)
+        wood, iron = self.c("timber_beam", 1.1), self.c("rust_dark", 1.15)
         out += self.box((-1.6, 1.6), (-1.2, 1.2), (FOOT, 0.55), self.stone_rubble, self.c("vineyard_stone", 1.2), top=False) + self.box((-1.7, 1.7), (-1.3, 1.3), (0.55, 0.70), self.stone_steps, self.c("sandstone", 1.0))
         out.append(moved(self.lathe([(0.98, 0.70), (1.05, 0.72), (1.05, 0.90), (0.98, 0.90), (0.96, 0.80)], sides, self.stone_steps, self.c("limestone", 0.8)), (0, 0, 0)))
         out += self.box((-0.12, 0.12), (-1.42, -0.95), (0.74, 0.82), self.stone_steps, self.c("limestone", 0.7))
@@ -672,7 +674,7 @@ class Winery(Solids):
 
     def trailer(self, fine):
         """Of one axle, with its drawbar to -x, and tubs full of grapes on it."""
-        steel, paint = self.c("iron", 1.2), self.c("steel_green", 0.95)
+        steel, paint = self.c("iron", 1.2), np.array(GREEN) * 0.75
         out = self.box((-1.9, 1.9), (-0.92, 0.92), (0.72, 0.82), self.planks_grey, self.c("planks_grey", 0.9), sees=0.7)
         for x in (-0.6, 0.6):
             out += self.box((-1.9, 1.9), (x - 0.05, x + 0.05), (0.60, 0.72), self.steel_painted, steel)
@@ -729,7 +731,7 @@ class Winery(Solids):
                 # From the side one sees whole bottles, whose rows are dark stripes.
                 for at, order in ((a, -1), (b, 1)):
                     side = [(at, c, e), (at, d, e), (at, d, f), (at, c, f)]
-                    out.append(self.face(side[::order], self.steel_corrugated, (0.020 / 0.2, 0.036 / 0.2, 0.019 / 0.2), sees=0.65))
+                    out.append(self.face(side[::order], self.steel_corrugated, (0.045 / 0.2, 0.075 / 0.2, 0.038 / 0.2), sees=0.65))
                 out.append(self.face([(a, c, f), (b, c, f), (b, d, f), (a, d, f)], self.plastic_worn, (0.09, 0.15, 0.09), sees=0.6))
                 wire = self.c("galvanised", 0.75)
                 for px in (x0, x1 - 0.045):
@@ -790,7 +792,7 @@ class Winery(Solids):
         edge = np.column_stack([1.5 + 26.5 * r * np.cos(q), 5.0 + 18.0 * r * np.sin(q)])
         centre = np.array([1.5, 5.0])
         rings, places, tones, highs = (0.0, 0.25, 0.5, 0.72, 0.88, 0.96, 1.0), [], [], []
-        dry, grass = np.array((0.46, 0.385, 0.29)), np.array((0.27, 0.25, 0.125))
+        dry, grass = np.array(self.c("path_gravel", 0.64)), np.array(self.c("farm_track", 0.58)) * (0.85, 1.0, 0.75)
         for k, s in enumerate(rings):
             places.append(centre + (edge - centre) * s)
             blotch = 1 + 0.10 * rng.standard_normal(count)
@@ -800,17 +802,17 @@ class Winery(Solids):
         p, tone, high = np.concatenate(places), np.concatenate(tones), np.concatenate(highs)
         place = np.column_stack([p, p @ SLOPE + BEND * ((p[:, 0] + 14) ** 2 - 196) + high])
         t = [w for k in range(len(rings) - 1) for i in range(count) for a, b in [(k * count + i, k * count + (i + 1) % count)] for w in ([a, a + count, b + count], [a, b + count, b]) if k or w[1] != b + count or w[2] != b]
-        uv = p / 4.0
-        return shape(place, uv - np.floor(uv.min(0)), (0, 0, 1), 0.88, tone, GRAVEL, 1, t)
+        uv = p / 3.1
+        return shape(place, uv - np.floor(uv.min(0)), (0, 0, 1), 0.88, tone, self.plaster_rough, 1, t)
 
 
 def make(k):
     w = Winery(k)
     # Mostly one passes them 25 m away and more, so what is seen from afar keeps all large parts.
     whole = lambda make_: [make_(True), make_(True), make_(False)]
-    vine = w.vine_on_house(150, 0.95)
+    vine = w.vine_on_house(330, 0.62)
     kinds = {name: whole(getattr(w, name)) for name in ("house", "barn", "gate", "barrels", "press", "trailer", "well", "bottles", "crates")}
-    kinds |= {"vine": [vine, vine, w.vine_on_house(60, 1.45)], "ladder": same(w.ladder(True)), "bench": same(w.bench(True)), "yard": same(w.yard())}
+    kinds |= {"vine": [vine, vine, w.vine_on_house(120, 1.0)], "ladder": same(w.ladder(True)), "bench": same(w.bench(True)), "yard": same(w.yard())}
     for letter, seed in zip("abc", (1, 2, 3)):
         kinds["wall_" + letter] = [w.yard_wall(True, seed), w.yard_wall(True, seed), w.yard_wall(False, seed)]
     return kinds

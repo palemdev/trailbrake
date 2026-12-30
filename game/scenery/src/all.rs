@@ -26,6 +26,7 @@ mod scene;
 mod sea;
 mod shapes;
 mod sheet;
+mod sight;
 mod sights;
 mod signs;
 mod site;

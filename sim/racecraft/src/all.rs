@@ -84,6 +84,8 @@ const QUICK: (f64, f64) = (5.0, 15.0);
 const RACING_GAP: f64 = 1.0;
 const RACING_TIME: f64 = 0.12;
 const RACING_BRAKES: f64 = 0.80;
+const RACING_BRAKING_GAP: f64 = 1.1;
+const RACING_BRAKING_TIME: f64 = 0.17;
 const RACING_BRAKING_BRAKES: f64 = 0.70;
 /// Of `Form::follow_told`: what is left between two cars in m, what else in s, and the share of the brakes that it counts on.
 const TOLD_GAP: f64 = 0.7;
@@ -188,8 +190,8 @@ impl Form {
         let share = if brakes_hard { RACING_BRAKING_BRAKES } else { RACING_BRAKES };
         let brakes = (share * (1.0 - lost.0) * full - lost.1).max(LEAST_BRAKES);
         let pad = if brakes_hard { bends_pad } else { 0.0 };
-        let time_gap = if brakes_hard { 0.17 } else { RACING_TIME };
-        let gap_pad = if brakes_hard { 1.1 } else { RACING_GAP };
+        let time_gap = if brakes_hard { RACING_BRAKING_TIME } else { RACING_TIME };
+        let gap_pad = if brakes_hard { RACING_BRAKING_GAP } else { RACING_GAP };
         let usual = self.length + gap_pad + pad + time_gap * own;
         let (gap, its) = after(0.0);
         let mut most = if gap < usual {
@@ -215,14 +217,12 @@ impl Form {
     }
 
     /// The most speed behind a car with this speed, whose middle is `gap` m ahead. If its future is a guess, nobody has
-    /// told what it is up to. Uses speed-dependent braking (including downforce) when quick.
+    /// told what it is up to.
     fn follow(&self, gap: f64, speed: f64, own: f64, is_guess: bool) -> f64 {
         let (time, slows) = if is_guess { FOLLOW_GUESS } else { FOLLOW_TOLD };
         let quick = if is_guess { math::clamp((speed - QUICK.0) / (QUICK.1 - QUICK.0), 0.0, 1.0) } else { 0.0 };
         let time = math::blend(time, FOLLOW_QUICK, quick);
-        let fast = (own / FAST).min(1.0);
-        let full = self.brakes + (self.hardest - self.brakes) * fast * fast;
-        let follows = FOLLOWS * math::blend(self.brakes, full, quick) * math::blend(1.0, FOLLOWS_QUICK, quick);
+        let follows = FOLLOWS * self.brakes * math::blend(1.0, FOLLOWS_QUICK, quick);
         let room = gap - self.length - FOLLOW_GAP - time * own;
         if room > 0.0 { (speed * speed + 2.0 * follows * room).sqrt() } else { (speed + slows * room).max(0.0) }
     }

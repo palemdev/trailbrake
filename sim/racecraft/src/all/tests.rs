@@ -516,33 +516,55 @@ fn each_keeps_to_its_side() {
             .collect();
         sides(&circuit, &own(&rivals), &Way::along(&circuit, 0))
     };
-    let half = 0.5 * circuit.form.width + 0.3;
+    let half = 0.5 * circuit.form.width + 0.25;
+    let racing_half = 0.5 * circuit.form.width + 0.30;
     let is = |found: (f64, f64), low: f64, high: f64| {
         (found.0 - low).abs() < 1e-9 && (found.1 - high).abs() < 1e-9
     };
     assert!(of(&[]) == (f64::MIN, f64::MAX));
     let (low, high) = of(&[(1.0, 2.4, 30.0, false)]);
     assert!(low == f64::MIN && (high - (1.2 - half)).abs() < 1e-9);
+    // `guessed` has zero future way (`brakes_hard` with no bend), so it is treated as a non-racing hazard (`SIDE_GAP_GUESSED = 0.6`).
     let (low, high) = of(&[(-1.0, -2.4, 30.0, true)]);
-    assert!(high == f64::MAX && (low - (half + 0.3 - 1.2)).abs() < 1e-9);
-    // It moves away from a stranger who is ahead, and may weave.
-    assert!(is(of(&[(1.0, 2.4, 30.0, true)]), f64::MIN, 1.2 - (half + 1.2)));
+    assert!(high == f64::MAX && (low - (-1.2 + 0.5 * circuit.form.width + 0.6)).abs() < 1e-9);
+    // Side-by-side with a racing person ahead keeps a firm 0.30 m gap; a non-racing hazard keeps SIDE_GAP_AHEAD.
+    let moving = Future {
+        is_guess: true,
+        way: std::array::from_fn(|step| 30.0 * step as f64 * STEP),
+        ..told.clone()
+    };
+    let moving_ahead = [Rival::of(&Sight { speed: 30.0, ..standing(0.0, 2.4) }, 1.0, &moving, 0)];
+    let on_straight = Situation { distance: 400.0, ..own(&moving_ahead) };
+    assert!(is(sides(&circuit, &on_straight, &Way::along(&circuit, 0)), f64::MIN, 1.2 - racing_half));
+    let moving_behind = [Rival::of(&Sight { speed: 30.0, ..standing(0.0, -2.4) }, -1.0, &moving, 0)];
+    assert!(is(
+        sides(&circuit, &own(&moving_behind), &Way::along(&circuit, 0)),
+        -2.4 + circuit.form.width + 0.35,
+        f64::MAX,
+    ));
+    let hazard = Future { is_guess: true, wide: 0.5, ..told.clone() };
+    let hazard_rivals = [Rival::of(&Sight { speed: 30.0, ..standing(0.0, 2.4) }, 1.0, &hazard, 0)];
+    assert!(is(sides(&circuit, &own(&hazard_rivals), &Way::along(&circuit, 0)), f64::MIN, 1.2 - (0.5 * circuit.form.width + 1.5)));
     assert!(is(of(&[(1.0, 2.6, 30.0, false), (2.0, -2.8, 30.0, false)]), half - 1.4, 1.3 - half));
     // Ahead, behind, soon beside, and past within a moment.
     assert!(of(&[(12.0, 2.4, 30.0, false), (-9.0, -2.4, 30.0, false), (3.0, 0.5, 30.0, false)]) == (f64::MIN, f64::MAX));
     assert!(of(&[(9.0, 2.4, 24.0, false)]).1 < 1.0 && of(&[(-9.0, 2.4, 60.0, false)]).1 < 1.0);
-    // Beside a stranger who is ahead it never goes nearer to them, however much room there is.
-    assert!(is(of(&[(1.0, 7.0, 30.0, true)]), f64::MIN, 0.0) && is(of(&[(1.0, -7.0, 30.0, true)]), 0.0, f64::MAX));
+    // Beside a non-racing hazard who is ahead it never goes nearer to them, however much room there is.
+    let hazard_at = |gap: f64, offset: f64, speed: f64| {
+        let rivals = [Rival::of(&Sight { speed, ..standing(0.0, offset) }, gap, &hazard, 0)];
+        sides(&circuit, &own(&rivals), &Way::along(&circuit, 0))
+    };
+    assert!(is(hazard_at(1.0, 7.0, 30.0), f64::MIN, 0.0) && is(hazard_at(1.0, -7.0, 30.0), 0.0, f64::MAX));
     assert!(of(&[(-1.0, 7.0, 30.0, true)]).1 > 1.0 && of(&[(1.0, 7.0, 30.0, false)]).1 > 1.0);
-    // It keeps its side already before it gets there, but not from one that is too far away, or comes towards it.
-    let stranger = |gap: f64, speed: f64| of(&[(gap, 7.0, speed, true)]);
-    assert!(is(stranger(20.0, 20.0), f64::MIN, 0.0) && is(of(&[(20.0, -7.0, 20.0, true)]), 0.0, f64::MAX));
+    // It keeps its side already before it gets to a hazard, but not from one that is too far away, or comes towards it.
+    let stranger = |gap: f64, speed: f64| hazard_at(gap, 7.0, speed);
+    assert!(is(stranger(20.0, 20.0), f64::MIN, 0.0) && is(hazard_at(20.0, -7.0, 20.0), 0.0, f64::MAX));
     let free = (f64::MIN, f64::MAX);
     assert!(stranger(40.0, 20.0) == free && stranger(20.0, 30.0) == free && stranger(60.0, -20.0) == free);
     // Whoever only rolls back a little doesn't come towards it.
     assert!(stranger(40.0, -1.0) == stranger(40.0, 0.0) && stranger(40.0, -1.0) != free);
     // It doesn't go behind an opponent for whom it could no longer brake, but as far as beside them, and away from them.
-    let (braking, kept) = (|offset: f64| (20.0, offset, 20.0, false), 2.0 * half - 0.3);
+    let (braking, kept) = (|offset: f64| (20.0, offset, 20.0, false), 2.0 * half - 0.25);
     assert!(is(of(&[braking(7.0)]), f64::MIN, 7.0 - kept) && is(of(&[braking(-7.0)]), kept - 7.0, f64::MAX));
     assert!(is(of(&[braking(kept - 0.05)]), f64::MIN, 0.0));
     // Not if there is room enough, or they are on one lane, or somebody has to be got round.
@@ -624,13 +646,13 @@ fn whoever_brakes_for_a_bend_goes_on() {
         let sight = Sight { speed: 35.0, slows, ..standing(0.5, 0.0) };
         Future::guess(0, &circuit, &caps, 1.0, &sight).at(time).2
     };
-    // Somebody who only lifts goes on with that for a second, and may be on the throttle again only then. Nobody gets
-    // slower than the bend asks.
+    // Somebody who only lifts goes on with that for a second, and may be on the throttle again only then. For an
+    // unknown driver (`pace = 1.0`), `bend_floor` keeps a 0.84 safety margin at the apex before picking up throttle.
     let (braking, slowest, lifting) = (after(5.0, 1.9), after(5.0, 4.5), after(2.0, 0.9));
     let again = after(2.0, 1.1);
     assert!(again > lifting && again < lifting + 0.2 * circuit.pull(lifting) + 0.1, "{again}");
     assert!((braking - 25.0).abs() < 0.1 && (lifting - 33.0).abs() < 0.1, "{braking} {lifting}");
-    assert!((slowest - 20.0).abs() < 0.1, "{slowest}");
+    assert!(slowest >= 0.84 * 20.0 - 0.1 && slowest <= 20.0 + 0.1, "{slowest}");
 }
 
 /// Who slides across the road is taken to slide on until they stand, and to be as wide as a car is long.
@@ -803,7 +825,7 @@ fn it_tells_that_it_brakes_behind_a_stranger() {
 fn it_makes_room_for_whoever_comes_nearer() {
     let circuit = oval();
     let least = |drift: f64| {
-        let mut future = Future { is_guess: true, ..Future::standing(0, -2.4) };
+        let mut future = Future { is_guess: true, wide: 0.2, ..Future::standing(0, -2.4) };
         (0..STEPS + 1).for_each(|step| future.offset[step] = -2.4 + drift * (step as f64 * STEP / 0.8).min(1.0));
         let rivals = [Rival::of(&Sight { speed: 30.0, ..standing(0.0, -2.4) }, -1.0, &future, 0)];
         let own = Situation {
@@ -927,10 +949,10 @@ fn whom_it_brakes_for() {
     assert!(on_straight(92.0, 4.0, 2.5, 1.8, 0.0) == f64::MAX && on_straight(140.0, -15.0, 2.5, 1.8, 0.0) == f64::MAX);
     // Who brakes beside its way.
     assert!(on_straight(15.0, 38.0, 1.2, 0.0, 8.0) < 38.0 && on_straight(15.0, 38.0, 1.2, 0.0, 0.0) == f64::MAX);
-    // Behind one who drives as quickly, in a bend and on the straight.
+    // Behind one who brakes in a bend and on the straight: turning takes braking grip so it keeps extra room in bends.
     let (there, quick) = (slowest as f64 * circuit.spacing(), caps[slowest]);
-    let straight = most(400.0, quick, 12.0, quick, 0.0, 0.0, 0.0);
-    let bend = most(there.max(400.0), quick, 12.0, quick, 0.0, 0.0, 0.0);
+    let straight = most(400.0, quick, 12.0, quick, 0.0, 0.0, 5.0);
+    let bend = most(there.max(400.0), quick, 12.0, quick, 0.0, 0.0, 5.0);
     assert!(bend < straight - 1.0, "{bend} {straight}");
 }
 
@@ -1463,8 +1485,9 @@ fn even_ways_keep_to_their_part() {
     }
 }
 
-/// A way that it keeps is worth as much with an opponent behind who has told to come onto it, since that one has to look
-/// out. A stranger or a leader doesn't, and a change in front of somebody counts, also once it has begun.
+/// A way that it keeps is worth as much with an opponent or racing person behind who has told to come onto it, since
+/// they have to look out. A non-racing hazard or a leader doesn't, and a change in front of somebody counts, also once
+/// it has begun.
 #[test]
 fn it_keeps_its_way_ahead_of_an_opponent() {
     let circuit = oval();
@@ -1474,9 +1497,9 @@ fn it_keeps_its_way_ahead_of_an_opponent() {
     let (distance, speed) = (400.0, 38.0);
     // Its worths with a car 9 m behind on this lane, which gets to it after 2 s and stays there.
     // It has only begun to go to `begins`, if there is one.
-    let worths_of = |lane: usize, comes: bool, is_guess: bool, laps: bool, begins: Option<usize>| {
+    let worths_of = |lane: usize, comes: bool, is_guess: bool, wide: f64, laps: bool, begins: Option<usize>| {
         let its = circuit.targets[lane][circuit.station(distance)];
-        let mut told = Future { is_guess, ..Future::standing(0, its) };
+        let mut told = Future { is_guess, wide, ..Future::standing(0, its) };
         for step in 0..STEPS {
             let time = step as f64 * STEP;
             told.way[step + 1] = told.way[step] + (speed + if comes && time < 2.0 { 4.5 } else { 0.0 }) * STEP;
@@ -1504,15 +1527,19 @@ fn it_keeps_its_way_ahead_of_an_opponent() {
         desk.choose(&book, &own, &mut way, &mut lap.clone(), Shortlist::None);
         desk.scores.map(|score| score.unwrap())
     };
-    let worths = |lane: usize, comes: bool, is_guess: bool| worths_of(lane, comes, is_guess, false, None);
+    let worths = |lane: usize, comes: bool, is_guess: bool| worths_of(lane, comes, is_guess, 0.0, false, None);
     let (near, comes) = (worths(4, false, false)[4], worths(4, true, false)[4]);
     assert!((near - comes).abs() < 5.0, "{near} {comes}");
-    assert!(worths(4, true, true)[4] < worths(4, false, true)[4] - 30.0);
+    // A racing person behind also has to look out so we hold our line/defence instead of jumping aside,
+    // while a sliding/non-racing hazard behind still triggers avoidance.
+    assert!((worths(4, false, true)[4] - worths(4, true, true)[4]).abs() < 5.0);
+    let hazard = worths_of(4, false, true, 0.2, false, None)[4] - worths_of(4, true, true, 0.2, false, None)[4];
+    assert!(hazard > 60.0, "{hazard}");
     let across = worths(2, false, false)[2] - worths(2, true, false)[2];
     assert!(across > 60.0, "{across}");
     // Nor does it keep a way yet to which it has only begun to move, and a leader counts.
-    let begun = worths_of(2, false, false, false, Some(2))[2] - worths_of(2, true, false, false, Some(2))[2];
-    let leads = worths_of(4, false, false, true, None)[4] - worths_of(4, true, false, true, None)[4];
+    let begun = worths_of(2, false, false, 0.0, false, Some(2))[2] - worths_of(2, true, false, 0.0, false, Some(2))[2];
+    let leads = worths_of(4, false, false, 0.0, true, None)[4] - worths_of(4, true, false, 0.0, true, None)[4];
     assert!(begun > 60.0 && leads > 60.0, "{begun} {leads}");
 }
 
@@ -1581,13 +1608,13 @@ fn it_changes_no_sides_on_the_brakes() {
         let mut told = Future::standing(0, lane(5));
         for step in 0..STEPS {
             told.way[step + 1] = told.way[step] + (speed + slows * step as f64 * STEP) * STEP;
-            told.offset[step + 1] = lane(if comes { 4 } else { 5 });
+            told.offset[step + 1] = lane(if comes { 2 } else { 5 });
         }
         let rivals = [Rival::of(&Sight { speed, ..standing(0.0, lane(5)) }, -5.5, &told, 0)];
         let own = Situation {
             tick: 0,
             distance,
-            offset: lane(4),
+            offset: lane(2),
             speed,
             aside: 0.0,
             gear: 3,
@@ -1598,8 +1625,8 @@ fn it_changes_no_sides_on_the_brakes() {
             lets_by: false,
         };
         let mut desk = Desk::new(&circuit);
-        desk.choose(&book, &own, &mut Way::along(&circuit, 4), &mut lap.clone(), Shortlist::None);
-        desk.scores[4].unwrap()
+        desk.choose(&book, &own, &mut Way::along(&circuit, 2), &mut lap.clone(), Shortlist::None);
+        desk.scores[2].unwrap()
     };
     let (braking, rolling) = (worth(brakes, false) - worth(brakes, true), worth(rolls, false) - worth(rolls, true));
     assert!(braking.abs() < 5.0 && rolling > 30.0, "{braking} {rolling}");

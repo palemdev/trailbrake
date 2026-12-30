@@ -217,13 +217,18 @@ impl Contest {
     /// What all know of each other in this tick.
     pub(super) fn see(&mut self) {
         let tick = self.field.tick();
+        for seat in 0..self.field.runners().len() {
+            // With the rules on, all drive through a car that has a reason. Once its reason is over, it may be solid
+            // again at any time, so they look out for it; what it is up to is still updated below.
+            self.seen[seat] = if self.field.has_reason(seat) { None } else { self.sights.of(seat) };
+        }
         for (seat, runner) in self.field.runners().iter().enumerate() {
-            self.seen[seat] = self.sights.of(seat);
+            let sight = self.sights.of(seat);
             // A person says nothing, only the driver who takes their car home. Nor does it count who slides.
             let is_driver = self.is_handed_over[seat] || !self.people.contains(&seat);
-            let slides = self.seen[seat].is_some_and(|sight| sight.slides);
+            let slides = sight.is_some_and(|sight| sight.slides);
             self.says_it[seat] = is_driver && runner.is_on_road() && !slides;
-            if let (false, Some(sight)) = (self.says_it[seat], &self.seen[seat]) {
+            if let (false, Some(sight)) = (self.says_it[seat], sight) {
                 let age = tick.saturating_sub(self.futures[seat].tick) as f64 * tb_types::DT;
                 let sudden_brake = sight.slows > 5.0
                     && self.futures[seat].at(age).2 - self.futures[seat].at(age + 0.6).2 < 2.0;
@@ -251,13 +256,8 @@ impl Contest {
                         let ratio = math::clamp(sight.speed / lap_speed, 0.85, 1.02);
                         self.paces[seat] = math::blend(self.paces[seat], ratio, 0.15);
                     }
-                    self.futures[seat] = Future::guess(tick, &self.circuit, &self.caps, self.paces[seat], sight);
+                    self.futures[seat] = Future::guess(tick, &self.circuit, &self.caps, self.paces[seat], &sight);
                 }
-            }
-            if self.field.has_reason(seat) {
-                // With the rules on, all drive through such a car. Once its reason is over, it may be solid again at any
-                // time, so they look out for it. What it is up to is kept until then.
-                self.seen[seat] = None;
             }
         }
     }

@@ -177,8 +177,10 @@ fn a_stretch_is_evened_out() {
     assert!(bent(&half) < 0.95 * bent(&given) && half.iter().all(|offset| *offset >= -5.0 && *offset <= 0.0));
     let other = even(&vec![(0.0, 5.0); own]);
     assert!(other != given && other.iter().all(|offset| *offset >= -4.0 && *offset <= 5.0));
-    // With too few rooms it does nothing.
+    // With too few rooms or an empty course it does nothing and never panics.
     assert!(even(&[(-5.0, 5.0); 3]) == given);
+    let empty = Course { length: 0.0, stations: Vec::new() };
+    even_out(&empty, 0, &[], &mut [], &mut Vec::new(), 0, 1);
 }
 
 #[test]

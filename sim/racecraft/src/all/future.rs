@@ -104,21 +104,31 @@ impl Future {
         let aside = if is_moving { sight.aside - (line(0.5 * speed) - line(0.0)) * 2.0 } else { sight.aside };
         let is_steep = sight.speed.abs() <= CRAWLS || sight.aside.abs() > STEEP * sight.speed.abs();
         let crosses = is_steep && !sight.slides && sight.aside * beside < 0.0;
+        let mut reached_bend = false;
+        let mut kept_reached_bend = false;
         for step in 1..STEPS + 1 {
-            let next = |way: f64, speed: f64, pushes: bool| {
+            let next = |way: f64, speed: f64, pushes: bool, reached: &mut bool| {
+                let cap = (caps[circuit.station(sight.distance + way)] * pace).max(0.0);
                 let is_braking = if for_bend {
-                    speed > bend_floor
+                    !*reached && speed > bend_floor
                 } else {
                     (step - 1) as f64 * STEP < brakes || speed > bend
                 };
                 let floor = if for_bend { bend_floor } else { 0.0 };
                 let mut next = if is_braking && speed > floor { (speed - slows * STEP).max(floor) } else { speed };
-                if pushes && is_moving && next > 0.0 && (!is_braking || slows <= COASTS && next <= bend) {
+                if for_bend && next <= bend_floor {
+                    *reached = true;
+                }
+                let holds_before_apex = for_bend && *reached && (step - 1) as f64 * STEP < brakes;
+                if pushes && is_moving && next > 0.0 && !holds_before_apex && (!is_braking || slows <= COASTS && next <= bend) {
                     next += circuit.pull(next) * STEP;
                 }
-                next.min((caps[circuit.station(sight.distance + way)] * pace).max(0.0))
+                next.min(cap)
             };
-            (speed, kept_speed) = (next(way, speed, true), next(kept, kept_speed, false));
+            (speed, kept_speed) = (
+                next(way, speed, true, &mut reached_bend),
+                next(kept, kept_speed, false, &mut kept_reached_bend),
+            );
             kept += kept_speed * STEP;
             steady[step] = kept;
             way += speed * STEP;
@@ -334,7 +344,8 @@ impl Rival<'_> {
             return false;
         }
         let soon_slow = self.after(1.0).2;
-        !(self.brakes_hard(0.0) && soon_slow < 0.78 * self.future.bend)
+        let synthetic_brake = self.future.steady.is_none() && self.future.bend == 0.0;
+        !(self.brakes_hard(0.0) && (synthetic_brake || soon_slow < 0.78 * self.future.bend))
     }
 
     /// Whether a person beside us in a slow hairpin is only trailing off gently (rather than stopping), so parallel

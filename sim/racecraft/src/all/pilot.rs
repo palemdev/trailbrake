@@ -46,7 +46,7 @@ pub(super) const TURNS_IN_GUESSED: f64 = 1.7;
 /// as they can then, but the one behind is quicker, so it has less left for it: a tenth less in a bend at 45 m/s.
 const BENDS: f64 = 0.2;
 /// So many steps ahead it looks for that, of so many s.
-const TURNS_IN: (usize, f64) = (15, 0.2);
+const TURNS_IN: (usize, f64) = (12, 0.2);
 /// It goes backwards only with so much room behind it, in m.
 const ROOM_BEHIND: f64 = 10.0;
 /// Behind it, an opponent that stands needs only so much. A person may set off at any moment.
@@ -675,20 +675,43 @@ pub(super) fn look(
         // to arrive alongside smoothly (not dive-bombing from 20 m back at +20 m/s) and they are not cutting directly
         // into our lane right now. If turn-in is still far ahead (`t > 1.2 s`), don't brake early on the approach.
         let racing_guess = rival.is_racing_guess();
+        let can_pass = view.circuit.can_pass(place.distance + gap);
+        let own_standing = own.way[own.way.len() - 1] == 0.0;
         let horizon = if rival.brakes_hard(0.0) { 1.4 } else { 1.0 };
         let own_at_rival = offsets[view.circuit.station(place.distance + gap)];
         if racing_guess && aside > width + 0.35 && (rival.offset - own_at_rival).abs() > width + 0.35 {
+            let dir = (place.offset - rival.offset).signum();
+            let straight_cut = view.circuit.bend_at(place.distance + gap) < 0.002
+                && (dir * rival.aside > 1.2 || (rival.future.steady.is_none() && dir * rival.drift(1.0) > 1.2));
+            if straight_cut && gap > 0.6 * length {
+                let mut cuts_across = false;
+                for step in 1..=12 {
+                    let t = step as f64 * TURNS_IN.1;
+                    let step_made = if own_standing { speed * t } else { made(t) };
+                    let (its_gap, its_off, _) = rival.after(t);
+                    let future_gap = its_gap - step_made;
+                    let own_off = offsets[view.circuit.station(place.distance + step_made)] + error;
+                    if future_gap > 0.6 * length && (its_off - own_off).abs() < width + 0.25 {
+                        cuts_across = true;
+                        break;
+                    }
+                }
+                if cuts_across {
+                    look.allow(form.follow(gap, its_speed, speed, true), Yields::Behind(i));
+                    continue;
+                }
+            }
             let closing = (place.offset - rival.offset).signum() * rival.aside;
             let cuts_now = (closing > 0.5 && aside - closing * 0.40 < width + 0.25)
                 || (closing > 1.2 && aside - closing * 0.60 < width + 0.35);
             if !cuts_now {
                 let mut yields_turn_in = false;
-                for step in 1..=12 {
+                for step in 1..=10 {
                     let t = step as f64 * TURNS_IN.1;
                     if t > horizon {
                         break;
                     }
-                    let step_made = made(t);
+                    let step_made = if own_standing { speed * t } else { made(t) };
                     let (its_gap, its_off, _) = rival.after(t);
                     let future_gap = its_gap - step_made;
                     let own_off = offsets[view.circuit.station(place.distance + step_made)] + error;
@@ -698,7 +721,7 @@ pub(super) fn look(
                             yields_turn_in = true;
                             break;
                         }
-                        if future_gap <= 0.65 * length && !controlled {
+                        if future_gap > -length && future_gap <= 0.65 * length && !controlled {
                             yields_turn_in = true;
                             break;
                         }
@@ -708,9 +731,14 @@ pub(super) fn look(
                     continue;
                 }
             }
-            let lost = view.circuit.brakes_lose(place.distance, speed);
-            let bends_pad = BENDS * view.circuit.turn_takes(place.distance, speed) * speed;
-            look.allow(rival.most_behind_racing(&form, lost, bends_pad, speed, 0.0, 0.0), Yields::Behind(i));
+            if !can_pass {
+                let takes = view.circuit.turn_takes(place.distance, speed);
+                look.allow(form.follow(gap - BENDS * takes * speed, its_speed, speed, true), Yields::Behind(i));
+            } else {
+                let lost = view.circuit.brakes_lose(place.distance, speed);
+                let bends_pad = BENDS * view.circuit.turn_takes(place.distance, speed) * speed;
+                look.allow(rival.most_behind_racing(&form, lost, bends_pad, speed, 0.0, 0.0), Yields::Behind(i));
+            }
             continue;
         }
         // Where this car will be across the track when it gets there, and where the other one is then.
@@ -728,7 +756,7 @@ pub(super) fn look(
         // otherwise approaching a hairpin from 55 m behind hallucinates arriving at 260 km/h and slams full brakes early.
         for step in 0..TURNS_IN.0 + 1 {
             let time = step as f64 * TURNS_IN.1;
-            let step_made = if rival.future.is_guess && !racing_guess { speed * time } else { made(time) };
+            let step_made = if (rival.future.is_guess && !racing_guess) || own_standing { speed * time } else { made(time) };
             let future_gap = rival.after(time).0 - step_made;
             let approaching = !rival.stands && gap < close && time < far && future_gap < length + 10.0;
             if approaching || is_near(length, future_gap, speed, rival.speed) {
@@ -746,7 +774,7 @@ pub(super) fn look(
             // Behind one who stands it stops where it can still turn out.
             let most = if rival.stands {
                 form.follow(gap - TURNS_OUT, its_speed, speed, rival.future.is_guess)
-            } else if rival.is_racing_guess() {
+            } else if racing_guess && can_pass {
                 let lost = view.circuit.brakes_lose(place.distance, speed);
                 let bends_pad = BENDS * view.circuit.turn_takes(place.distance, speed) * speed;
                 rival.most_behind_racing(&form, lost, bends_pad, speed, 0.0, 0.0)

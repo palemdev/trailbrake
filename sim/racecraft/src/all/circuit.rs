@@ -131,6 +131,12 @@ impl Circuit {
         self.edges[station]
     }
 
+    /// Whether two cars can fit side by side inside the usable asphalt at this distance.
+    pub(super) fn can_pass(&self, distance: f64) -> bool {
+        let (right, left) = self.room(self.station(distance));
+        left - right >= self.form.width + 0.5
+    }
+
     /// The share of the grip that there is beside the line. Straights and fast sweepers keep most of the practised
     /// grip so off-line cars don't lift through flat-out bends; tighter bends cap off-line grip safely below full
     /// practised grip so bumpy corners never run wide. When `careful` (somebody ahead stands or crawls), falls back

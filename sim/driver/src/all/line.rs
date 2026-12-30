@@ -175,7 +175,7 @@ pub fn even_out(
     rounds: usize,
 ) {
     let (count, own) = (course.stations.len(), offsets.len());
-    if rooms.len() < own || own > count {
+    if count == 0 || rooms.len() < own || own > count {
         return;
     }
     let first = first % count;

@@ -36,6 +36,11 @@
 #define TB_IMAGES_PLANTS 5 // more sheets, from 128 on, for TB_QUALITY_PHOTO
 #define TB_IMAGE_KINDS 6
 
+// The layers of TB_IMAGES_PLANTS that can lie on walls. A vertex of anything but ground has one in the bits 16 to 23 of
+// TbVertex.surface while nothing lies over it, so while the bits 24 to 31 are 0. Only TB_QUALITY_PHOTO looks at it.
+#define TB_SCAN_FIRST 12
+#define TB_SCAN_LAST 59
+
 // The layers of the first two. A material without one has a plain colour, as all do whose layer isn't there.
 #define TB_LAYER_ASPHALT 0
 #define TB_LAYER_CONCRETE 1

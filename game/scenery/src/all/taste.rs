@@ -1,6 +1,30 @@
 //! How the houses of a quarter look, so that one knows from any place in a town where one is. Dice vary only what a
 //! quarter leaves open.
 
+use super::scans::{BRICK_OLD, BRICK_PAINTED, PLASTER_ROUGH, PLASTER_WORN, TILES_CLAY};
+use tb_types::Finish;
+
+/// What lies on a quarter's houses in the quality "photo", by their numbers in `scans`. A house takes one of each list, and
+/// goes without if it is empty.
+#[derive(Clone, Copy)]
+pub(super) struct Scans {
+    pub plasters: &'static [u8],
+    pub bricks: &'static [u8],
+    pub tiles: &'static [u8],
+}
+
+impl Scans {
+    pub const NONE: Scans = Scans { plasters: &[], bricks: &[], tiles: &[] };
+}
+
+/// `finish` with the one of these scans that `dice` picks.
+pub(super) fn scanned(finish: Finish, scans: &[u8], dice: f64) -> Finish {
+    match scans {
+        [] => finish,
+        _ => finish.scanned(scans[((dice * scans.len() as f64) as usize).min(scans.len() - 1)]),
+    }
+}
+
 /// What a quarter's houses have in common. A share is from 0 to 1.
 pub(super) struct Taste {
     pub plasters: &'static [[f64; 3]],
@@ -37,6 +61,7 @@ pub(super) struct Taste {
     pub back: f64,
     /// Round its gardens.
     pub fence: Fence,
+    pub scans: Scans,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -86,6 +111,7 @@ pub(super) const USUAL: Taste = Taste {
     gaps: (0.0, 0.0, 0.0),
     back: 0.0,
     fence: Fence::Iron,
+    scans: Scans::NONE,
 };
 
 /// Merchants' houses: tall, with stepped gables between those with eaves, below roofs of slate and copper.
@@ -123,6 +149,7 @@ const SAILORS: Taste = Taste {
     one_colour: 0.0,
     one_shape: 0.7,
     gaps: (0.12, 2.0, 4.0),
+    scans: Scans { plasters: &[PLASTER_ROUGH, PLASTER_WORN], bricks: &[BRICK_OLD, BRICK_PAINTED], tiles: &[TILES_CLAY] },
     ..USUAL
 };
 

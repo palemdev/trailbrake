@@ -173,7 +173,12 @@ pub struct Placed {
     pub casts: bool,
     /// `Draw::LEAVES` if it needs a sheet, `Draw::GLASS` if one sees through it, or 0.
     pub flags: u32,
+    /// The bits of what it is, for `Woods::left_out`, or 0. With `INSTEAD` it is only there while that is left out.
+    pub part: u8,
 }
+
+/// See `Placed::part`.
+pub const INSTEAD: u8 = 128;
 
 /// What one frame shows apart from the HUD.
 pub struct Picture {
@@ -695,7 +700,7 @@ impl Viewer {
 
     /// The scenery with its trees, in the order in which each part hides much of the next.
     fn scenery_draws(&self, draws: &mut Vec<Draw>, views: &Views, shadows: Option<&Shadows>) {
-        let mut shown = scenery::shown(&self.scenery, self.quality, views, shadows);
+        let mut shown = scenery::shown(&self.scenery, if self.quality == Quality::Photo { self.woods.left_out } else { 0 }, self.quality, views, shadows);
         draws.append(&mut shown.upright);
         woods::draws(draws, &self.woods, self.quality, views, shadows);
         draws.append(&mut shown.ground);

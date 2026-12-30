@@ -3,7 +3,7 @@
 use super::build::Builder;
 use super::harbour::containers;
 use super::scans::{
-    BOARDS_LEVEL, BRICK_OLD, CLOTH, CONCRETE_STAINED, COPPER_GREEN, HULL_PAINT, PLANKS_GREY, PLASTER_SMOOTH, STEEL_CHIPPED, STEEL_PAINTED, STONE_DRESSED,
+    BOARDS_LEVEL, BRICK_OLD, CLOTH, CONCRETE_STAINED, COPPER_GREEN, HULL_PAINT, PLANKS_GREY, PLASTER_SMOOTH, STEEL_PAINTED, STONE_DRESSED,
     STONE_GRANITE, TILES_CLAY, TILES_SLATE,
 };
 use super::site::{BACK, Body, FRONT, Grid, LEFT, PANE, RIGHT, Site};
@@ -323,7 +323,7 @@ pub(super) fn dock(site: &Site, builder: &mut Builder) {
         }
     }
     // The crane, in the shipyard's yellow.
-    let yellow = Finish::new(Material::Steel, [0.62, 0.40, 0.035]).scanned(STEEL_CHIPPED);
+    let yellow = Finish::new(Material::Steel, [0.62, 0.40, 0.035]).scanned(STEEL_PAINTED);
     let at = 4.0;
     const HIGH: f64 = 40.0;
     for side in [-1.0, 1.0] {
@@ -351,7 +351,7 @@ pub(super) fn dock(site: &Site, builder: &mut Builder) {
 
 /// Its arm goes ahead over a ship, and back over the containers behind it.
 pub(super) fn gantry(site: &Site, dice: &impl Fn(u64) -> f64, builder: &mut Builder) {
-    let paint = Finish::new(Material::Steel, [[0.055, 0.17, 0.33], [0.50, 0.075, 0.045], [0.60, 0.62, 0.60]][((dice(0) * 3.0) as usize).min(2)]).scanned(STEEL_CHIPPED);
+    let paint = Finish::new(Material::Steel, [[0.055, 0.17, 0.33], [0.50, 0.075, 0.045], [0.60, 0.62, 0.60]][((dice(0) * 3.0) as usize).min(2)]).scanned(STEEL_PAINTED);
     const HIGH: f64 = 27.0;
     const TIP: f64 = 45.0;
     for left in [-8.0, 8.0] {

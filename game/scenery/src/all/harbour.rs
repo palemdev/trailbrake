@@ -8,7 +8,7 @@ use super::furniture::axes;
 use super::plots::Plot;
 use super::pools::Lamp;
 use super::scans::{
-    BOARDS_LEVEL, BRICK_OLD, CLOTH, CONTAINER, COPPER_GREEN, GLASS, HULL_PAINT, PLANKS_PAINTED, PLASTER_SMOOTH, STEEL_CHIPPED, STEEL_PAINTED, STONE_GRANITE,
+    BOARDS_LEVEL, BRICK_OLD, CLOTH, CONTAINER, COPPER_GREEN, GLASS, HULL_PAINT, PLANKS_PAINTED, PLASTER_SMOOTH, STEEL_PAINTED, STONE_GRANITE,
     TILES_SLATE,
 };
 use super::scene::{Along, Landmark, Scene};
@@ -91,7 +91,7 @@ const DARK: Finish = Finish::new(Material::Steel, [0.035, 0.038, 0.044]).scanned
 const DECK: Finish = Finish::new(Material::Plain, [0.215, 0.140, 0.080]).scanned(BOARDS_LEVEL);
 const SPAR: Finish = Finish::new(Material::Plain, [0.270, 0.150, 0.070]).scanned(PLANKS_PAINTED);
 const SAIL: Finish = Finish::new(Material::Plain, [0.600, 0.560, 0.470]).scanned(CLOTH);
-const GRAPHITE: Finish = Finish::new(Material::Steel, [0.100, 0.115, 0.130]).scanned(STEEL_CHIPPED);
+const GRAPHITE: Finish = Finish::new(Material::Steel, [0.100, 0.115, 0.130]).scanned(STEEL_PAINTED);
 pub(super) const BOXES: [[f64; 3]; 6] =
     [[0.42, 0.10, 0.05], [0.05, 0.16, 0.32], [0.10, 0.27, 0.17], [0.46, 0.30, 0.06], [0.40, 0.41, 0.40], [0.22, 0.07, 0.06]];
 
@@ -223,7 +223,7 @@ fn crane(site: &Site, builder: &mut Builder) {
     }
     site.block(builder, [0.0, 0.0, HIGH], 5.6, 6.6, 0.5, GRAPHITE);
     // The house turns on the portal. Its weight is at the back.
-    let yellow = Finish::new(Material::Steel, [0.58, 0.36, 0.035]).scanned(STEEL_CHIPPED);
+    let yellow = Finish::new(Material::Steel, [0.58, 0.36, 0.035]).scanned(STEEL_PAINTED);
     site.block(builder, [-1.4, 0.0, HIGH + 0.5], 6.2, 3.4, 3.2, yellow);
     site.block(builder, [-4.2, 0.0, HIGH + 0.7], 1.5, 3.0, 2.2, DARK);
     site.block(builder, [1.9, 1.0, HIGH + 1.4], 1.3, 1.3, 1.9, PANE);

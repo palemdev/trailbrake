@@ -184,8 +184,9 @@ class Port(Solids):
         c = np.array(self.k.colour(name, bright * times))
         return c + (c @ (0.2126, 0.7152, 0.0722) - c) * grey + np.array((0.03, 0.03, 0.028)) * grey
 
-    def container(self, f, look, up, letter, seed, below, level, is_top):
-        """One of a stack. `look` is 0 from very near, 1 from near, 1.5 from further away, where little pictures don't follow the folds, 2 for one of the rows behind, and 3 from afar."""
+    def container(self, f, look, up, letter, seed, below, level, is_top, is_hidden=False):
+        """One of a stack. `look` is 0 from very near, 1 from near, 1.5 from further away, where little pictures don't follow the folds, 2 for one of the rows behind, and 3 from afar.
+        What `is_hidden` has another one 16 cm before it, and no front: the game would paint it below that one."""
         rng = np.random.default_rng(seed)
         x0, y0 = -LONG / 2 + 0.35 * (rng.random() - 0.5) * (level > 0), -DEEP / 2
         x1, y1, z1 = x0 + LONG, y0 + DEEP, up + HIGH
@@ -243,19 +244,21 @@ class Port(Solids):
 
         is_deep = look < 2
         inset = 0.03
-        wall((x0 + 0.15, y0 + inset, up + b), (1, 0, 0), (0, 1, 0), LONG - 0.30, is_deep, 2 if look == 0 else 1)
+        if not is_hidden:
+            wall((x0 + 0.15, y0 + inset, up + b), (1, 0, 0), (0, 1, 0), LONG - 0.30, is_deep, 2 if look == 0 else 1)
         wall((x1 - 0.15, y1 - inset, up + b), (-1, 0, 0), (0, -1, 0), LONG - 0.30, False, 1)
         # Doors at the end that most cars come from, or at the other one.
         doors = -1 if rng.random() < 0.6 else 1
         end = lambda s: ((x0 + inset, y1 - 0.15, up + b), (0, -1, 0), (1, 0, 0)) if s < 0 else ((x1 - inset, y0 + 0.15, up + b), (0, 1, 0), (-1, 0, 0))
         wall(*end(-doors), DEEP - 0.30, is_deep, 1)
         self.doors(f, look, doors, x0 if doors < 0 else x1, up, tint, shade, base, rng)
+        front = "" if is_hidden else "f"
         # The frame: rails, posts, and a roof with dents where water stood.
         rail, post = tint(np.array([[0.0, 0, up + 1.3]]))[0] * 0.88, base * 0.94
         for low, high, tone in ((up, up + b, rail * 0.85), (z1 - t, z1, rail)):
-            f.box((x0 + 0.1, x1 - 0.1), (y0, y1), (low, high), self.steel, tone, float(shade(low + 0.3)), "fblr" if look < 2 else "flr")
+            f.box((x0 + 0.1, x1 - 0.1), (y0, y1), (low, high), self.steel, tone, float(shade(low + 0.3)), front + ("blr" if look < 2 else "lr"))
         for x in ((x0, x0 + 0.155), (x1 - 0.155, x1)):
-            f.box(x, (y0 - 0.001, y0 + 0.13), (up, z1), self.steel, post, float(shade(up + 1)), "flr" if look < 3 else "f")
+            f.box(x, (y0 - 0.001, y0 + 0.13), (up, z1), self.steel, post, float(shade(up + 1)), front + ("lr" if look < 3 else ""))
             if look < 3:
                 f.box(x, (y1 - 0.13, y1 + 0.001), (up, z1), self.steel, post, float(shade(up + 1)), "blr")
         if is_top or look < 2:
@@ -263,7 +266,7 @@ class Port(Solids):
             f.add(roof, self.folded, base * 0.72 + dirt * 0.35, 0.96)
         if not is_top and look < 3:
             # What is dark between two of them.
-            f.box((x0 + 0.2, x1 - 0.2), (y0 + 0.12, y1 - 0.12), (z1 - 0.03, up + PITCH + 0.03), self.steel, (0.10, 0.10, 0.10), 0.15, "flr")
+            f.box((x0 + 0.2, x1 - 0.2), (y0 + 0.12, y1 - 0.12), (z1 - 0.03, up + PITCH + 0.03), self.steel, (0.10, 0.10, 0.10), 0.15, front + "lr")
         if look < 2:
             iron = np.array(self.k.colour("iron", 1.5)) * 0.7 + self.brown * 0.2
             for x in ((x0 - 0.004, x0 + 0.174), (x1 - 0.174, x1 + 0.004)):
@@ -275,6 +278,8 @@ class Port(Solids):
                         f.box((a - 0.04, a + 0.04), (y0 - 0.010, y0), (c - 0.028, c + 0.028), self.steel, (0.03, 0.03, 0.03), 0.2, "f")
             for x in (-1.03, 1.03):
                 f.box((x - 0.18, x + 0.18), (y0 - 0.003, y0), (up + 0.02, up + 0.135), self.steel, (0.06, 0.06, 0.06), 0.25, "f")
+        if is_hidden:
+            return
         # Its line, its number, and rust. The dice are its own, so that no picture moves when the game goes from one shape to the next.
         rng = np.random.default_rng((seed, 1))
         pale = np.array(self.k.colour("steel_white", 0.86 if letter != "w" else 0.95))
@@ -357,13 +362,14 @@ class Port(Solids):
             y, z, wide = rng.uniform(-0.75, 0.75), up + rng.uniform(0.2, 1.2), rng.uniform(0.25, 0.5)
             card((y - wide / 2, y + wide / 2), (z, z + wide * 1.1), MARKS[f"rust{int(rng.integers(4))}"], self.marks, self.brown * 0.2)
 
-    def stack(self, letters, seed, is_front):
-        """From below to above, as three shapes. Nobody comes so near to the rows behind that their first shape shows."""
+    def stack(self, letters, seed, is_front, hidden=0):
+        """From below to above, as three shapes. Nobody comes so near to the rows behind that their first shape shows.
+        The front of so many, from below, is `hidden`."""
         out = []
         for look in ((1.5, 1.5, 3) if is_front else (3, 2, 3)):
             f = Faces(self.k)
             for level, letter in enumerate(letters):
-                self.container(f, look, PITCH * level, letter, 1000 * seed + level, letters[level - 1] if level else None, level, level == len(letters) - 1)
+                self.container(f, look, PITCH * level, letter, 1000 * seed + level, letters[level - 1] if level else None, level, level == len(letters) - 1, level < hidden)
             out.append(f.done())
         return out
 
@@ -723,8 +729,9 @@ class Port(Solids):
 # From below to above: r red, b blue, g green, y yellow, w grey, o oxide. The first ones are those of the front row, one for each
 # place, with the colours that the game has there. The others stand behind, and places/moewenkai/port.py takes the most like one.
 FRONT = ("wy", "oo", "w", "byw", "r", "gy", "ob")
-BEHIND = ("rw", "wg", "yr", "gg", "ow", "yoy", "gbb", "gww", "oww", "grg", "ggw", "oro", "byy", "yyby", "ryyy", "yybo", "rgyg", "bowr", "brrow", "bywbr", "bgbgw", "rogrb",
-          "rbbbwr", "ryoygo", "byorwg")
+# Of the lower ones in the rows behind, so many have no front, since others stand before them.
+BEHIND = {(2, 0): "rw wg yr gg ow", (2, 2): "rw wg yr gg ow", (3, 0): "yoy gbb gww", (3, 2): "oww grg ggw", (3, 3): "oro byy gww grg yoy", (4, 0): "yyby bowr", (4, 2): "ryyy yybo rgyg",
+          (4, 4): "yyby ryyy rgyg", (5, 2): "brrow bywbr bgbgw rogrb", (5, 5): "brrow bywbr rogrb", (6, 0): "rbbbwr ryoygo", (6, 4): "byorwg"}
 # The tanks' radius in m, and how high their edge is above the basin.
 TANKS = ((5.98, 11.64), (8.31, 11.64), (7.46, 11.40), (8.13, 11.41))
 # For drafts: only names that begin like one of these.
@@ -734,7 +741,8 @@ ONLY = None
 def make(k):
     s = Port(k)
     kinds = {f"front{i}_{letters}": lambda i=i, letters=letters: s.stack(letters, i + 1, True) for i, letters in enumerate(FRONT)}
-    kinds |= {f"behind_{letters}": lambda i=i, letters=letters: s.stack(letters, i + 101, False) for i, letters in enumerate(BEHIND)}
+    rows = [(hidden, letters) for (_, hidden), some in BEHIND.items() for letters in some.split()]
+    kinds |= {f"behind{hidden}_{letters}": lambda i=i, hidden=hidden, letters=letters: s.stack(letters, i + 101, False, hidden) for i, (hidden, letters) in enumerate(rows)}
     three = lambda one, *rest: [one(level, *rest) for level in range(3)]
     # What nobody comes near to begins with its second shape.
     two = lambda one, *rest: [one(level, *rest) for level in (1, 1, 2)]

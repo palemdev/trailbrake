@@ -24,10 +24,18 @@ def stacks(land):
     return [(stack[0].foot - (*(stack[0].out * DEEP / 2), 0), stack[0].turn, "".join(letter(one.colour) for one in stack)) for stack in found]
 
 
-def like(there, letters):
-    """Of the shapes with as many containers, the one with the most like colours. The upper ones count most, since one sees them over the front row."""
-    same = [one for one in there if len(one) == len(letters)]
-    return max(same, key=lambda one: sum((2 + i) * (a == b) for i, (a, b) in enumerate(zip(one, letters))))
+def like(there, letters, hidden=0):
+    """Of the shapes with as many containers, and with no more fronts missing than others hide, the one with the most like colours.
+    The upper ones count most, since one sees them over the front row."""
+    same = [one for one in there if len(one[1]) == len(letters) and one[0] <= hidden]
+    most = max(one[0] for one in same)
+    return max((one for one in same if one[0] == most), key=lambda one: sum((2 + i) * (a == b) for i, (a, b) in enumerate(zip(one[1], letters))))
+
+
+def hides(all_of_them, foot, turn):
+    """How many containers stand close before this stack, which is 2.6 m to the next one's middle."""
+    before = foot[:2] + 2.6 * np.array((np.sin(turn), -np.cos(turn)))
+    return max((len(letters) for other, _, letters in all_of_them if np.hypot(*(other[:2] - before)) < 0.5 and abs(other[2] - foot[2]) < 0.3), default=0)
 
 
 # The middle of each of the track's own tanks, and how high the floor of its basin is.
@@ -38,13 +46,22 @@ THINGS = (("mast", 1885.2, 3.6, 0), ("lift", 1900.5, 3.4, 176), ("pallets", 1925
 
 
 def place(land):
-    front, behind = ({name.split("_")[1]: kind for kind, name in enumerate(land.names) if name.startswith("port/" + beginning)} for beginning in ("front", "behind"))
-    out = []
-    for foot, turn, letters in stacks(land):
+    front, behind = {}, {}
+    for kind, name in enumerate(land.names):
+        beginning, _, letters = name.partition("_")
+        if beginning.startswith("port/front"):
+            front[0, letters] = kind
+        elif beginning.startswith("port/behind"):
+            behind[int(beginning.removeprefix("port/behind")), letters] = kind
+    out, there = [], stacks(land)
+    for foot, turn, letters in there:
         back, _, _ = land.past_walls(foot[None, :2])
         # The first row has the folds, and its own shape for each place.
-        there = front if letters in front and back[0] < 8 else behind if any(len(one) == len(letters) for one in behind) else front
-        out.append(np.array([there[like(there, letters)], *foot, turn, 1.0, 1.0, 0.0]))
+        if (0, letters) in front and back[0] < 8 or len(letters) == 1:
+            kind = front[like(front, letters)]
+        else:
+            kind = behind[like(behind, letters, hides(there, foot, turn))]
+        out.append(np.array([kind, *foot, turn, 1.0, 1.0, 0.0]))
     out += [land.put("port/" + name, d, 1, back, turn, reach=1.0 if name != "mast" else 0) for name, d, back, turn in THINGS]
     out += [np.array([land.kind(f"port/stairs{i}"), *foot, 0.0, 1.0, 1.0, 0.0]) for i, foot in enumerate(TANKS)]
     return out

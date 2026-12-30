@@ -107,6 +107,52 @@ def timing_lock_path():
         return None
 
 
+def whole_lock_path():
+    raw = os.environ.get("TRAILBRAKE_WHOLE_LOCK")
+    if raw:
+        return Path(raw)
+    try:
+        return Path.home() / ".cache/trailbrake/whole-game-check.lock"
+    except RuntimeError:
+        return None
+
+
+def wait_for_whole_check():
+    """Wait until no whole game/check.sh holds whole-game-check.lock (strictly before taking timing-checks.lock)."""
+    whole = whole_lock_path()
+    if whole is None or not whole.exists():
+        return
+    told_whole = False
+    while True:
+        try:
+            probe = open(whole, "r")
+        except FileNotFoundError:
+            return
+        try:
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            pass
+        finally:
+            probe.close()
+        if not told_whole:
+            time.sleep(0.05)
+            try:
+                probe = open(whole, "r")
+            except FileNotFoundError:
+                return
+            try:
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                pass
+            finally:
+                probe.close()
+            print("          waiting for whole game check to finish", flush=True)
+            told_whole = True
+        time.sleep(0.5)
+
+
 def has_outer_offscreen_turn():
     """True when running inside an active tools/offscreen turn (matches tools/offscreen's liveness check)."""
     turn = os.environ.get("TRAILBRAKE_OFFSCREEN_TURN", "")
@@ -128,19 +174,25 @@ def has_outer_offscreen_turn():
         os.close(fd)
 
 
-def acquire_timing_floor():
-    """Hold timing-checks.lock (shared) for a standalone # Alone: part or quiet retry, yielding first to active whole checks."""
+def acquire_timing_floor(holding_whole=None):
+    """Hold timing-checks.lock (shared) for # Alone: parts or quiet retries, yielding first to active whole/timing checks."""
     if os.environ.get("TRAILBRAKE_HOLDING_TIMING") == "1":
         return None
     lock_path = timing_lock_path()
     if lock_path is None:
         return None
+    if holding_whole is None:
+        holding_whole = os.environ.get("TRAILBRAKE_HOLDING_WHOLE") == "1"
+    nested = has_outer_offscreen_turn()
+    # Strict lock order: wait for any active whole game/check.sh BEFORE acquiring timing-checks.lock.
+    if not holding_whole and not nested:
+        wait_for_whole_check()
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     lock_file = open(lock_path, "a+")
     try:
         # When already nested inside an active tools/offscreen GPU turn, never block waiting for timing-checks.lock:
         # a whole game/check.sh holding timing-checks.lock could be waiting on our outer GPU lock (deadlock).
-        if not has_outer_offscreen_turn():
+        if not nested:
             told_timing = False
             while True:
                 try:
@@ -299,13 +351,15 @@ class Check:
                 run.stop()
         return again
 
-    def alone(self, part, take_timing_lock=False):
+    def alone(self, part, take_timing_lock=False, holding_timing=False):
         for number in range(MOST_TRIES):
-            timing_file = acquire_timing_floor() if (take_timing_lock or number > 0) else None
+            timing_file = acquire_timing_floor(holding_whole=(self.environment.get("TRAILBRAKE_HOLDING_WHOLE") == "1")) if (
+                not holding_timing and (take_timing_lock or number > 0)
+            ) else None
             try:
                 if number > 0:
                     self.wait_for_quiet(part)
-                env = dict(self.environment, TRAILBRAKE_HOLDING_TIMING="1") if timing_file is not None else self.environment
+                env = dict(self.environment, TRAILBRAKE_HOLDING_TIMING="1") if (holding_timing or timing_file is not None) else self.environment
                 run = self.start(part, False, environment=env)
                 try:
                     while not run.is_over():
@@ -339,9 +393,18 @@ class Check:
         if len(beside) == 1:
             beside = []
         again = self.side_by_side(beside)
-        for part in self.chosen:
-            if part not in beside or part in again:
-                self.alone(part, take_timing_lock=(part.is_alone or part in again))
+        remaining = [part for part in self.chosen if part not in beside or part in again]
+        is_whole = self.environment.get("TRAILBRAKE_HOLDING_WHOLE") == "1"
+        # In a whole game/check.sh, timing-checks.lock stays free during the non-timing beside phase (so tools/simrun
+        # isn't paused), then is held continuously across all # Alone: parts and retries with no gaps between parts.
+        hold_across = is_whole and any(part.is_alone or part in again for part in remaining)
+        timing_file = acquire_timing_floor(holding_whole=True) if hold_across else None
+        try:
+            for part in remaining:
+                self.alone(part, take_timing_lock=(part.is_alone or part in again), holding_timing=(timing_file is not None))
+        finally:
+            if timing_file is not None:
+                timing_file.close()
         save_shared_times(self.measured_times)
 
 
@@ -353,32 +416,69 @@ def self_test():
 
     with tempfile.TemporaryDirectory(prefix="check-run-test-") as tmp:
         lock = Path(tmp) / "timing-checks.lock"
+        whole_lock = Path(tmp) / "whole-game-check.lock"
         old_lock = os.environ.get("TRAILBRAKE_TIMING_LOCK")
+        old_whole_lock = os.environ.get("TRAILBRAKE_WHOLE_LOCK")
         old_holding = os.environ.get("TRAILBRAKE_HOLDING_TIMING")
+        old_holding_whole = os.environ.get("TRAILBRAKE_HOLDING_WHOLE")
         old_turn = os.environ.get("TRAILBRAKE_OFFSCREEN_TURN")
         os.environ["TRAILBRAKE_TIMING_LOCK"] = str(lock)
+        os.environ["TRAILBRAKE_WHOLE_LOCK"] = str(whole_lock)
         os.environ.pop("TRAILBRAKE_HOLDING_TIMING", None)
+        os.environ.pop("TRAILBRAKE_HOLDING_WHOLE", None)
         os.environ.pop("TRAILBRAKE_OFFSCREEN_TURN", None)
         try:
-            # 1. When whole game/check.sh already holds the lock, acquire_timing_floor is a no-op.
+            def is_timing_locked():
+                if not lock.exists():
+                    return False
+                p = open(lock, "r")
+                try:
+                    fcntl.flock(p, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return False
+                except BlockingIOError:
+                    return True
+                finally:
+                    p.close()
+
+            # 1. When TRAILBRAKE_HOLDING_TIMING=1 is already set, acquire_timing_floor is a no-op.
             os.environ["TRAILBRAKE_HOLDING_TIMING"] = "1"
             assert acquire_timing_floor() is None
             os.environ.pop("TRAILBRAKE_HOLDING_TIMING", None)
 
+            # 1b. Standalone acquire_timing_floor() must wait while whole-game-check.lock is held,
+            #     unless holding_whole=True (or TRAILBRAKE_HOLDING_WHOLE=1) or nested inside tools/offscreen.
+            wf = open(whole_lock, "a+")
+            fcntl.flock(wf, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            try:
+                got_after_whole = threading.Event()
+
+                def standalone_waiter():
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        lf = acquire_timing_floor()
+                    got_after_whole.set()
+                    if lf is not None:
+                        lf.close()
+
+                wth = threading.Thread(target=standalone_waiter, daemon=True)
+                wth.start()
+                time.sleep(0.15)
+                assert not got_after_whole.is_set(), "standalone acquire_timing_floor did not wait for whole-game-check.lock"
+
+                # Whole check itself (holding_whole=True) must NOT wait on whole-game-check.lock.
+                own_tf = acquire_timing_floor(holding_whole=True)
+                assert own_tf is not None
+                own_tf.close()
+            finally:
+                wf.close()
+            assert got_after_whole.wait(2), "standalone acquire_timing_floor did not acquire after whole-game-check.lock release"
+            wth.join(2)
+
             # 2. Standalone # Alone: takes LOCK_SH (blocks LOCK_EX probes like tools/offscreen and tools/simrun,
-            #    while allowing whole game/check.sh LOCK_SH to join) and waits for any active holder first.
+            #    while allowing shared LOCK_SH to join) and waits for any active holder first.
             f = acquire_timing_floor()
             assert f is not None
             try:
-                ex_probe = open(lock, "r")
-                try:
-                    try:
-                        fcntl.flock(ex_probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        assert False, "expected LOCK_EX probe to block while timing floor is held"
-                    except BlockingIOError:
-                        pass
-                finally:
-                    ex_probe.close()
+                assert is_timing_locked(), "expected LOCK_EX probe to block while timing floor is held"
 
                 sh_probe = open(lock, "a+")
                 try:
@@ -386,7 +486,9 @@ def self_test():
                 finally:
                     sh_probe.close()
 
-                # 2b. Nested inside a live tools/offscreen turn: must NOT deadlock waiting for LOCK_EX.
+                # 2b. Nested inside a live tools/offscreen turn: must NOT deadlock waiting for whole or timing lock.
+                wf2 = open(whole_lock, "a+")
+                fcntl.flock(wf2, fcntl.LOCK_SH | fcntl.LOCK_NB)
                 outer_dir = Path(tmp) / "outer-turn"
                 outer_dir.mkdir()
                 outer_fd = os.open(outer_dir, os.O_RDONLY)
@@ -399,6 +501,7 @@ def self_test():
                 finally:
                     os.environ.pop("TRAILBRAKE_OFFSCREEN_TURN", None)
                     os.close(outer_fd)
+                    wf2.close()
 
                 # 2c. Non-nested second standalone acquire_timing_floor() must wait until f closes.
                 acquired = threading.Event()
@@ -420,9 +523,9 @@ def self_test():
             th.join(2)
 
             # 3. Drive Check.run() end-to-end (without touching shared check-times.json) to prove wiring:
-            #    - # Alone: part takes lock on attempt 0 and passes TRAILBRAKE_HOLDING_TIMING=1.
-            #    - Non-alone single part skips lock on attempt 0, takes lock on attempt 1 late retry.
-            #    - Multi-part beside run skips lock during beside, takes lock on late retry in alone().
+            #    - Standalone: # Alone: takes lock per try and releases between tries; beside skips lock until late retry.
+            #    - Whole (TRAILBRAKE_HOLDING_WHOLE=1): beside leaves timing-checks.lock FREE, then holds it continuously
+            #      across all # Alone: parts and retries (no gap between parts), releasing when run() finishes.
             class FakePart:
                 def __init__(self, name, is_alone):
                     self.name, self.title, self.is_alone = name, name, is_alone
@@ -438,13 +541,14 @@ def self_test():
                 def stop(self): pass
 
             events = []
+            between_tries_locked = []
             old_save_times = globals()["save_shared_times"]
             old_last_times = globals()["last_times"]
 
             class Harness(Check):
-                def __init__(self, chosen, outcomes):
+                def __init__(self, chosen, outcomes, environment=None):
                     self.chosen = chosen
-                    self.environment = {}
+                    self.environment = {} if environment is None else dict(environment)
                     self.load = None
                     self.waiting = 0
                     self.has_told = False
@@ -454,38 +558,57 @@ def self_test():
                 def wait_for_quiet(self, part): pass
                 def start(self, part, is_beside, environment=None):
                     env = self.environment if environment is None else environment
-                    held = False
-                    if lock.exists():
-                        p = open(lock, "r")
-                        try:
-                            fcntl.flock(p, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        except BlockingIOError:
-                            held = True
-                        finally:
-                            p.close()
-                    events.append((part.name, is_beside, held, env.get("TRAILBRAKE_HOLDING_TIMING")))
+                    events.append((part.name, is_beside, is_timing_locked(), env.get("TRAILBRAKE_HOLDING_TIMING")))
                     return FakeRun(part, is_beside, env, self._outcomes.pop(0))
                 def judge(self, run):
                     self.said[run.part.name] = self.said.get(run.part.name, []) + [[run.outcome]]
                     return run.outcome == "late"
+                def alone(self, part, take_timing_lock=False, holding_timing=False):
+                    # Record whether timing-checks.lock is held right before each alone() call (catches gaps in whole mode).
+                    between_tries_locked.append((part.name, is_timing_locked()))
+                    super().alone(part, take_timing_lock=take_timing_lock, holding_timing=holding_timing)
 
             try:
                 globals()["save_shared_times"] = lambda _u: None
                 globals()["last_times"] = lambda: {}
 
-                # 3a. Single # Alone: part + single non-alone part driven via Check.run().
+                # 3a. Standalone: single # Alone: part + single non-alone part driven via Check.run().
                 Harness([FakePart("settings", False), FakePart("wheel", True)], ["late", "passed", "passed"]).run()
                 assert events == [
                     ("settings", False, False, None),
                     ("settings", False, True, "1"),
                     ("wheel", False, True, "1"),
                 ], events
+                # Standalone releases timing lock between parts and after run().
+                assert between_tries_locked == [("settings", False), ("wheel", False)], between_tries_locked
+                assert not is_timing_locked(), "timing lock leaked after standalone Check.run()"
 
-                # 3b. Two non-alone parts in side_by_side: neither takes lock in beside; late one takes lock on retry.
+                # 3b. Standalone multi-part beside: neither takes lock in beside; late one takes lock on retry.
                 events.clear()
+                between_tries_locked.clear()
                 Harness([FakePart("pad", False), FakePart("tracks", False)], ["late", "passed", "passed"]).run()
                 assert ("pad", True, False, None) in events and ("tracks", True, False, None) in events, events
                 assert events[-1] == ("pad", False, True, "1"), events
+                assert not is_timing_locked()
+
+                # 3c. Whole check (TRAILBRAKE_HOLDING_WHOLE=1): beside parts run WITHOUT timing-checks.lock;
+                #     then timing-checks.lock is held continuously across both # Alone: parts and late retry,
+                #     and released on exit.
+                events.clear()
+                between_tries_locked.clear()
+                Harness(
+                    [FakePart("pad", False), FakePart("tracks", False), FakePart("sound", True), FakePart("wheel", True)],
+                    ["late", "passed", "passed", "passed", "passed"],
+                    environment={"TRAILBRAKE_HOLDING_WHOLE": "1"},
+                ).run()
+                assert ("pad", True, False, None) in events and ("tracks", True, False, None) in events, events
+                assert events[2:] == [
+                    ("pad", False, True, "1"),
+                    ("sound", False, True, "1"),
+                    ("wheel", False, True, "1"),
+                ], events
+                assert between_tries_locked == [("pad", True), ("sound", True), ("wheel", True)], between_tries_locked
+                assert not is_timing_locked(), "timing lock leaked after whole Check.run()"
             finally:
                 globals()["save_shared_times"] = old_save_times
                 globals()["last_times"] = old_last_times
@@ -494,10 +617,18 @@ def self_test():
                 os.environ.pop("TRAILBRAKE_TIMING_LOCK", None)
             else:
                 os.environ["TRAILBRAKE_TIMING_LOCK"] = old_lock
+            if old_whole_lock is None:
+                os.environ.pop("TRAILBRAKE_WHOLE_LOCK", None)
+            else:
+                os.environ["TRAILBRAKE_WHOLE_LOCK"] = old_whole_lock
             if old_holding is None:
                 os.environ.pop("TRAILBRAKE_HOLDING_TIMING", None)
             else:
                 os.environ["TRAILBRAKE_HOLDING_TIMING"] = old_holding
+            if old_holding_whole is None:
+                os.environ.pop("TRAILBRAKE_HOLDING_WHOLE", None)
+            else:
+                os.environ["TRAILBRAKE_HOLDING_WHOLE"] = old_holding_whole
             if old_turn is None:
                 os.environ.pop("TRAILBRAKE_OFFSCREEN_TURN", None)
             else:

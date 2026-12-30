@@ -7,6 +7,7 @@ import numpy as np
 from lib.files import Wrong
 
 KITS = ("chapel",)
+STANDS_IN = {"chapel/chapel": "chapel"}
 
 # m before the chapel's foot and to its left, which grave, and how many degrees it has sunk aside.
 GRAVES = [(front + dx, left, kind, turn) for left, row in (

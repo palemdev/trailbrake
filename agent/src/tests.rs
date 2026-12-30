@@ -23,12 +23,16 @@ const TIME: u64 = 1_798_467_302;
 /// From `from` on for `way` m, at 50 m/s, but slower by `loss` between 950 and 50 m, where the brake is on from 900 m to 950 m and the
 /// throttle comes at 60 m.
 fn path(from: f64, way: f64, loss: f64) -> Path {
+    path_on(ROUND, from, way, |place| if (50.0..950.0).contains(&place) { 50.0 } else { 50.0 - loss })
+}
+
+/// On a track that is so long, with these speeds.
+fn path_on(round: f64, from: f64, way: f64, speed_at: impl Fn(f64) -> f64) -> Path {
     let mut recorder = Recorder::new();
     let (mut along, mut time) = (from, 0);
     while along <= from + way {
-        let place = along.rem_euclid(ROUND);
-        let is_in = !(50.0..950.0).contains(&place);
-        let speed = if is_in { 50.0 - loss } else { 50.0 };
+        let place = along.rem_euclid(round);
+        let speed = speed_at(place);
         let mut sample = Sample { time, ..Sample::NOTHING };
         let car = &mut sample.snapshot;
         car.tick = time;

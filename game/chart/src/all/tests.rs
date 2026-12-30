@@ -1,10 +1,13 @@
 use canvas::{area, Area, Canvas, Sheet};
 use tb_types::{Quad, WHITE};
 
+use super::layout::{sized, PAD};
 use super::ticks::{step_for, Ticks};
+use super::words::{below, wide};
 use super::{draw, has_room, sheets, Bar, Bars, Block, Board, Chart, Curve, Lane, Mark, Name, Number, Span, Table, Tone};
 
-const SIZES: [(f64, f64); 6] = [(1280.0, 720.0), (1920.0, 1080.0), (2560.0, 1440.0), (3840.0, 2160.0), (3440.0, 1440.0), (1024.0, 768.0)];
+const SIZES: [(f64, f64); 8] =
+    [(1280.0, 720.0), (1920.0, 1080.0), (2560.0, 1440.0), (3840.0, 2160.0), (3440.0, 1440.0), (1280.0, 800.0), (1920.0, 1200.0), (1024.0, 768.0)];
 
 fn text(text: &str) -> String {
     String::from(text)
@@ -52,8 +55,11 @@ fn is_within(quad: &Quad, place: &Area) -> bool {
 /// Where the blocks of all sheets are, in pixels. Those of one sheet don't share any place.
 fn quads(sheet: &Sheet, board: &Board, size: (f64, f64), place: Area, number: usize) -> Vec<Quad> {
     let mut canvas = Canvas::new(sheet, WHITE, size.0, size.1);
-    draw(&mut canvas, board, place, number);
-    canvas.into_quads()
+    let is_drawn = draw(&mut canvas, board, place, number);
+    let quads = canvas.into_quads();
+    // Whoever made the page hears that the player sees it.
+    assert!(is_drawn != quads.is_empty());
+    quads
 }
 
 /// Beside the menu, on its right.
@@ -91,7 +97,7 @@ fn the_sheets_are_the_same_in_every_window() {
     let board = board(blocks());
     let count = sheets(&Canvas::new(&sheet, WHITE, 640.0, 480.0), &board);
     assert!(count > 1 && count < board.blocks.len());
-    for (size, page) in SIZES.into_iter().zip([860.0, 860.0, 860.0, 860.0, 860.0, 620.0]) {
+    for (size, page) in SIZES.into_iter().zip([860.0, 860.0, 860.0, 860.0, 860.0, 860.0, 860.0, 620.0]) {
         let place = beside(size, page);
         assert!(sheets(&Canvas::new(&sheet, WHITE, size.0, size.1), &board) == count);
         for number in 0..count {
@@ -100,6 +106,35 @@ fn the_sheets_are_the_same_in_every_window() {
         }
         assert!(quads(&sheet, &board, size, place, count).is_empty());
     }
+}
+
+/// Such as `before the...`, of which nobody would hear.
+#[test]
+fn no_word_below_a_large_number_is_cut() {
+    let sheet = Sheet::new();
+    let label = "too early on the brake before the corner";
+    for (size, page) in SIZES.into_iter().zip([860.0, 860.0, 860.0, 860.0, 860.0, 860.0, 860.0, 620.0]) {
+        let canvas = Canvas::new(&sheet, WHITE, size.0, size.1);
+        for count in 1..=4 {
+            let number = Number { value: text("+28 m"), label: text(label), detail: text(label), tone: Tone::You };
+            let (scale, width, _) = sized(&canvas, &[Block::Numbers(vec![number.clone(); count])], beside(size, page));
+            let (first, second) = below(&canvas, &number, wide(count, width - 2.0 * PAD), scale);
+            assert!(first.join(" ") == label && second.join(" ") == label, "{size:?}, {count}: {first:?}, {second:?}");
+        }
+    }
+}
+
+/// The page is full, and the window is only just large enough for an empty one.
+#[test]
+fn a_full_page_may_need_more_room() {
+    let sheet = Sheet::new();
+    let size = (880.0, 600.0);
+    let place = beside(size, 860.0);
+    assert!(has_room(&Canvas::new(&sheet, WHITE, size.0, size.1), place));
+    let full = board(vec![Block::Text { title: String::new(), text: "Brake later and leave faster. ".repeat(19) }; 5]);
+    let count = sheets(&Canvas::new(&sheet, WHITE, size.0, size.1), &full);
+    let drawn: Vec<bool> = (0..count).map(|number| !quads(&sheet, &full, size, place, number).is_empty()).collect();
+    assert!(!drawn[0], "{drawn:?}");
 }
 
 #[test]

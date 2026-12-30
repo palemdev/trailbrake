@@ -12,11 +12,9 @@ plan() { # NAME CAR TITLE SPEED
 }
 
 plan 1-early roadster Early 30
-# The button for it is the one below "Multiplayer". Later, Enter closes the review that a reached goal opens, whenever that is, and
-# does nothing while there is none.
-closing=()
-for at in $(seq 14000 1500 38000); do closing+=("$at:key:40"); done
-taps $(rows drive multiplayer 10000) 10150:key:81 10300:key:40 "${closing[@]}" > "$out/agent.hands"
+# The button for it is the one below "Multiplayer". Later, Enter closes the review that a reached goal opens, once the agent has looked at
+# it and the player at the agent's page.
+{ taps $(rows drive multiplayer 10000) 10150:key:81 10300:key:40 11100:key:40; echo "11000 until 0 0"; } > "$out/agent.hands"
 handed agent --recordings "$out/recordings"
 becomes 1-early missed
 grep -q "^agent = on" "$box/game.txt" || late "the game doesn't say what it is doing"
@@ -33,7 +31,7 @@ becomes 4-other refused
 mkdir -p "$out/agent-content/tracks" "$out/agent-content/cars"
 cp "$out/near.track" "$out/agent-content/tracks/near.track"
 cp content/cars/roadster.car "$out/agent-content/cars/"
-second=$(game/check/agent.py "$PWD/bazel-bin/agent/agent" "$out/agent-content" "$player") || late "$second"
+second=$(game/check/agent.py "$PWD/bazel-bin/agent/agent" "$out/agent-content" "$player" "$out/agent.hands.go") || late "$second"
 becomes "$second" running
 plan 6-late roadster "Too late" 30
 becomes 6-late waiting

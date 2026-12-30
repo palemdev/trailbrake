@@ -163,7 +163,11 @@ On the branch `coach-pages`, from 2026-12-30. It has the blocks `text`, `numbers
 - **Sheets are the same in every window.** They are laid out once, for the place beside the review in a window of 1920 x 1080. A smaller place gets smaller letters. So the agent hears at once how many sheets a page has.
 - **Below a scale of 45% nothing is drawn.** The review then keeps its own picture, and the page counts as not opened.
 - **A chart** has up to three channels below each other, each with the curves of up to four drives. Distances count from the left edge, since a player doesn't know the metres of a track. `from` and `to` are places on the track, as everywhere in the agent's tools.
-- **The time lost** is counted from where the piece begins, or from where both drives have it, and always against the last one of `drives`.
+- **The time lost** is counted from where the piece begins, or from where both drives have it, and always against the last one of `drives`. A lap goes on over the start line, from its end to its beginning.
+- **Weather:** each attempt's file says it now, since a gap between a dry drive and a wet one says nothing. If nobody knows it, as with an attempt from an older version, the gap is refused.
+- **Attempts without `exercise`** are those of the exercise that the player has driven last, also while the next one waits. The answer says which exercise it was, and which part of the track each curve covers if that isn't all of the chart. A `from` or `to` where no drive is gets refused, as most of the chart would be empty.
+- **White is the player.** Attempt 0 is mostly the computer's, so it is blue unless the agent says something else.
+- **The agent hears "the player sees it now"** only once the page was really drawn. A page that 20 newer ones push off the shelf unread counts as missed.
 - **The unit** of speeds is the player's. `overview` tells the agent which one that is.
 - **A page opens by itself only beside a review.** On the page "From your coach" a newer one waits in the list, so that it doesn't take away what the player reads.
 - **Curves of short dashes look clean,** also steep ones, at 1080p and at 4K. The graphics code is as before.

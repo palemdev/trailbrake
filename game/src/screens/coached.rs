@@ -31,9 +31,11 @@ pub(super) fn answer(answer: &Answer, reader: &mut Reader, game: &Game) -> Step 
 pub(super) fn beside(reader: &mut Reader, game: &Game, page: Area, size: (u32, u32), top: f64) -> Vec<Quad> {
     let place = coach::beside(page, size, top);
     let mut canvas = game.painter.canvas(size);
-    reader.set_room(chart::has_room(&canvas, place));
-    if let Some(kept) = reader.present(game.shelf()) {
-        chart::draw(&mut canvas, &coach::board(&kept.page), place, reader.sheet());
-    }
+    // The agent hears that the player sees a page, so what counts is whether something is there.
+    let has_room = match reader.present(game.shelf()) {
+        Some(kept) => chart::draw(&mut canvas, &coach::board(&kept.page), place, reader.sheet()),
+        None => chart::has_room(&canvas, place),
+    };
+    reader.set_room(has_room);
     canvas.into_quads()
 }

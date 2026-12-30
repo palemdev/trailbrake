@@ -16,7 +16,7 @@ const DESIGN_WIDTH: f64 = 900.0;
 const DESIGN_HEIGHT: f64 = 1016.0;
 /// Nobody could read smaller letters.
 const LEAST_SCALE: f64 = 0.45;
-const PAD: f64 = 28.0;
+pub(super) const PAD: f64 = 28.0;
 const TITLE: f64 = 22.0;
 /// The title, and who made it.
 const HEAD: f64 = 78.0;
@@ -65,7 +65,7 @@ pub(super) fn has_room(canvas: &Canvas<'_>, place: Area) -> bool {
 }
 
 /// The size of a unit in pixels, how wide the board is, and the least and the most of each of these blocks.
-fn sized(canvas: &Canvas<'_>, blocks: &[Block], place: Area) -> (f64, f64, Vec<(f64, f64)>) {
+pub(super) fn sized(canvas: &Canvas<'_>, blocks: &[Block], place: Area) -> (f64, f64, Vec<(f64, f64)>) {
     let mut scale = largest_scale(canvas, place);
     loop {
         let width = (place.w / scale).min(MOST_WIDTH);
@@ -82,13 +82,13 @@ fn least(wanted: &[(f64, f64)]) -> f64 {
     wanted.iter().map(|(least, _)| least).sum::<f64>() + GAP * wanted.len().saturating_sub(1) as f64
 }
 
-pub(super) fn draw(canvas: &mut Canvas<'_>, board: &Board, place: Area, sheet: usize) {
+pub(super) fn draw(canvas: &mut Canvas<'_>, board: &Board, place: Area, sheet: usize) -> bool {
     let sheets = spread(canvas, board);
-    let Some(&first) = sheets.get(sheet).filter(|_| has_room(canvas, place)) else { return };
+    let Some(&first) = sheets.get(sheet).filter(|_| has_room(canvas, place)) else { return false };
     let blocks = &board.blocks[first..sheets.get(sheet + 1).copied().unwrap_or(board.blocks.len())];
     let (scale, width, wanted) = sized(canvas, blocks, place);
     if scale < LEAST_SCALE {
-        return;
+        return false;
     }
     // What the blocks leave free goes to those that can use it.
     let (least, more) = (least(&wanted), wanted.iter().map(|(least, most)| most - least).sum::<f64>());
@@ -118,4 +118,5 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, board: &Board, place: Area, sheet: u
         }
         top += height + GAP;
     }
+    true
 }

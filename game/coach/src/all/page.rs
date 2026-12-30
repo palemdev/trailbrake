@@ -218,6 +218,7 @@ impl Page {
                 }
                 Block::Table { title, columns, rows } => {
                     to.words(&section, "title", title);
+                    to.number(&section, "columns", columns.len() as f64);
                     to.number(&section, "rows", rows.len() as f64);
                     for (i, column) in columns.iter().enumerate() {
                         to.words(&section, &format!("column_{}", i + 1), column);
@@ -381,9 +382,11 @@ fn block(from: &mut Reader<'_>, section: &str) -> Block {
 
 fn table(from: &mut Reader<'_>, section: &str) -> Block {
     let title = words_if(from, section, "title", LONGEST_TITLE);
+    // A heading may be empty, such as that of the names on the left.
+    let count = number(from, section, "columns", 1.0, MOST_COLUMNS as f64) as usize;
     let mut columns = Vec::new();
-    for i in numbered(from, section, "column", MOST_COLUMNS) {
-        columns.push(words(from, section, &format!("column_{i}"), WIDEST_TABLE));
+    for i in 1..=count.min(MOST_COLUMNS) {
+        columns.push(words_if(from, section, &format!("column_{i}"), WIDEST_TABLE));
     }
     let count = number(from, section, "rows", 1.0, MOST_ROWS as f64) as usize;
     let mut rows = Vec::new();
@@ -397,8 +400,8 @@ fn table(from: &mut Reader<'_>, section: &str) -> Block {
     let long = |text: &String| text.chars().count();
     let widest = |at: usize| rows.iter().map(|row| long(&row[at])).fold(long(&columns[at]), usize::max);
     let wide: usize = (0..columns.len()).map(widest).sum();
-    if columns.is_empty() || wide > WIDEST_TABLE {
-        let why = format!("is a table whose longest cells of each column have {wide} characters together, where 1 to {WIDEST_TABLE} have room");
+    if wide > WIDEST_TABLE {
+        let why = format!("is a table whose longest cells of each column have {wide} characters together, and {WIDEST_TABLE} have room");
         refuse(from, section, "kind", &why);
     }
     Block::Table { title, columns, rows }

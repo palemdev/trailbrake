@@ -1,15 +1,16 @@
 #!/usr/bin/python3 -I
 """Is the player's AI agent, for the part `agent`: sets two exercises by the agent's program and looks at the first attempts.
 
-    agent.py PROGRAM CONTENT DATA
+    agent.py PROGRAM CONTENT DATA GO
 
-It says the exercise's name. It begins as Claude Code 2.1 does, which asks in the new way first.
+It says the exercise's name, and makes the file GO when the player may close the review. It begins as Claude Code 2.1 does, which asks in the new way first.
 """
 import json
+import pathlib
 import subprocess
 import sys
 
-program, content, data = sys.argv[1:]
+program, content, data, go = sys.argv[1:]
 talk = subprocess.Popen([program, "--content", content, "--data", data], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 NEW = {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}
 
@@ -45,14 +46,15 @@ name = said.split("The exercise is ")[1].split(".")[0]
 review = call("results", exercise=name, review=True, wait=20)
 expect("a review of attempt 1 now" in review, f"no review came: {review}")
 expect("sees it" in call("say", text="Brake a little later into the last corner."), "the player doesn't see its words")
-# Its curves are out of the attempt that is over. Whether the player sees it at once depends on when the review is closed.
+# Its curves are out of the attempt that is over. The review is still open, so the page opens beside it.
 shown = call("show_page", title="Keep your foot down", blocks=[
     {"kind": "chart", "channels": ["speed", "gap"], "drives": [{"attempt": 1}, {"attempt": 0}], "marks": [{"place": 220, "text": "Full throttle"}]},
     {"kind": "text", "text": "The car only rolls."}])
 page = shown.split("The page is ")[1].split(",")[0].split(". ")[0]
-expect("sees it now" in shown or "It takes one sheet" in shown, f"the page is told as {shown}")
+expect("sees it now" in shown and f"Attempt 1 in {name}" in shown, f"the page is told as {shown}")
 told = call("results", exercise=page)
-expect(f"{page} is shown." in told or f"{page} is waiting. It takes one sheet" in told, f"the page became {told}")
+expect(f"{page} is shown. It takes one sheet. The player has opened it." in told, f"the page became {told}")
+pathlib.Path(go).touch()
 for _ in range(4):
     results = call("results", exercise=name, wait=8)
     third = results.split("Exercise 2 of 2, Third one:\nStart 2 is at ")[1:]

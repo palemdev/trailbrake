@@ -77,6 +77,14 @@ fn widest(one: f64, other: f64) -> f64 {
     if one.abs() > other.abs() { one } else { other }
 }
 
+/// What a drive has of a piece of the track, as it counts places itself.
+struct Part {
+    /// Where the piece begins.
+    base: f64,
+    begin: f64,
+    end: f64,
+}
+
 /// What a corner was like. Places are along the track.
 struct Passage {
     /// Where braking for it began, how fast the car was there, and by how much it slowed the car. A pause ends one.
@@ -292,39 +300,60 @@ impl Drive {
         (from, (self.last() - from).rem_euclid(self.round))
     }
 
-    /// Where this drive passes a piece of the track, as it counts places itself: the beginning of the piece, and from where to where
-    /// it has some of it. `None` if that is less than 1 m.
-    fn passes(&self, from: f64, length: f64) -> Option<(f64, f64, f64)> {
+    /// How this drive passes a piece of the track. A whole lap that the start line cuts there has two parts of it, first its end and
+    /// then its beginning. Of any other drive it is the one where the piece begins, or else the longest. Nothing shorter than 1 m counts.
+    fn passes(&self, from: f64, length: f64) -> Vec<Part> {
         let (first, last) = (self.first(), self.last());
-        let shared = |base: &f64| (base + length).min(last) - base.max(first);
-        let bases = [from - self.round, from, from + self.round];
-        let base = bases.into_iter().max_by(|a, b| shared(a).total_cmp(&shared(b)))?;
-        (shared(&base) >= 1.0).then(|| (base, base.max(first), (base + length).min(last)))
+        let part = |base: f64| Part { base, begin: base.max(first), end: (base + length).min(last) };
+        let bases = [from + self.round, from, from - self.round];
+        let mut parts: Vec<Part> = bases.into_iter().map(part).filter(|part| part.end - part.begin >= 1.0).collect();
+        if !self.is_round() {
+            parts.sort_by_key(|part| if part.begin - part.base < 1.0 { i64::MIN } else { (part.begin - part.end) as i64 });
+            parts.truncate(1);
+        }
+        parts
+    }
+
+    /// From where to where it has something of a piece of the track, in m after that begins. `None` if it has nothing.
+    pub fn covers(&self, from: f64, length: f64) -> Option<(f64, f64)> {
+        let parts = self.passes(from, length);
+        let (first, last) = (parts.first()?, parts.last()?);
+        Some((first.begin - first.base, last.end - last.base))
+    }
+
+    /// In ticks since its start, so far after the beginning of the piece. The second number goes on growing over the line.
+    fn ticks_in(&self, parts: &[Part], after: f64) -> Option<(f64, f64)> {
+        let at = parts.iter().rposition(|part| after >= part.begin - part.base).unwrap_or(0);
+        let part = parts.get(at)?;
+        let ticks = self.ticks_at((part.base + after).max(part.begin).min(part.end))?;
+        Some((ticks, ticks + at as f64 * self.looks[self.looks.len() - 1].ticks))
     }
 
     /// The curve of `of` on a piece of the track: where its first and its last value are, in m after the piece begins, and all of
     /// them, spread evenly.
     pub fn values(&mut self, from: f64, length: f64, of: impl Fn(&Snapshot) -> f64) -> Option<(f64, f64, Vec<f64>)> {
-        let (base, begin, end) = self.passes(from, length)?;
+        let (begin, end) = self.covers(from, length)?;
+        let parts = self.passes(from, length);
         let start = self.view.path().start() as f64;
         let mut values = Vec::new();
-        for along in spread(begin, end) {
-            let ticks = self.ticks_at(along)?;
+        for after in spread(begin, end) {
+            let (ticks, _) = self.ticks_in(&parts, after)?;
             values.push(of(&self.view.at(start + ticks).snapshot));
         }
-        Some((begin - base, end - base, values))
+        Some((begin, end, values))
     }
 
     /// The same for the time that it loses to another one, as far as both have the piece.
     pub fn lost(&self, other: &Drive, from: f64, length: f64) -> Option<(f64, f64, Vec<f64>)> {
-        let (base, begin, end) = self.passes(from, length)?;
-        let (their_base, their_begin, their_end) = other.passes(from, length)?;
-        let (begin, end) = (begin.max(base + their_begin - their_base), end.min(base + their_end - their_base));
+        let ((begin, end), (their_begin, their_end)) = (self.covers(from, length)?, other.covers(from, length)?);
+        let (begin, end) = (begin.max(their_begin), end.min(their_end));
         if end - begin < 1.0 {
             return None;
         }
-        let gaps = spread(begin, end).into_iter().map(|along| self.gap(other, along)).collect::<Option<Vec<f64>>>()?;
-        Some((begin - base, end - base, gaps.iter().map(|gap| gap - gaps[0]).collect()))
+        let (parts, their_parts) = (self.passes(from, length), other.passes(from, length));
+        let gap = |after: f64| Some((self.ticks_in(&parts, after)?.1 - other.ticks_in(&their_parts, after)?.1) * S);
+        let gaps = spread(begin, end).into_iter().map(gap).collect::<Option<Vec<f64>>>()?;
+        Some((begin, end, gaps.iter().map(|gap| gap - gaps[0]).collect()))
     }
 
     fn on_track(&self, along: f64) -> f64 {

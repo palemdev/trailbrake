@@ -151,7 +151,9 @@ impl Folder {
     /// The player may look at it from now on.
     pub fn keep_page(&mut self, name: &str, page: Page, sheets: usize) {
         let reason = format!("{} The player hasn't opened it yet.", taking(sheets));
-        self.shelf.put(name, page, sheets);
+        for gone in self.shelf.put(name, page, sheets).into_iter().filter(|kept| !kept.is_read) {
+            self.report(&gone.plan, Report::new(State::Missed, Some(String::from("Newer pages took its place before the player opened it."))));
+        }
         self.report(name, Report::new(State::Waiting, Some(reason)));
     }
 

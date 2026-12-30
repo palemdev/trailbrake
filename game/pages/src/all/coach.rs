@@ -21,7 +21,7 @@ pub struct Reader {
     /// The newest one so far. Beside a review, a newer one opens by itself.
     known: u32,
     is_beside_review: bool,
-    /// Whether the window has room for it beside the menu. Until it was drawn once, nobody knows.
+    /// Whether the window has room for it beside the menu. Until this page was drawn once, nobody knows.
     has_room: Option<bool>,
 }
 
@@ -73,13 +73,17 @@ impl Reader {
     }
 
     pub fn choose(&mut self, number: u32) {
-        (self.page, self.sheet) = (Some(number), 0);
+        self.open(Some(number));
+    }
+
+    fn open(&mut self, page: Option<u32>) {
+        (self.page, self.sheet, self.has_room) = (page, 0, None);
     }
 
     /// Beside a review: from its own picture to the newest page, or back.
     pub fn change(&mut self, shelf: Option<&Shelf>) {
         let next = if self.present(shelf).is_some() { None } else { newest(shelf).map(|kept| kept.number) };
-        (self.page, self.sheet) = (next, 0);
+        self.open(next);
     }
 
     /// After the last sheet comes the first one again.
@@ -220,7 +224,10 @@ mod tests {
         reader.set_room(true);
         assert!(title(&reader, &shelf).is_none() && reader.follow(Some(&shelf)).is_none());
         shelf.put("plan", made("New"), 2);
-        assert!(reader.follow(Some(&shelf)) == Some(2) && title(&reader, &shelf) == Some(String::from("New")));
+        // It has to be drawn once before the player has seen it.
+        assert!(reader.follow(Some(&shelf)).is_none() && title(&reader, &shelf) == Some(String::from("New")));
+        reader.set_room(true);
+        assert!(reader.follow(Some(&shelf)) == Some(2));
         shelf.read(2);
         assert!(reader.follow(Some(&shelf)).is_none());
         // To its own picture and back, and through the sheets.
@@ -248,6 +255,7 @@ mod tests {
         assert!(reader.follow(Some(&shelf)) == Some(2));
         assert!(matches!(answer(&mut reader, &Answer::Chosen(FIRST + 1), Some(&shelf)), Step::Stay));
         shelf.put("plan", made("Three"), 1);
+        reader.set_room(true);
         assert!(reader.follow(Some(&shelf)) == Some(1) && title(&reader, &shelf) == Some(String::from("One")));
         shelf.read(1);
         let shown = page(&reader, Some(&shelf), String::new());
@@ -258,7 +266,7 @@ mod tests {
         let mut empty = Reader::new(None);
         empty.set_room(true);
         assert!(page(&empty, None, String::new()).items[1].label.contains("none yet") && entry(9, None).is_none());
-        assert!(empty.follow(Some(&shelf)).is_some() && entry(9, Some(&shelf)).unwrap().label == "New from your coach");
+        assert!(empty.follow(Some(&shelf)).is_none() && title(&empty, &shelf).is_some() && entry(9, Some(&shelf)).unwrap().label == "New from your coach");
     }
 
     /// Only a page with curves says that something is measured.

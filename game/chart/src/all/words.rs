@@ -19,8 +19,9 @@ const MOST_LINES: usize = 28;
 
 const VALUE_LINE: f64 = 44.0;
 const LABEL_LINE: f64 = 21.0;
-/// Of a label below a large number.
-const LABEL_LINES: usize = 2;
+const DETAIL_LINE: f64 = 18.0;
+/// More than the longest label below a large number has, also where the board is narrow.
+const LABEL_LINES: usize = 8;
 /// Between two large numbers.
 const BETWEEN: f64 = 24.0;
 
@@ -52,18 +53,24 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, grid: &Grid, title: &str, text: &str
     }
 }
 
-fn wide(count: usize, width: f64) -> f64 {
+/// What each of so many large numbers has.
+pub(super) fn wide(count: usize, width: f64) -> f64 {
     (width - BETWEEN * count.saturating_sub(1) as f64) / count.max(1) as f64
 }
 
-fn labels(canvas: &Canvas<'_>, number: &Number, wide: f64, scale: f64) -> Vec<String> {
-    wrapped(canvas, &number.label, scale * TEXT, scale * wide, LABEL_LINES)
+/// The label and the detail of a number.
+pub(super) fn below(canvas: &Canvas<'_>, number: &Number, wide: f64, scale: f64) -> (Vec<String>, Vec<String>) {
+    let lines = |text: &str, capital: f64| if text.is_empty() { Vec::new() } else { wrapped(canvas, text, scale * capital, scale * wide, LABEL_LINES) };
+    (lines(&number.label, TEXT), lines(&number.detail, SMALL))
 }
 
 pub(super) fn height_of_numbers(canvas: &Canvas<'_>, numbers: &[Number], width: f64, scale: f64) -> f64 {
     let wide = wide(numbers.len(), width);
-    let below = |number: &Number| labels(canvas, number, wide, scale).len() + !number.detail.is_empty() as usize;
-    VALUE_LINE + LABEL_LINE * numbers.iter().map(below).max().unwrap_or(0) as f64
+    let high = |number: &Number| {
+        let (label, detail) = below(canvas, number, wide, scale);
+        LABEL_LINE * label.len() as f64 + DETAIL_LINE * detail.len() as f64
+    };
+    VALUE_LINE + numbers.iter().map(high).fold(0.0, f64::max)
 }
 
 pub(super) fn draw_numbers(canvas: &mut Canvas<'_>, grid: &Grid, numbers: &[Number], width: f64) {
@@ -74,12 +81,15 @@ pub(super) fn draw_numbers(canvas: &mut Canvas<'_>, grid: &Grid, numbers: &[Numb
     for (i, number) in numbers.iter().enumerate() {
         let left = grid.across((wide + BETWEEN) * i as f64);
         canvas.text(left, grid.down(VALUE + 2.0), Align::Left, capital, &number.value, number.tone.colour());
-        let mut below = VALUE_LINE + 15.0;
-        for line in labels(canvas, number, wide, scale) {
-            canvas.text(left, grid.down(below), Align::Left, scale * TEXT, &line, INK);
-            below += LABEL_LINE;
+        let (label, detail) = below(canvas, number, wide, scale);
+        let mut baseline = VALUE_LINE + 15.0;
+        for line in &label {
+            canvas.text(left, grid.down(baseline), Align::Left, scale * TEXT, line, INK);
+            baseline += LABEL_LINE;
         }
-        let capital = canvas.fitting(&number.detail, scale * SMALL, scale * wide);
-        canvas.text(left, grid.down(below), Align::Left, capital, &number.detail, QUIET);
+        for line in &detail {
+            canvas.text(left, grid.down(baseline), Align::Left, scale * SMALL, line, QUIET);
+            baseline += DETAIL_LINE;
+        }
     }
 }

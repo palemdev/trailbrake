@@ -121,7 +121,11 @@ fn an_attempt_goes_against_the_first_drive_and_then_the_best_attempt() {
     let shown = one.look(Stage::LeadIn { left: 100 });
     assert!(shown.ghost.is_none() && shown.against == Some((Rival::Attempt(1), 2500)));
     // The agent gets both, each from its start to its end, and only once.
-    let read = |(_, number, bytes): (u32, u32, Vec<u8>)| (number, trace::file::read(&bytes).unwrap().1.end());
+    let read = |(_, number, bytes): (u32, u32, Vec<u8>)| {
+        let (head, path) = trace::file::read(&bytes).unwrap();
+        assert!(head == "[attempt]\nweather = dry\n");
+        (number, path.end())
+    };
     assert!(one.drive.laps.take_attempts(|_| true).into_iter().map(read).eq([(0, 5000), (1, 2500)]));
     assert!(one.drive.laps.take_attempts(|_| true).is_empty());
     // Slower than that, and off the track. The ghost is through, rolls on and is gone.

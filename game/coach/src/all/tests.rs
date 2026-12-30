@@ -178,8 +178,8 @@ tone_1 = good
 
 [block 4]
 kind = table
+columns = 2
 rows = 2
-column_1 = Attempt
 column_2 = Time
 cell_1_1 = 9
 cell_1_2 = 9.91 s
@@ -196,11 +196,11 @@ fn a_page_is_read_and_written() {
     let plan = Plan::read(PAGE).unwrap();
     let page = plan.page.as_ref().unwrap();
     assert!(plan.exercises.is_empty() && plan.message.is_none() && page.title == "Kanzel: brake later");
-    let [Block::Numbers(numbers), Block::Chart(chart), Block::Bars { rows: bars, .. }, Block::Table { rows, .. }, Block::Text { title, text }] = &page.blocks[..] else { panic!() };
+    let [Block::Numbers(numbers), Block::Chart(chart), Block::Bars { rows: bars, .. }, Block::Table { columns, rows, .. }, Block::Text { title, text }] = &page.blocks[..] else { panic!() };
     assert!(numbers[0].detail.is_empty() && numbers[1].detail == "of 0.33 s" && numbers[1].tone == Tone::Quiet);
     assert!(chart.lanes.len() == 1 && chart.lanes[0].curves[1].values == [197.0, 97.0] && chart.lanes[0].curves[1].from == 10.0);
     assert!(chart.spans[0].from == -20.0 && chart.marks[0].place == 88.0 && chart.drives[1].tone == Tone::Other);
-    assert!(bars[0].value == -0.31 && rows[1] == ["10", ""] && title.is_empty() && text == "One hard push.\nThen let go.");
+    assert!(bars[0].value == -0.31 && columns == &["", "Time"] && rows[1] == ["10", ""] && title.is_empty() && text == "One hard push.\nThen let go.");
     assert!(Plan::read(&plan.text()).unwrap() == plan);
 }
 
@@ -228,6 +228,8 @@ fn a_wrong_page_is_refused_with_its_block() {
         ("reach_1_2 = 10, 390", "reach_1_2 = 390, 10", "needs where it begins and where it ends"),
         ("lane_1 = Speed, km/h", "", "there is no `lane_1`"),
         ("rows = 2", "rows = 13", "in [block 4], `rows`"),
+        ("columns = 2", "columns = 7", "in [block 4], `columns`"),
+        ("columns = 2", "columns = 1", "column_2"),
         ("cell_1_1 = 9", &format!("cell_1_1 = {long}{long}"), "characters together"),
         ("track = falkenbruch\ncar = gt3", "track = a\ncar = b\nmessage = Hello", "comes alone"),
     ];
@@ -251,7 +253,8 @@ fn the_last_pages_stay() {
     let page = Plan::read(PAGE).unwrap().page.unwrap();
     let mut shelf = Shelf::default();
     for i in 1..=MOST_PAGES + 2 {
-        shelf.put(&format!("plan-{i}"), page.clone(), 1);
+        let gone: Vec<String> = shelf.put(&format!("plan-{i}"), page.clone(), 1).into_iter().map(|kept| kept.plan).collect();
+        assert!(if i > MOST_PAGES { gone == [format!("plan-{}", i - MOST_PAGES)] } else { gone.is_empty() });
     }
     let numbers: Vec<u32> = shelf.pages().map(|kept| kept.number).collect();
     assert!(numbers.len() == MOST_PAGES && numbers[0] == MOST_PAGES as u32 + 2 && shelf.page(2).is_none() && shelf.page(3).is_some());

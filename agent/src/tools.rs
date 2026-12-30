@@ -356,15 +356,16 @@ impl Desk {
         }
     }
 
-    fn drive_of(&self, kind: &Kind, name: &str, round: f64) -> Result<Option<Drive>, String> {
+    /// With the head of its file.
+    fn drive_of(&self, kind: &Kind, name: &str, round: f64) -> Result<Option<(String, Drive)>, String> {
         let Some(bytes) = self.disk.read(kind, name)? else { return Ok(None) };
-        let read = file::read(&bytes).ok().and_then(|(_, path)| Drive::new(path, round));
+        let read = file::read(&bytes).ok().and_then(|(head, path)| Some((head, Drive::new(path, round)?)));
         read.map(Some).ok_or(format!("The file {name} is damaged."))
     }
 
     fn lap(&self, track: &TrackFile, car: &str, name: &str) -> Result<Drive, String> {
         let path = format!("{}/{name}", folder_of(&track.name, car));
-        self.drive_of(&LAP, &path, track.track.info().length)?.ok_or_else(|| format!("There is no lap {} on {} with {}. `laps` lists them.", plain(name), track.name, plain(car)))
+        self.drive_of(&LAP, &path, track.track.info().length)?.map(|(_, drive)| drive).ok_or_else(|| format!("There is no lap {} on {} with {}. `laps` lists them.", plain(name), track.name, plain(car)))
     }
 
     /// A lap from before there was a weather was in the dry.
@@ -468,7 +469,8 @@ impl Desk {
     fn show_page(&mut self, arguments: &Json) -> Result<String, String> {
         let game = self.game_that_listens()?;
         let track = self.content.track(&game.track)?;
-        let page = pages::page(arguments, track, game.is_mph, |which| self.found(which, track, &game.car))?;
+        let usual = self.driven_last();
+        let (page, told) = pages::page(arguments, track, game.is_mph, usual.as_deref(), |which| self.found(which, track, &game.car))?;
         let plan = orders::checked(Plan { track: game.track, car: game.car, message: None, page: Some(page), exercises: Vec::new() })?;
         let (size, most) = (plan.text().len() / 1024, PLAN.most_bytes / 1024);
         if size >= most {
@@ -478,13 +480,13 @@ impl Desk {
         // Beside a review it opens by itself, a moment after the game has it.
         self.waited(&name, FOR_A_START, |_| true);
         match self.waited(&name, FOR_A_REVIEW, |report| report.state.is_final()) {
-            Some(Report { state: State::Shown, .. }) => Ok(format!("The page is {name}, and the player sees it now.")),
+            Some(Report { state: State::Shown, .. }) => Ok(format!("The page is {name}, and the player sees it now.{told}")),
             Some(Report { state: State::Waiting, reason, .. }) => {
                 let reason = reason.as_deref().map(short).unwrap_or_default();
-                Ok(format!("The page is {name}. {reason} `results` with `exercise` = {name} says later whether they have."))
+                Ok(format!("The page is {name}. {reason} `results` with `exercise` = {name} says later whether they have.{told}"))
             }
             Some(Report { reason, .. }) => Err(format!("The game didn't take it. {}", reason.as_deref().map(short).unwrap_or_default())),
-            None => Ok(format!("The page is {name}, but the game hasn't answered yet. `results` with `exercise` = {name} says what became of it.")),
+            None => Ok(format!("The page is {name}, but the game hasn't answered yet. `results` with `exercise` = {name} says what became of it.{told}")),
         }
     }
 
@@ -496,18 +498,17 @@ impl Desk {
                 let ticks = self.kept(&track.name, car).into_iter().find(|kept| kept.name == *name).map(|kept| kept.head.ticks);
                 let time = time_of(ticks.unwrap_or((drive.seconds() * 1000.0) as u64));
                 let weather = plain(&self.weather_of(track, car, name));
-                return Ok(Found { drive, name: format!("Lap {time}"), result: weather.clone(), weather: Some(weather) });
+                return Ok(Found { drive, name: format!("Lap {time}"), result: weather.clone(), exercise: None, weather: Some(weather) });
             }
             Which::Attempt { exercise, number, beside } => (exercise, *number, *beside),
         };
-        let name = exercise.clone().or_else(|| self.running_or_last()).ok_or(String::from("There is no exercise yet, so there are no attempts. A chart can show laps."))?;
-        let plan = Plan::read(&self.disk.text(&PLAN, &format!("{FOLDER}/{name}"))).map_err(|_| format!("There is no exercise {}.", plain(&name)))?;
+        let plan = Plan::read(&self.disk.text(&PLAN, &format!("{FOLDER}/{exercise}"))).map_err(|_| format!("There is no exercise {}.", plain(exercise)))?;
         if plan.track != track.name || plan.car != car {
-            return Err(format!("The exercise {name} was on {} with {}, and the player is on {} with {} now.", plan.track, plan.car, track.name, car));
+            return Err(format!("The exercise {exercise} was on {} with {}, and the player is on {} with {} now.", plan.track, plan.car, track.name, car));
         }
-        let report = self.report(&name).ok_or(format!("The game hasn't answered {name} yet."))?;
+        let report = self.report(exercise).ok_or(format!("The game hasn't answered {exercise} yet."))?;
         let first = first_beside(&report, beside.unwrap_or(number));
-        let drive = self.attempt(&name, number, first, track)?;
+        let (weather, drive) = self.attempt(exercise, number, first, track)?;
         let (name, result) = if number > 0 {
             let one = report.parts.iter().flat_map(|part| &part.attempts).find(|one| one.number == number);
             let result = one.map_or(String::from("not over"), |one| if one.verdict == Verdict::Done { format!("{:.3} s", one.time) } else { String::from(one.verdict.name()) });
@@ -518,14 +519,15 @@ impl Desk {
             let result = of.and_then(|(_, first)| first.time).map_or(String::from("not to the end"), |time| format!("{time:.3} s"));
             (String::from(if is_computers { "The computer" } else { "The first drive" }), result)
         };
-        Ok(Found { drive, name, result, weather: None })
+        Ok(Found { drive, name, result, exercise: Some(exercise.clone()), weather })
     }
 
-    /// 0 is the first drive from the start of the number `first`.
-    fn attempt(&self, exercise: &str, number: u32, first: u32, track: &TrackFile) -> Result<Drive, String> {
+    /// With its weather, if the game has written it down. 0 is the first drive from the start of the number `first`.
+    fn attempt(&self, exercise: &str, number: u32, first: u32, track: &TrackFile) -> Result<(Option<String>, Drive), String> {
         let file = if number == 0 { coach::name_of_first(exercise, first) } else { coach::name_of_path(exercise, number) };
         let path = self.drive_of(&PATH, &format!("{FOLDER}/{file}"), track.track.info().length)?;
-        path.ok_or(format!("There is no path of attempt {number}. The game keeps the last {} attempts and first drives of each of the last {} exercises or sets.", coach::MOST_PATHS, coach::MOST_PLANS_WITH_PATHS))
+        let weather = |head: &str| read_leniently(head, |from| from.words_if("attempt", "weather")).value.map(|weather| plain(&weather));
+        path.map(|(head, drive)| (weather(&head), drive)).ok_or(format!("There is no path of attempt {number}. The game keeps the last {} attempts and first drives of each of the last {} exercises or sets.", coach::MOST_PATHS, coach::MOST_PLANS_WITH_PATHS))
     }
 
     fn results(&mut self, arguments: &Json) -> Result<String, String> {
@@ -578,7 +580,7 @@ then `say` in one or two sentences what to do differently. With `show_page` you 
             let track = self.content.track(&plan.track)?;
             // Two attempts may have had different starts, and 0 is the first drive from that of the attempt.
             let first = first_beside(&report, if attempt == 0 { other.unwrap_or(0) } else { attempt });
-            let drive = |number: u32| self.attempt(&name, number, first, track);
+            let drive = |number: u32| self.attempt(&name, number, first, track).map(|(_, drive)| drive);
             let with = other;
             let (mut one, mut other) = (drive(attempt)?, other.map(drive).transpose()?);
             let what = |number: u32| if number == 0 { format!("the first drive from start {first}") } else { format!("attempt {number}") };
@@ -587,6 +589,15 @@ then `say` in one or two sentences what to do differently. With `show_page` you 
             text.push_str(&look(track, &mut one, other.as_mut(), &from, true)?);
         }
         Ok(text)
+    }
+
+    /// The exercise that a chart is about, if the agent doesn't say it: the one that runs or else the newest one, but only if it has an
+    /// attempt. During a review, the next one may be there already.
+    fn driven_last(&self) -> Option<String> {
+        let running = self.game().and_then(|now| now.running).map(|(name, _)| name);
+        let newest = self.disk.list(&REPORT, FOLDER).into_iter().rev().map(|file| file.name);
+        let has_attempt = |name: &String| self.report(name).is_some_and(|report| report.parts.iter().any(|part| !part.attempts.is_empty()));
+        running.into_iter().chain(newest).find(has_attempt).or_else(|| self.running_or_last())
     }
 
     /// The newest one may be refused, or wait for the end of the one that the player drives.

@@ -296,8 +296,10 @@ impl Laps {
     /// The attempts that ended since the last call: the number of the exercise, see `session::Beginning`, that of the attempt,
     /// and its path as a file. 0 is the drive that the exercise was made of. Those of exercises that nobody wants are dropped.
     pub fn take_attempts(&mut self, is_wanted: impl Fn(u32) -> bool) -> Vec<(u32, u32, Vec<u8>)> {
+        // The drives of one exercise have one weather, but a lap that one is compared with may have another.
+        let head = self.road.as_ref().map_or(String::new(), |road| format!("[attempt]\nweather = {}\n", road.weather.name()));
         let ended = self.piece.take_ended().into_iter().filter(|(lesson, _, _)| is_wanted(*lesson));
-        ended.filter_map(|(lesson, number, path)| Some((lesson, number, trace::file::write("", &path)?))).collect()
+        ended.filter_map(|(lesson, number, path)| Some((lesson, number, trace::file::write(&head, &path)?))).collect()
     }
 
     /// Of the exercise: how the attempt of this number, if it is the last one, and the first drive from its start got from each

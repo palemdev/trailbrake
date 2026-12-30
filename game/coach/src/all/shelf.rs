@@ -25,11 +25,11 @@ pub struct Shelf {
 }
 
 impl Shelf {
-    /// The oldest page goes if there are too many.
-    pub fn put(&mut self, plan: &str, page: Page, sheets: usize) {
+    /// The oldest page goes if there are too many. Gives those that go.
+    pub fn put(&mut self, plan: &str, page: Page, sheets: usize) -> Vec<Kept> {
         self.count = self.count.saturating_add(1);
         self.pages.push(Kept { number: self.count, plan: String::from(plan), page, sheets, is_read: false });
-        self.pages.drain(..self.pages.len().saturating_sub(MOST_PAGES));
+        self.pages.drain(..self.pages.len().saturating_sub(MOST_PAGES)).collect()
     }
 
     /// The newest first.

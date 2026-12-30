@@ -156,12 +156,12 @@ pub fn sheets(canvas: &Canvas<'_>, board: &Board) -> usize {
     layout::spread(canvas, board).len()
 }
 
-/// Whether this part of the canvas's window is large enough for letters that one can read.
+/// Whether this part of the canvas's window is large enough for letters that one can read. A full sheet may need more.
 pub fn has_room(canvas: &Canvas<'_>, place: Area) -> bool {
     layout::has_room(canvas, place)
 }
 
-/// One sheet, from 0 on, in this part of the window. Nothing if there is no such sheet or no room.
-pub fn draw(canvas: &mut Canvas<'_>, board: &Board, place: Area, sheet: usize) {
-    layout::draw(canvas, board, place, sheet);
+/// One sheet, from 0 on, in this part of the window. False if there is no such sheet or no room, and then it draws nothing.
+pub fn draw(canvas: &mut Canvas<'_>, board: &Board, place: Area, sheet: usize) -> bool {
+    layout::draw(canvas, board, place, sheet)
 }

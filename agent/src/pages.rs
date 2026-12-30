@@ -1,6 +1,8 @@
 //! From what the agent wants to show to a page that the game draws. Curves come out of recorded drives here, so that neither the
 //! agent nor the game has to copy them.
 
+use std::fmt::Write;
+
 use coach::page::{
     shown, Bar, Block, Chart, Curve, Drive as Named, Lane, Mark, Number, Page, Span, Tone, LONGEST_LABEL, LONGEST_MARK, LONGEST_TEXT, LONGEST_TITLE,
     LONGEST_VALUE, MOST_BLOCKS, MOST_COLUMNS, MOST_DRIVES, MOST_LANES, MOST_LINES, MOST_MARKS, MOST_NUMBERS, MOST_ROWS, MOST_SPANS, WIDEST_TABLE,
@@ -18,6 +20,8 @@ const KM_PER_MILE: f64 = 1.609344;
 /// A shorter piece shows nothing, in m.
 const SHORTEST: f64 = 10.0;
 const MOST_NUMBER: f64 = 1e6;
+/// A whole lap may lack so much of the track, in m, and so may a chart at its ends.
+const NEAR: f64 = 5.0;
 /// How much later each drive is than the last one.
 const GAP: &str = "gap";
 
@@ -37,7 +41,7 @@ const SPEED: &str = "speed";
 pub enum Which {
     Lap(String),
     Attempt {
-        exercise: Option<String>,
+        exercise: String,
         /// 0 is the first drive from the same start.
         number: u32,
         /// The attempt beside it, whose start counts for 0.
@@ -51,15 +55,18 @@ pub struct Found {
     /// Such as `Attempt 12`, and how it went, such as `9.840 s`.
     pub name: String,
     pub result: String,
-    /// Of a lap.
+    /// The exercise that it is an attempt of, for the agent.
+    pub exercise: Option<String>,
+    /// An attempt from before the game wrote it down has none.
     pub weather: Option<String>,
 }
 
-/// `find` looks for a drive on this track.
-pub fn page(arguments: &Json, track: &TrackFile, is_mph: bool, mut find: impl FnMut(&Which) -> Result<Found, String>) -> Result<Page, String> {
+/// Also gives what each chart shows, for the agent. `find` looks for a drive on this track, and `usual` is the exercise that an attempt
+/// is of if the agent doesn't say it.
+pub fn page(arguments: &Json, track: &TrackFile, is_mph: bool, usual: Option<&str>, mut find: impl FnMut(&Which) -> Result<Found, String>) -> Result<(Page, String), String> {
     let from = Arguments::new(arguments, "", &["title", "blocks"])?;
     let title = needed(&from, "title", LONGEST_TITLE)?;
-    let mut blocks = Vec::new();
+    let (mut blocks, mut told) = (Vec::new(), String::new());
     for (at, json) in from.list("blocks", MOST_BLOCKS)?.iter().enumerate() {
         let name = format!("blocks[{at}]");
         let kind = json.get("kind").and_then(|kind| kind.words()).unwrap_or("");
@@ -70,13 +77,17 @@ pub fn page(arguments: &Json, track: &TrackFile, is_mph: bool, mut find: impl Fn
                 Block::Text { title: heading(&from)?, text: lines(&from)? }
             }
             "numbers" => numbers(&of(&["kind", "items"])?)?,
-            "chart" => Block::Chart(chart(&of(&["kind", "title", "channels", "drives", "from", "to", "marks"])?, track, is_mph, &mut find)?),
+            "chart" => {
+                let (chart, shows) = chart(&of(&["kind", "title", "channels", "drives", "from", "to", "marks"])?, track, is_mph, usual, &mut find)?;
+                let _ = write!(told, " `{name}` shows {shows}");
+                Block::Chart(chart)
+            }
             "bars" => bars(&of(&["kind", "title", "items"])?)?,
             "table" => table(&of(&["kind", "title", "columns", "rows"])?)?,
             _ => return Err(format!("`{name}.kind` has to be text, numbers, chart, bars or table.")),
         });
     }
-    Ok(Page { title, blocks })
+    Ok((Page { title, blocks }, told))
 }
 
 /// What the player reads. A number stands as the agent has written it.
@@ -166,29 +177,25 @@ fn table(from: &Arguments<'_>) -> Result<Block, String> {
 }
 
 /// Which drives a chart shows, with the colours that the agent has chosen.
-fn drives(from: &Arguments<'_>) -> Result<Vec<(Which, Option<Tone>)>, String> {
+fn drives(from: &Arguments<'_>, usual: Option<&str>) -> Result<Vec<(Which, Option<Tone>)>, String> {
+    let list = from.list("drives", MOST_DRIVES)?;
+    // An agent that names the exercise once means it for all.
+    let named = list.iter().find_map(|json| json.get("exercise")?.words()).or(usual);
     let mut drives = Vec::new();
-    for (at, json) in from.list("drives", MOST_DRIVES)?.iter().enumerate() {
+    for (at, json) in list.iter().enumerate() {
         let one = from.within(&format!("drives[{at}]"), json, &["lap", "attempt", "exercise", "tone"])?;
         let which = match (one.words("lap")?, one.whole("attempt", 0.0, MOST_NUMBER)?, one.words("exercise")?) {
             (Some(name), None, None) => Which::Lap(name),
-            (None, Some(number), exercise) => Which::Attempt { exercise, number, beside: None },
+            (None, Some(number), exercise) => {
+                let exercise = exercise.or(named.map(String::from)).ok_or(String::from("There is no exercise yet, so there are no attempts. A chart can show laps."))?;
+                Which::Attempt { exercise, number, beside: None }
+            }
             _ => return Err(format!("`{}` needs either `lap`, or `attempt` and perhaps `exercise`.", from.path(&format!("drives[{at}]")))),
         };
         drives.push((which, tone(&one)?));
     }
-    // An agent that names the exercise once means it for all.
-    let named = drives.iter().find_map(|(which, _)| match which {
-        Which::Attempt { exercise, .. } => exercise.clone(),
-        Which::Lap(_) => None,
-    });
-    for (which, _) in &mut drives {
-        if let Which::Attempt { exercise, .. } = which {
-            *exercise = exercise.take().or_else(|| named.clone());
-        }
-    }
     // Two attempts may have had different starts, and 0 is the first drive from that of the attempt beside it.
-    let attempts: Vec<(Option<String>, u32)> = drives.iter().filter_map(|(which, _)| match which {
+    let attempts: Vec<(String, u32)> = drives.iter().filter_map(|(which, _)| match which {
         Which::Attempt { exercise, number, .. } if *number > 0 => Some((exercise.clone(), *number)),
         _ => None,
     }).collect();
@@ -200,20 +207,24 @@ fn drives(from: &Arguments<'_>) -> Result<Vec<(Which, Option<Tone>)>, String> {
     Ok(drives)
 }
 
-/// The first one is the player's and the last one is what it is compared with, unless the agent says something else.
-fn tones(chosen: &[Option<Tone>], from: &Arguments<'_>) -> Result<Vec<Tone>, String> {
-    let mut taken: Vec<Tone> = chosen.iter().flatten().copied().collect();
+/// The first one is the player's and the last one is what it is compared with, unless the agent says something else. The first drive of an
+/// exercise is mostly the computer's, so it never looks like the player's by itself.
+fn tones(drives: &[(Which, Option<Tone>)], from: &Arguments<'_>) -> Result<Vec<Tone>, String> {
+    let is_first = |which: &Which| matches!(which, Which::Attempt { number: 0, .. });
+    let players = drives.iter().position(|(which, _)| !is_first(which));
+    let others = drives.iter().rposition(|(which, _)| is_first(which)).unwrap_or(drives.len() - 1);
+    let mut taken: Vec<Tone> = drives.iter().filter_map(|(_, tone)| *tone).collect();
     if taken.iter().enumerate().any(|(at, tone)| taken[..at].contains(tone)) {
         return Err(format!("Two of `{}` have the same `tone`, so nobody could tell them apart.", from.path("drives")));
     }
     let mut tones = Vec::new();
-    for (at, tone) in chosen.iter().enumerate() {
-        let usual = if at == 0 {
-            [Tone::You, Tone::Other, Tone::Quiet, Tone::Good, Tone::Bad]
-        } else if at + 1 == chosen.len() {
+    for (at, (_, tone)) in drives.iter().enumerate() {
+        let usual = if Some(at) == players {
+            [Tone::You, Tone::Quiet, Tone::Good, Tone::Bad, Tone::Other]
+        } else if at == others {
             [Tone::Other, Tone::Quiet, Tone::Good, Tone::Bad, Tone::You]
         } else {
-            [Tone::Quiet, Tone::Good, Tone::Bad, Tone::You, Tone::Other]
+            [Tone::Quiet, Tone::Good, Tone::Bad, Tone::Other, Tone::You]
         };
         let tone = tone.or(usual.into_iter().find(|tone| !taken.contains(tone))).unwrap_or(Tone::Quiet);
         taken.push(tone);
@@ -222,7 +233,7 @@ fn tones(chosen: &[Option<Tone>], from: &Arguments<'_>) -> Result<Vec<Tone>, Str
     Ok(tones)
 }
 
-fn chart(from: &Arguments<'_>, track: &TrackFile, is_mph: bool, find: &mut impl FnMut(&Which) -> Result<Found, String>) -> Result<Chart, String> {
+fn chart(from: &Arguments<'_>, track: &TrackFile, is_mph: bool, usual: Option<&str>, find: &mut impl FnMut(&Which) -> Result<Found, String>) -> Result<(Chart, String), String> {
     let round = track.track.info().length;
     // Before a drive is read from the disk.
     let title = heading(from)?;
@@ -236,8 +247,8 @@ fn chart(from: &Arguments<'_>, track: &TrackFile, is_mph: bool, find: &mut impl 
         }
         channels.push(channel);
     }
-    let wanted = drives(from)?;
-    let tones = tones(&wanted.iter().map(|(_, tone)| *tone).collect::<Vec<Option<Tone>>>(), from)?;
+    let wanted = drives(from, usual)?;
+    let tones = tones(&wanted, from)?;
     let mut found = wanted.iter().map(|(which, _)| find(which)).collect::<Result<Vec<Found>, String>>()?;
     let extent = found[0].drive.extent_from(from.number("from", 0.0, round)?);
     let begin = extent.0;
@@ -249,6 +260,7 @@ fn chart(from: &Arguments<'_>, track: &TrackFile, is_mph: bool, find: &mut impl 
     if length < SHORTEST {
         return Err(format!("A chart needs a piece of {SHORTEST} m or more, and this one goes from {begin:.0} m to {to:.0} m."));
     }
+    let shows = shown_of(&found, begin, length, round, from)?;
     let mut lanes = Vec::new();
     for channel in channels {
         lanes.push(match channel {
@@ -259,7 +271,7 @@ fn chart(from: &Arguments<'_>, track: &TrackFile, is_mph: bool, find: &mut impl 
                 let mut curves = Vec::new();
                 for (at, one) in found.iter_mut().enumerate() {
                     let part = one.drive.values(begin, length, |car| rounded(of(car) * factor, *digits));
-                    let (from, to, values) = part.ok_or_else(|| format!("{} has nothing from {begin:.0} m to {to:.0} m. {}", one.name, one.drive.extent()))?;
+                    let (from, to, values) = part.ok_or_else(|| format!("{} can't be shown there.", one.name))?;
                     curves.push(Curve { drive: at, from: rounded(from, 1), to: rounded(to, 1), values });
                 }
                 let title = if is_speed { format!("{title}, {}", unit(is_mph)) } else { String::from(*title) };
@@ -284,14 +296,41 @@ fn chart(from: &Arguments<'_>, track: &TrackFile, is_mph: bool, find: &mut impl 
         let name = shown(&corner.name).ok().filter(|name| name.chars().count() <= LONGEST_LABEL)?;
         Some(Span { name, from: rounded(corner.from, 1), to: rounded(corner.to, 1) })
     });
-    Ok(Chart {
+    let chart = Chart {
         title,
         length: rounded(length, 1),
         drives: found.iter().zip(tones).map(|(one, tone)| Named { name: format!("{}, {}", one.name, one.result), tone }).collect(),
         lanes,
         spans: corners.take(MOST_SPANS).collect(),
         marks,
-    })
+    };
+    Ok((chart, shows))
+}
+
+/// Which part of the track a chart shows, and what each drive has of it. A place where no drive is would leave the chart empty there.
+fn shown_of(found: &[Found], begin: f64, length: f64, round: f64, from: &Arguments<'_>) -> Result<String, String> {
+    let on_track = |after: f64| (begin + after).rem_euclid(round);
+    let to = on_track(length);
+    let extents = || found.iter().map(|one| one.drive.extent().replacen("It", &one.name, 1)).collect::<Vec<String>>().join(" ");
+    let (mut least, mut most) = (length, 0.0_f64);
+    let mut parts = Vec::new();
+    for one in found {
+        let covers = one.drive.covers(begin, length);
+        let (first, last) = covers.ok_or_else(|| format!("{} has nothing from {begin:.0} m to {to:.0} m. {}", one.name, one.drive.extent()))?;
+        (least, most) = (least.min(first), most.max(last));
+        let of = one.exercise.as_ref().map_or(String::new(), |name| format!(" in {name}"));
+        let is_all = first < 1.0 && last > length - 1.0;
+        let part = if is_all { String::new() } else { format!(" only from {:.0} m to {:.0} m", on_track(first), on_track(last)) };
+        parts.push(format!("{}{of}{part}", one.name));
+    }
+    if least > NEAR {
+        return Err(format!("`{}` is {begin:.0} m, and none of these drives is there. {}", from.path("from"), extents()));
+    }
+    if most < length - NEAR {
+        return Err(format!("`{}` is {to:.0} m, and none of these drives gets there from {begin:.0} m. {}", from.path("to"), extents()));
+    }
+    let part = if length > round - NEAR { format!("once round from {begin:.0} m") } else { format!("the track from {begin:.0} m to {to:.0} m") };
+    Ok(format!("{part}: {}.", parts.join(", ")))
 }
 
 /// How much time each drive has lost to the last one since the piece began.
@@ -299,10 +338,11 @@ fn gap(found: &[Found], begin: f64, length: f64) -> Result<Lane, String> {
     let Some((last, others)) = found.split_last().filter(|(_, others)| !others.is_empty()) else {
         return Err(String::from("The gap needs two drives or more: it is the time that each one loses to the last one."));
     };
-    let mut weathers = found.iter().filter_map(|one| one.weather.as_ref());
-    let weather = weathers.next();
-    if weathers.any(|other| Some(other) != weather) {
-        return Err(String::from("These laps were in different weather, so what one loses to the other says nothing about the driving. `laps` has the weather of each."));
+    if found.iter().any(|one| one.weather != last.weather) {
+        return Err(match found.iter().find(|one| one.weather.is_none()) {
+            Some(one) => format!("Nobody knows the weather of {}, so what one loses to the other may not be the driving. Show them without the gap.", one.name),
+            None => String::from("These drives were in different weather, so what one loses to the other says nothing about the driving. `laps` has the weather of each lap."),
+        });
     }
     let mut curves = Vec::new();
     for (at, one) in others.iter().enumerate() {
@@ -335,17 +375,17 @@ pub fn page_schema() -> Json {
     let text = || Json::object(vec![("type", Json::of("string"))]);
     let tones = "What its colour says: you (the player), other (who they are compared with), good, bad or quiet.";
     let item = schema("", &["value", "label"], vec![
-        ("value", Json::object(vec![("type", Json::List(vec![Json::of("string"), Json::of("number")])), ("description", Json::of("Of numbers: a short text with its unit, such as 28 m. Of bars: a number, for the bar's length. Below 0 it goes to the left."))])),
-        ("label", words("Up to 40 characters.")),
-        ("detail", words("Only of numbers: a small line below the label.")),
-        ("text", words("Only of bars: what stands at its end, such as +0.12 s. Left out, it is the value.")),
+        ("value", Json::object(vec![("type", Json::List(vec![Json::of("string"), Json::of("number")])), ("description", Json::of(&format!("Of numbers: a text of up to {LONGEST_VALUE} characters with its unit, such as 28 m. Of bars: a number, for the bar's length. Below 0 it goes to the left.")))])),
+        ("label", words(&format!("Up to {LONGEST_LABEL} characters."))),
+        ("detail", words(&format!("Only of numbers: something small below the label, up to {LONGEST_LABEL} characters."))),
+        ("text", words(&format!("Only of bars: what stands at its end, such as +0.12 s, up to {LONGEST_VALUE} characters. Left out, it is the value."))),
         ("tone", words(tones)),
     ]);
     let drive = schema("", &[], vec![
         ("lap", words("Name of a kept lap.")),
         ("attempt", whole("In place of a lap: number of an attempt. 0 is the first drive from the same start, which the player sees as the computer.")),
-        ("exercise", words("Of the attempt. Left out, it is that of the chart's other attempts, or else the one that the player drives now or drove last.")),
-        ("tone", words("Left out, the first drive is you and the last one is other.")),
+        ("exercise", words("Of the attempt. Left out, it is that of the chart's other attempts, or else the one that the player has driven last.")),
+        ("tone", words("Left out, the first drive is you, and attempt 0 or else the last one is other.")),
     ]);
     let mark = schema("", &["place", "text"], vec![("place", number("In m along the track.")), ("text", words("Up to 24 characters, such as: Brake here."))]);
     let channels: Vec<&str> = [GAP].into_iter().chain(USUAL.iter().chain(CHANNELS.iter()).map(|(name, ..)| *name)).collect();
@@ -357,11 +397,11 @@ pub fn page_schema() -> Json {
         ("items", list(item, "Of numbers, up to 4, or of bars, up to 12.")),
         ("channels", list(text(), &format!("Of a chart: 1 to 3, each with curves of its own below each other. The gap is the time that each drive loses to the last one. There are {}.", channels.join(", ")))),
         ("drives", list(drive, "Of a chart: 1 to 4. The game writes their names and times beside the curves. For a comparison, the player's comes first and the better one last.")),
-        ("from", number("Of a chart: where it begins, in m along the track. Left out, it is where the first drive begins.")),
+        ("from", number("Of a chart: where it begins, in m along the track. Left out, it is where the first drive begins. One of the drives has to be there.")),
         ("to", number("Of a chart: where it ends.")),
         ("marks", list(mark, "Of a chart: up to 4 lines across it, with words.")),
-        ("columns", list(text(), "Of a table: up to 6 headings.")),
-        ("rows", list(list(Json::object(vec![]), "A cell for each column, as a text or a number."), "Of a table: up to 12.")),
+        ("columns", list(text(), "Of a table: up to 6 headings. One may be empty.")),
+        ("rows", list(list(Json::object(vec![]), "A cell for each column, as a text or a number."), &format!("Of a table: up to 12. The longest cells of all columns may have {WIDEST_TABLE} characters together."))),
     ]);
     schema("", &["title", "blocks"], vec![
         ("title", words("The one thought of this page, up to 60 characters, such as: Brake later into the last corner.")),

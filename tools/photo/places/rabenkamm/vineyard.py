@@ -116,6 +116,9 @@ def clear(land):
     for x in (-4, 0, 4):
         for y in (0.5, 4, 7):
             land.keep_free(foot + way * x + away * y, 3.0)
+    # The tractor and its crates.
+    for d in (887.5, 893):
+        land.keep_free(land.beside(d, 1, 5.5)[0], 2.5)
 
 
 def place(land):

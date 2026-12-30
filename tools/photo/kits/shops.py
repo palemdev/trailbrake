@@ -122,48 +122,56 @@ class Studio:
     """Bodies before a camera that looks to +y. `goods` keeps what also stands in the shape from near by."""
 
     def __init__(self, k):
-        self.k, self.things, self.paints, self.goods = k, [], {}, []
+        self.k, self.things, self.bodies, self.goods = k, [], {}, []
         scene = bpy.context.scene
         scene.render.engine, scene.cycles.device = "CYCLES", "CPU"
         scene.render.threads_mode, scene.render.threads = "FIXED", k.threads
         scene.view_settings.view_transform = "Raw"
         scene.render.image_settings.file_format, scene.render.image_settings.color_mode = "OPEN_EXR", "RGBA"
         scene.render.film_transparent = True
+        scene.cycles.max_bounces, scene.cycles.diffuse_bounces, scene.cycles.glossy_bounces = 3, 2, 1
         scene.world = bpy.data.worlds.new("sky")
 
-    def paint(self, colour, rough, glow):
-        key = (*np.round(colour, 4), rough, glow)
-        if key not in self.paints:
-            made = self.paints[key] = bpy.data.materials.new("paint")
-            made.use_nodes = True
-            tree = made.node_tree
-            if glow:
-                tree.nodes.clear()
-                light, out = tree.nodes.new("ShaderNodeEmission"), tree.nodes.new("ShaderNodeOutputMaterial")
-                light.inputs[0].default_value, light.inputs[1].default_value = (*colour, 1), glow
-                tree.links.new(light.outputs[0], out.inputs[0])
-            else:
-                body = tree.nodes["Principled BSDF"]
-                body.inputs["Base Color"].default_value, body.inputs["Roughness"].default_value = (*colour, 1), rough
-        return self.paints[key]
-
-    def put(self, body, colour, rough=0.6, glow=0.0, near=None, round_=True, flat=None):
-        """With `near`, a coarser body, it stands before the picture too. `flat` is a mesh of Blender's own instead."""
-        mesh = flat or bpy.data.meshes.new("body")
-        if not flat:
-            mesh.from_pydata(body[0].tolist(), [], body[1])
-            mesh.polygons.foreach_set("use_smooth", [round_ and len(f) < 5 for f in body[1]])
-        mesh.materials.clear()
-        mesh.materials.append(self.paint(colour, rough, glow))
-        thing = bpy.data.objects.new("body", mesh)
-        bpy.context.scene.collection.objects.link(thing)
-        if round_ and not flat and len(body[1]) > 6:
-            split = thing.modifiers.new("edges", "EDGE_SPLIT")
-            split.split_angle = 0.8
-        self.things.append(thing)
+    def put(self, body, colour, rough=0.6, glow=0.0, near=None, round_=True):
+        """With `near`, a coarser body, it stands before the picture too."""
+        self.bodies.setdefault((rough, glow, round_), []).append((np.asarray(body[0], float), body[1], colour))
         if near:
             self.goods.append((near, colour))
-        return thing
+
+    def joined(self):
+        """All bodies with the same gloss as one, since Blender takes long for thousands."""
+        for (rough, glow, round_), bodies in self.bodies.items():
+            places, faces, colours, at = [], [], [], 0
+            for p, f, colour in bodies:
+                places.append(p)
+                faces += [[at + i for i in face] for face in f]
+                colours.append(np.broadcast_to([*colour, 1.0], (len(p), 4)))
+                at += len(p)
+            mesh = bpy.data.meshes.new("bodies")
+            mesh.from_pydata(np.concatenate(places).tolist(), [], faces)
+            mesh.color_attributes.new("paint", "FLOAT_COLOR", "POINT").data.foreach_set("color", np.concatenate(colours).astype(np.float32).ravel())
+            mesh.polygons.foreach_set("use_smooth", np.full(len(mesh.polygons), round_))
+            if round_:
+                mesh.set_sharp_from_angle(angle=0.8)
+            made = bpy.data.materials.new("paint")
+            made.use_nodes = True
+            tree = made.node_tree
+            paint = tree.nodes.new("ShaderNodeVertexColor")
+            paint.layer_name = "paint"
+            if glow:
+                light = tree.nodes.new("ShaderNodeEmission")
+                light.inputs[1].default_value = glow
+                tree.links.new(paint.outputs[0], light.inputs[0])
+                tree.links.new(light.outputs[0], next(node for node in tree.nodes if node.type == "OUTPUT_MATERIAL").inputs[0])
+            else:
+                body = tree.nodes["Principled BSDF"]
+                body.inputs["Roughness"].default_value = rough
+                tree.links.new(paint.outputs[0], body.inputs["Base Color"])
+            mesh.materials.append(made)
+            thing = bpy.data.objects.new("bodies", mesh)
+            bpy.context.scene.collection.objects.link(thing)
+            self.things.append(thing)
+        self.bodies = {}
 
     def lamp(self, at, size, power, colour, down=True):
         light = bpy.data.lights.new("lamp", "AREA")
@@ -174,8 +182,9 @@ class Studio:
         bpy.context.scene.collection.objects.link(thing)
         self.things.append(thing)
 
-    def draw(self, wide, high, pixels, foot=0.0, samples=36, away=None):
+    def draw(self, wide, high, pixels, foot=0.0, samples=64, away=None):
         """`wide` by `high` m around x 0, from `foot` up. With `away` it is seen from there, in m, and else from very far."""
+        self.joined()
         scene, data = bpy.context.scene, bpy.data.cameras.new("eye")
         eye = bpy.data.objects.new("eye", data)
         scene.collection.objects.link(eye)
@@ -219,8 +228,7 @@ class Studio:
         middle, size = (p.max(0) + p.min(0)) / 2, p.max(0) - p.min(0)
         press = min(high, wide / size[0]) if wide else high
         p = (p - middle) * (press, high, 1)
-        mesh.vertices.foreach_set("co", np.column_stack([p[:, 0] + at[0], np.full(len(p), -0.5), p[:, 1] + at[1]]).astype(np.float32).ravel())
-        self.put(None, (1, 1, 1), glow=glow, flat=mesh)
+        self.put((np.column_stack([p[:, 0] + at[0], np.full(len(p), -0.5), p[:, 1] + at[1]]), [list(face.vertices) for face in mesh.polygons]), (1, 1, 1), glow=glow)
 
     def mask(self, wide, high, pixels, foot=0.0):
         return self.draw(wide, high, pixels, foot, 12)[..., :1]
@@ -252,14 +260,16 @@ class Window(Studio):
         while x < x1:
             x += make(x, y, z) + gap * self.rng.uniform(0.6, 1.4)
 
-    def finish(self, pixels=2 * CELL):
-        self.lamp((0, 0.0, 1.85), (1.8, 0.5), 26, (1.0, 0.86, 0.66))
-        self.lamp((0, -2.2, 1.6), (2.6, 1.8), 34, (0.92, 0.97, 1.0), down=False)
-        seen = self.draw(2 * GLASS, HIGH, (pixels, pixels), away=4.5)[..., :3]
-        seen = seen.reshape(CELL, 2, CELL, 2, 3).mean((1, 3))
+    def finish(self):
+        self.lamp((0, -0.05, 1.85), (1.8, 0.5), 24, (1.0, 0.86, 0.66))
+        self.lamp((0, -2.2, 1.6), (2.6, 1.8), 52, (0.92, 0.97, 1.0), down=False)
+        seen = self.draw(2 * GLASS, HIGH, (CELL, CELL), away=4.5)[..., :3]
+        # Stronger colours, since one sees it from a car.
         # A little of the sky and the street lies on the glass, more at its top.
+        light = seen.mean(-1, keepdims=True)
+        seen = np.clip(light + 1.15 * (seen - light), 0, None) ** 1.12 * 1.28
         y, x = np.mgrid[0:CELL, 0:CELL] / CELL
-        sheen = 0.018 + 0.030 * np.clip(1 - 2.2 * y, 0, 1) + 0.035 * (np.abs((x + 0.55 * y) % 0.9 - 0.42) < 0.10)
+        sheen = 0.006 + 0.016 * np.clip(1 - 2.2 * y, 0, 1) + 0.016 * (np.abs((x + 0.55 * y) % 0.9 - 0.42) < 0.10)
         seen = seen * (1 - sheen[..., None]) + sheen[..., None] * np.array([0.75, 0.85, 1.0])
         return coded(np.clip(seen, 0, 1))
 
@@ -465,7 +475,7 @@ def cheese(w):
         w.put(body, (0.60, 0.40, 0.09), 0.5, near=body, round_=False)
         for _ in range(holes):
             at = np.array([w.rng.uniform(-0.40, 0.40), -0.115, w.rng.uniform(0.07, 0.35)]) * size
-            hole = placed(ball(0.045, 0.012, 0.045, 10, 7), at * (1, 1.05, 1), size=1.0)
+            hole = placed(ball(0.026, 0.004, 0.026, 10, 7), at * (1, 1.05, 1))
             w.put((placed((hole[0], hole[1]), (0, 0, 0), turn=turn)[0] + (x, -0.05, z), hole[1]), (0.30, 0.16, 0.025), 0.6)
     board = block((-0.84, 0.30), (-0.16, 0.12), (0, 0.035))
     w.put(board, WOOD, near=board, round_=False)

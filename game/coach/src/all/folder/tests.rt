@@ -245,6 +245,24 @@ fn old_plans_go_with_their_results() {
     game.end();
 }
 
+/// Each word and page of the agent's is a plan, so a long session about one exercise has more than are kept.
+#[test]
+#[unconfined]
+fn the_exercise_that_runs_outlasts_all_words_about_it() {
+    let mut game = Game::new("long");
+    game.put("p-000", PLAIN.as_bytes());
+    game.play();
+    game.folder.begin(1, "p-000", 1);
+    for number in 1..MOST_PLANS + 5 {
+        game.put(&format!("p-{number:03}"), PLAIN.as_bytes());
+    }
+    for _ in 0..4 {
+        game.play();
+    }
+    assert!(game.has("p-000.exercise") && game.has("p-000.result") && !game.has("p-001.exercise") && game.has("p-104.exercise"));
+    game.end();
+}
+
 #[test]
 #[unconfined]
 fn only_the_last_attempts_of_the_last_plans_keep_their_paths() {

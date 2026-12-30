@@ -461,6 +461,23 @@ fn what_comes_just_before_a_review_is_in_it() {
     let words = Plan::read("[practice]\nversion = 1\ntrack = a\ncar = b\nmessage = Much later.\n").unwrap();
     trainer.take_up(&mut program, String::from("more"), words, &Now::read(""));
     assert!(trainer.review().unwrap().words.as_deref() == Some("Brake later. Much later."));
+    let long = Plan::read(&format!("[practice]\nversion = 1\ntrack = a\ncar = b\nmessage = {}\n", "a".repeat(240))).unwrap();
+    for _ in 0..3 {
+        trainer.take_up(&mut program, String::from("long"), long.clone(), &Now::read(""));
+        assert!(trainer.review().unwrap().words.as_ref().is_some_and(|words| words.chars().count() <= 481));
+    }
+    // An exercise that can't be made takes its words along.
+    trainer.reviewer.review.as_mut().unwrap().words = Some(String::from("Then this one."));
+    let told = Told { name: String::from("one"), message: Some(String::from("Then this one.")), made_for: MadeFor { car: (String::new(), 0), set: None }, page_before: 0, plan: plan("next") };
+    trainer.agent.job = Some((told, Task::Recorded(Search::new(0, |_| Err(NoLesson::NotThere)))));
+    for _ in 0..200 {
+        trainer.take_job(&mut program);
+        if trainer.agent.job.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(trainer.agent.job.is_none() && trainer.review().unwrap().words.is_none());
 }
 
 /// The player hears of it, unless they look at a review, where it opens by itself. The agent hears once that they opened it.

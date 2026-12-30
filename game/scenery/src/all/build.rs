@@ -43,7 +43,9 @@ impl Builder {
     pub fn coated(&mut self, point: Vec3, normal: Vec3, coat: Coat) -> u32 {
         let index = self.points.len() as u32;
         self.points.push(point);
-        self.vertices.push(coat.finish.vertex(ZERO, normal).placed(coat.place).under(coat.over.0, coat.over.1));
+        let vertex = coat.finish.vertex(ZERO, normal).placed(coat.place);
+        // Plain is nothing, and a scan may be in its place.
+        self.vertices.push(if coat.over.0 == Material::Plain { vertex } else { vertex.under(coat.over.0, coat.over.1) });
         index
     }
 
@@ -262,7 +264,7 @@ impl Builder {
                 level = level.min(across.z.abs() / across.length());
             }
         }
-        pieces.push(Piece { origin, radius, level, casts, flags, shape: Shape { vertices: self.vertices, indices: self.indices } });
+        pieces.push(Piece { origin, radius, level, casts, flags, part: 0, shape: Shape { vertices: self.vertices, indices: self.indices } });
     }
 }
 

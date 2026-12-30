@@ -1065,7 +1065,7 @@ impl<'a> Game<'a> {
 
     fn fetch_track(&mut self, number: usize, present: usize) {
         let (options, weather) = (self.options, self.chosen_weather());
-        let looks = LooksFrom::Card { has_woods: self.painter.has_woods() };
+        let looks = LooksFrom::Card { folder: options.images.clone(), has_woods: self.painter.has_woods() };
         self.next_track.choose(number, present, |progress| files::start_track(options.tracks.path(number), &options.cars, weather, looks, progress));
     }
 

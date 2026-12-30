@@ -24,10 +24,13 @@ const HEADER: usize = 24;
 const VERTEX_BYTES: usize = 24;
 /// So many shapes has each kind of tree: from near, from further away, and from far away. The last ones may be empty.
 pub const DISTANCES: usize = 3;
+/// Of kinds and of bytes. A whole town of the quality "photo" needs more than a forest.
 const MOST_KINDS: usize = 128;
+const MOST_FILE: usize = 20_000_000;
+const MOST_PHOTO_KINDS: usize = 512;
+const MOST_PHOTO_FILE: usize = 60_000_000;
 /// Of one shape. A larger number is refused before anything is calculated with it.
 const MOST: u32 = 100_000;
-const MOST_FILE: usize = 20_000_000;
 
 /// One kind of tree, standing at the origin.
 #[derive(Clone, Debug)]
@@ -40,17 +43,20 @@ pub struct TreeShape {
 
 /// Takes any bytes without panicking.
 pub fn read_trees(bytes: &[u8]) -> Result<Vec<TreeShape>, &'static str> {
-    if bytes.len() < HEADER || bytes.len() > MOST_FILE || bytes.len() % 8 != 0 {
+    if bytes.len() < HEADER || bytes.len() > MOST_PHOTO_FILE || bytes.len() % 8 != 0 {
         return Err("its length is wrong");
     }
     if number(bytes, 0) != MAGIC {
         return Err("it isn't a file of trees");
     }
-    let (wide, first) = match number(bytes, 4) {
-        VERSION => (1.0, 0),
-        PHOTO_VERSION => (16.0, Images::PLANTS),
+    let (wide, first, most_kinds, most_bytes) = match number(bytes, 4) {
+        VERSION => (1.0, 0, MOST_KINDS, MOST_FILE),
+        PHOTO_VERSION => (16.0, Images::PLANTS, MOST_PHOTO_KINDS, MOST_PHOTO_FILE),
         _ => return Err("it is of another version"),
     };
+    if bytes.len() > most_bytes {
+        return Err("its length is wrong");
+    }
     if number(bytes, 12) != 0 {
         return Err("it is of another version");
     }
@@ -59,7 +65,7 @@ pub fn read_trees(bytes: &[u8]) -> Result<Vec<TreeShape>, &'static str> {
         return Err("it is damaged");
     }
     let kinds = number(bytes, 8) as usize;
-    if kinds < 1 || kinds > MOST_KINDS || bytes.len() < HEADER + kinds * DISTANCES * 8 {
+    if kinds < 1 || kinds > most_kinds || bytes.len() < HEADER + kinds * DISTANCES * 8 {
         return Err("it has an impossible number of trees");
     }
     let mut at = HEADER + kinds * DISTANCES * 8;

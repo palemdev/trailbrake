@@ -23,6 +23,7 @@ layout(location = 4) flat out float solid;
 layout(location = 5) out vec2 on_sheet;
 layout(location = 6) flat out uint sheet;
 layout(location = 7) out float over;
+layout(location = 8) flat out vec3 facet; // of the triangle's first corner, for photo_mesh.frag
 
 vec3 unpacked(vec2 at) {
     float z = 1.0 - abs(at.x) - abs(at.y), folded = max(-z, 0.0);
@@ -37,6 +38,7 @@ void main() {
     vec3 x = transform[0].xyz, y = transform[1].xyz, z = transform[2].xyz;
     mat3 cofactor = mat3(cross(y, z), cross(z, x), cross(x, y));
     world_normal = cofactor * unpacked(packed_normal) * (dot(x, cofactor[0]) < 0.0 ? -1.0 : 1.0);
+    facet = world_normal;
     out_colour = vec4(colour, float(surface.y) / 255.0) * vec4(tint.rgb, 1.0);
     solid = tint.a;
     place = world.xyz;

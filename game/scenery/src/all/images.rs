@@ -65,6 +65,24 @@ impl ImageFile {
         Ok(ImageFile { kind, side, layers, bytes })
     }
 
+    /// With the images of another file between its own, before the one with the number `at`.
+    pub fn with_between(self, at: u32, other: &ImageFile) -> Result<ImageFile, &'static str> {
+        if other.kind != self.kind || other.side != self.side {
+            return Err("its images are of another kind or size");
+        }
+        let layers = self.layers + other.layers;
+        if at > self.layers || layers > MOST_LAYERS {
+            return Err("it has an impossible number of images");
+        }
+        let (own, middle) = (self.blocks(), at as usize * layer_bytes(self.side));
+        let mut bytes = Vec::with_capacity(HEADER + own.len() + other.blocks().len());
+        bytes.resize(HEADER, 0);
+        for part in [&own[..middle], other.blocks(), &own[middle..]] {
+            bytes.extend_from_slice(part);
+        }
+        Ok(ImageFile { kind: self.kind, side: self.side, layers, bytes })
+    }
+
     pub fn blocks(&self) -> &[u8] {
         &self.bytes[HEADER.min(self.bytes.len())..]
     }

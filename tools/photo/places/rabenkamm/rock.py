@@ -13,7 +13,7 @@ KITS = ("rock", "grass", "undergrowth")
 
 # From, to and side of the two banks in rabenkamm.scene, a little less where they begin and end.
 CUTS = ((3754, 3896, 1), (3734, 3994, -1))
-STEP = 4.4  # m from one piece to the next, which are 6 m long
+STEP = 3.9  # m from one piece to the next, which are 6 m long, measured at the wall and 4 m behind it
 ALONG, BEHIND = np.linspace(-3, 3, 5), np.arange(0.5, 8.01, 0.5)
 SPARE = 0.15  # m of land above that for which a piece was made: rock is at least so much higher
 MOST = 1.15  # between the highest and the lowest place of the land in a piece. More would show the bank, or a hollow at an end.
@@ -38,10 +38,21 @@ def stretches(land):
         line = np.array([land.beside(d, side, 0)[0] for d in metres])
         far = np.r_[0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
         at = lambda s: np.array([np.interp(s, far, line[:, i]) for i in (0, 1)])
-        for s in np.arange(far[6], far[-7], STEP):
+        def ways(s):
             way = (at(s + 2.5) - at(s - 2.5)) * side
             way /= np.hypot(*way)
-            away = np.array([-way[1], way[0]])
+            return way, np.array([-way[1], way[0]])
+
+        # On the outside of a bend the places further back are further from each other.
+        every, gone = np.arange(far[6], far[-7], 0.1), STEP
+        behind = np.array([at(s) + ways(s)[1] * 4 for s in every])
+        on = np.r_[0, np.maximum(0.1, np.hypot(*np.diff(behind, axis=0).T))]
+        for s, step in zip(every, on):
+            gone += step
+            if gone < STEP:
+                continue
+            gone = 0.0
+            way, away = ways(s)
             foot = at(s)
             yield foot, way, away, land.height(foot)[0], np.interp(s, far, metres), side
 
@@ -53,7 +64,8 @@ def bank_at(land, piece, along=ALONG, behind=BEHIND):
 
 
 def fitted(bank, there, sizes=np.linspace(0.8, 1.25, 7), shifts=(-0.15, 0.1, 0.3)):
-    """The best of the kit's pieces for this one of the land: how uneven it is on it, its number, size, m further back and m higher."""
+    """How each of the kit's pieces fits this one of the land, the best one first: how uneven it is on it, its number, size, m further
+    back and m higher."""
     x, y = np.arange(-2.2, 2.21, 0.55), np.arange(1.0, 6.01, 0.5)
     get = lambda grid, x, y: map_coordinates(grid, [(x + 3) / 1.5, (y - 0.5) / 0.5], order=1, mode="nearest")
     xs, ys = np.meshgrid(x, y, indexing="ij")
@@ -62,8 +74,9 @@ def fitted(bank, there, sizes=np.linspace(0.8, 1.25, 7), shifts=(-0.15, 0.1, 0.3
     face = (land > 0.25) & (get(bank, xs, ys + 0.7) - land > 0.25)
     if not face.any():
         face = land >= np.median(land)
-    best = None
+    every = []
     for number, piece in enumerate(there):
+        best = None
         for size in sizes:
             for shift in shifts:
                 off = (land - size * get(piece, xs / size, (ys - shift) / size))[face]
@@ -71,7 +84,8 @@ def fitted(bank, there, sizes=np.linspace(0.8, 1.25, 7), shifts=(-0.15, 0.1, 0.3
                 much = np.ptp(off) + 0.15 * abs(size - 1)
                 if best is None or much < best[0]:
                     best = (much, number, size, shift, off.max() - SPARE)
-    return best
+        every.append(best)
+    return sorted(every)
 
 
 def pieces(land):
@@ -80,16 +94,24 @@ def pieces(land):
 
 
 def place(land):
-    out, there, tops = [], pieces(land), []
+    out, there, tops, last = [], pieces(land), [], []
     turned = lambda way: np.arctan2(way[1], way[0])
     for piece in stretches(land):
         foot, way, away, low, metre, side = piece
         bank = bank_at(land, piece)
-        much, number, size, shift, up = fitted(bank, there)
-        if much > MOST:
-            raise Wrong(f"no piece of kits/rock.py fits the bank at {metre:.0f} m, side {side}: it is off by {much:.2f} m")
+        fits = [one for one in fitted(bank, there) if one[0] < MOST]
+        # Not the same one as beside it, if there is another.
+        fits.sort(key=lambda one: one[1] in last)
         row = lambda name: np.array([[land.kind(name), *(foot + away * shift), low + up, turned(way), size, land.rng.uniform(0.94, 1.06), 0]])
-        out.append(row(f"rock/face_{number:02}"))
+        for much, number, size, shift, up in fits:
+            face = row(f"rock/face_{number:02}")
+            # One that stands before a camera beside the track is left for the next best.
+            if not land.check.wrong(face):
+                break
+        else:
+            raise Wrong(f"none of the pieces of kits/rock.py can stand at the bank at {metre:.0f} m, side {side}: {len(fits)} fit")
+        out.append(face)
+        last = [*last, number][-2:]
         if side == NET[2] and NET[0] <= metre <= NET[1]:
             out.append(row(f"rock/net_{number:02}"))
         # Where the bank gets level, to plant what grows there.

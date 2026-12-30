@@ -13,7 +13,21 @@ from lib.solids import Solids
 ALONG, BEHIND = np.linspace(-3, 3, 5), np.arange(0.5, 8.01, 0.5)
 # For each piece the height of the land in cm: a row for each place of ALONG, with a number for each of BEHIND.
 BANKS = """
--20 -19 -18 -17 -16 -15 -14 -13 -12 -11 -10 -8 -7 -6 -5 -4 -9 -8 -7 -6 -5 -4 -3 -2 -1 0 1 2 3 4 5 6 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 11 12 13 14 15 16 17 18 19 20 21 22 23 24 26 27 21 22 23 24 26 27 28 29 30 31 32 33 34 35 36 37
+19 38 116 199 280 353 414 461 496 517 514 518 526 536 546 551 9 32 120 214 305 387 453 504 538 557 556 559 564 574 583 595 -1 25 118 219 317 407 479 537 577 599 599 602 612 627 643 662 -11 18 118 226 330 424 502 566 611 637 636 636 644 661 681 698 -21 11 121 241 355 460 544 609 655 680 678 679 680 683 685 685
+16 52 159 267 370 464 547 615 667 700 707 711 712 706 698 686 7 40 145 256 361 461 546 617 670 703 710 715 714 707 692 675 -2 31 139 254 362 463 552 623 671 699 701 701 702 698 691 678 -10 26 143 265 382 491 579 642 679 694 685 676 675 676 683 688 -19 20 135 254 371 481 577 634 671 681 670 662 659 661 668 676
+18 47 143 263 374 471 554 625 670 699 715 708 698 685 670 649 9 37 132 255 371 471 558 628 670 695 704 692 673 652 630 604 0 26 115 232 341 431 511 580 623 656 667 657 637 609 577 548 -9 15 98 204 297 370 434 491 533 569 594 592 585 568 538 516 -18 4 81 180 263 329 384 428 468 503 531 543 552 555 547 538
+16 42 132 246 358 457 549 629 681 720 744 745 748 752 754 755 8 37 134 254 368 466 551 623 665 692 706 698 699 711 725 749 0 31 133 260 378 479 564 633 674 698 707 698 707 720 746 776 -8 24 126 255 373 473 559 628 673 704 718 720 732 749 774 793 -16 16 117 245 358 452 536 605 656 696 721 732 744 757 773 775
+11 55 181 311 439 566 688 794 864 891 890 883 867 848 820 794 6 47 166 293 419 536 643 736 818 863 869 859 841 820 807 793 2 43 169 305 431 549 669 779 852 880 875 860 842 826 809 794 -3 41 176 318 457 600 731 817 874 905 905 892 872 844 820 800 -7 39 178 325 471 605 720 811 873 898 894 883 868 854 838 819
+8 68 149 228 308 388 464 537 600 637 667 690 707 717 717 715 5 31 109 178 244 311 382 450 505 544 575 606 634 658 676 686 2 14 80 148 212 274 333 387 434 475 503 527 552 579 603 623 0 7 67 126 181 235 287 339 387 424 446 469 494 519 541 559 -3 9 66 112 158 205 253 298 339 375 399 422 442 460 476 486
+9 23 91 151 209 267 321 371 414 445 465 488 510 531 550 565 5 8 55 112 163 210 257 302 345 382 408 429 449 465 476 486 2 4 36 86 127 168 209 252 295 330 354 371 385 393 401 407 -1 1 23 66 101 133 167 203 239 267 287 301 311 317 323 325 -4 -2 17 50 76 98 121 144 167 188 206 219 230 240 248 254
+-17 11 100 209 310 398 479 552 615 672 721 762 789 818 850 877 -7 23 118 234 341 438 524 601 672 727 774 809 826 847 871 889 2 31 127 248 360 468 566 656 730 784 825 849 853 866 882 894 12 39 131 249 363 475 580 679 760 819 858 877 878 881 889 894 22 49 140 255 369 485 598 706 803 878 927 952 947 941 939 931
+-17 8 97 210 325 430 523 602 656 695 723 742 757 781 812 847 -7 17 103 212 320 417 505 581 639 686 725 755 779 807 841 877 2 27 113 219 319 409 490 564 625 680 728 770 800 832 867 903 12 40 131 244 345 435 515 587 650 707 758 800 826 852 880 905 21 52 148 268 378 477 568 652 724 782 827 857 872 888 906 922
+-16 6 86 184 280 372 456 533 598 657 704 738 756 769 772 776 -7 16 102 206 310 409 497 575 638 691 741 782 805 830 850 867 2 27 115 226 339 443 535 615 672 715 752 780 798 824 851 879 11 36 122 235 347 448 540 618 674 719 750 772 792 817 848 884 21 45 131 238 343 436 522 598 658 711 752 786 813 842 876 912
+-16 10 101 218 334 446 549 646 727 792 844 869 864 859 854 850 -7 15 98 209 323 436 544 642 721 780 822 839 830 822 815 813 2 23 104 208 318 426 529 625 693 746 782 796 790 784 781 785 11 34 113 214 316 413 511 597 662 709 740 752 749 751 757 776 20 42 115 207 294 379 469 551 620 675 711 730 734 742 757 787
+-13 10 88 187 280 373 467 556 628 692 742 774 790 801 812 816 -5 13 85 174 260 342 422 497 556 608 650 678 707 738 770 804 2 17 86 171 254 335 411 481 539 583 622 653 686 724 769 814 9 27 95 180 263 343 420 491 547 592 629 659 680 708 743 772 17 40 116 207 292 369 442 510 565 612 648 673 681 693 709 721
+-10 19 111 226 331 426 512 588 648 695 729 744 738 730 724 718 -4 23 111 218 313 396 473 544 613 672 720 751 751 745 736 729 2 27 110 211 301 384 464 542 619 687 743 778 777 766 749 729 8 31 109 204 292 375 454 530 600 661 710 738 738 731 719 703 14 35 109 201 288 369 444 513 568 612 645 665 674 682 688 692
+-7 24 131 273 411 536 648 744 814 864 896 908 902 892 884 877 -2 31 138 276 407 531 643 742 818 873 909 924 914 905 899 896 3 36 143 279 411 535 650 754 836 896 933 939 915 892 873 860 8 38 137 265 392 513 627 734 822 887 928 933 905 876 848 829 12 39 131 249 363 469 569 664 744 811 864 887 885 877 865 856
+1 18 88 148 209 268 319 359 386 402 420 437 454 469 482 498 1 22 98 166 235 301 357 402 431 448 459 474 493 514 532 548 1 23 102 174 249 322 389 430 449 457 474 492 511 533 559 584 1 26 105 181 265 343 402 437 459 469 476 488 517 553 581 600 2 36 125 214 301 383 448 492 504 499 509 535 563 590 622 650
 """
 
 BED = 0.72  # m from one bed to the next, about
@@ -100,14 +114,14 @@ def second_sheet(k):
     rng, side = k.rng, SIDE
     whole = Drawn(side, side)
     half = side // 2
-    # Ropes, 2 m wide and 4 m high: meshes of 33 cm that stand on a corner. They go on over all four edges.
+    # Ropes, 4.4 m wide and high: meshes of 37 cm that stand on a corner. They go on over all four edges.
     net = Drawn(side, half)
-    cell = half / 6
-    for i in range(-14, 22):
+    cell = half / 12
+    for i in range(-14, 28):
         for sign in (1, -1):
             y = np.linspace(-20, side + 20, 60)
-            x = i * cell + sign * y / 2 * 1.0
-            net.line(np.column_stack([x, y]), np.full(60, 2.1), np.array((0.20, 0.195, 0.18)) * rng.uniform(0.85, 1.1))
+            x = i * cell + sign * y / 2
+            net.line(np.column_stack([x, y]), np.full(60, 1.15), np.array((0.20, 0.195, 0.18)) * rng.uniform(0.85, 1.1))
     whole.colour[:, :half], whole.alpha[:, :half] = net.colour, net.alpha
     # Roots, 1.6 m wide and 2.3 m long, from the top down, thinner on the way.
     low = int(ROOTS[3] * side)
@@ -126,10 +140,10 @@ def second_sheet(k):
         brown = np.array((0.105, 0.080, 0.058)) * rng.uniform(0.65, 1.25)
         roots.line(np.array(places), np.array(thick), brown)
 
-    for _ in range(34):
-        root(rng.uniform(30, half - 30), rng.uniform(-10, 24), rng.uniform(1.5, 3.2), rng.normal(0, 0.3), 1)
-    for _ in range(9):
-        root(rng.uniform(60, half - 60), -4, rng.uniform(5.0, 8.5), rng.normal(0, 0.25), 2)
+    for _ in range(17):
+        root(rng.uniform(30, half - 30), rng.uniform(-10, 24), rng.uniform(1.6, 3.0), rng.normal(0, 0.3), 1)
+    for _ in range(6):
+        root(rng.uniform(60, half - 60), -4, rng.uniform(4.0, 7.0), rng.normal(0, 0.25), 2)
     whole.colour[:low, half:], whole.alpha[:low, half:] = roots.colour, roots.alpha
     # Turf seen from its side, 1.8 m wide and 1 m high: blades that stand, and dry ones that hang over the edge.
     top = int(TURF[1] * side)
@@ -172,9 +186,11 @@ class Rock(Solids):
         plan = {"bank": bank, "seed": seed, "beds": [], "shift": rng.uniform(0, 1, 2)}
         z = -1.1
         while z < 13:
-            thick = BED * rng.choice((0.45, 0.7, 1.0, 1.3, 1.7), p=(0.15, 0.25, 0.3, 0.2, 0.1))
+            thick = BED * rng.choice((0.35, 0.6, 1.0, 1.5, 2.2), p=(0.2, 0.27, 0.25, 0.18, 0.1))
             joints = np.sort(rng.uniform(-3.4, 3.4, rng.integers(2, 6)))
-            plan["beds"].append((z, thick, rng.uniform(-0.17, 0.27), joints, rng.normal(0, 0.075, len(joints) + 1), self.stones[rng.integers(len(self.stones))] * rng.uniform(0.82, 1.12)))
+            stone = self.stones[rng.integers(len(self.stones))] * rng.uniform(0.72, 1.0)
+            # Some beds hang over the one below, others go on from it. The last three: how deep that hollow is, and where its lip and its worn top are.
+            plan["beds"].append((z, thick, rng.uniform(-0.18, 0.28), joints, rng.normal(0, 0.10, len(joints) + 1), stone, rng.choice((0.0, 0.04, 0.10, 0.18), p=(0.38, 0.22, 0.25, 0.15)), rng.uniform(0.05, 0.2), rng.uniform(0.68, 0.96)))
             z += thick
         return plan
 
@@ -196,50 +212,59 @@ class Rock(Solids):
 
     def pushed(self, plan, x, z, bed, u, rim):
         """How far the rock stands before the land, in m along its slope's normal."""
-        _, _, own, joints, blocks, _ = plan["beds"][bed]
+        _, _, own, joints, blocks, *_ = plan["beds"][bed]
         block = blocks[np.searchsorted(joints, x)]
         crack = np.abs(joints - x).min()
         seed = plan["seed"]
-        large = 0.17 * wave(x + 0.3 * z, seed + 7, 1.5) + 0.10 * wave(z - 0.4 * x, seed + 8, 1.1)
-        out = 0.40 + own + block + large - 0.07 * smooth(0.5, 1, u) - 0.12 * (1 - smooth(0.0, 0.16, crack))
+        large = 0.20 * wave(x + 0.3 * z, seed + 7, 1.5) + 0.10 * wave(z - 0.4 * x, seed + 8, 1.1)
+        out = 0.40 + own + block + large - 0.07 * smooth(0.5, 1, u) - 0.15 * (1 - smooth(0.0, 0.2, crack))
         out = np.clip(out, 0.13, 0.80)
         # Lower at the edge, and at both ends it goes into the bank, behind its neighbour.
         out *= 1 - 0.55 * smooth(rim - 0.8, rim, z)
-        end = smooth(2.35 + 0.18 * wave(z, seed + (9 if x > 0 else 10), 0.6), 3.0, abs(x))
-        return out * (1 - end) - 0.6 * end
+        begin = 2.12 + 0.28 * wave(z, seed + (9 if x > 0 else 10), 0.5)
+        end = smooth(begin, begin + 0.85, abs(x))
+        return out * (1 - end) - 0.45 * end
 
-    def face_of(self, plan, columns, rows, fringe, roots):
-        """`rows` are the places inside a bed, from 0 to 1: 0 is the hollow below it."""
+    def face_of(self, plan, columns, rows, fringe, roots, inward=0.0):
+        """`rows` are the places inside a bed: 0 the hollow below it, 1 its lip and 2 its worn top. `inward` is
+        how much further back it lies."""
         x_all = np.linspace(-3, 3, columns)
         if columns > 8:
             x_all[1:-1] += np.random.default_rng(plan["seed"]).uniform(-0.09, 0.09, columns - 2)
         beds = plan["beds"]
-        grid, sees, colour, uv, edge = [], [], [], [], []
+        grid, sees, colour, edge = [], [], [], []
         for x in x_all:
             b, z_land, rim = self.column(plan, x)
-            place, light, paint, flat = [], [], [], []
-            for number, (z0, thick, _, _, _, stone) in enumerate(beds):
-                for u in rows:
+            place, light, paint, top = [], [], [], False
+            for number, (z0, thick, _, _, _, stone, hollow, lip, worn) in enumerate(beds):
+                for row in rows:
+                    u = {0: 0.0, 1: lip, 2: worn}[row]
                     z = z0 + thick * u + self.warp(plan, x)
                     # Above the edge all is in one place, and those triangles are left out.
                     z = min(z, rim)
                     out = self.pushed(plan, x, z, number, u, rim)
                     if u == 0 and number:
-                        out = min(out, self.pushed(plan, x, z, number - 1, 1.0, rim)) - 0.10 * (out > 0)
+                        out = min(out, self.pushed(plan, x, z, number - 1, 1.0, rim)) - hollow * (out > 0)
+                    out = max(out - inward, min(out, 0.05))
                     y = np.interp(z, z_land, b) if z > z_land[0] else b[0] + 0.45
                     y = max(y - 0.80 * out, 0.38)
-                    place.append((x, y, z + 0.45 * out * (z > 0.5)))
+                    place.append((x, y, z + 0.45 * out * (z > 0.5)) if not top else place[-1])
+                    top = top or z >= rim
                     # Dark in the hollows and at the foot, and brighter towards the sky.
-                    light.append(np.clip((0.40 if u == 0 else 0.80 if u < 0.5 else 0.90) * (0.72 + 0.28 * smooth(0, 3, z)) * (1 - 0.25 * smooth(2.2, 2.7, abs(x))), 0.2, 0.95))
+                    light.append(np.clip((0.86 - 2.5 * hollow if u == 0 else 0.90 if u < 0.5 else 0.97) * (0.78 + 0.22 * smooth(0, 3, z)) * (1 - 0.25 * smooth(2.2, 2.7, abs(x))), 0.2, 0.95))
                     paint.append(self.painted(plan, x, z, u, stone, rim))
-                    flat.append((x / WIDE, -(y - 0) * 0.45 / WIDE - z * 0.95 / WIDE))
             # Turf from the edge back to the land, and down into it.
             x1, y1, z1 = place[-1]
-            back = np.interp(np.array([0.5, 1.5, 2.0]) + y1, b, z_land)
-            for by, up, colour_, seen in ((0.10, z1 + 0.10, self.earth * 0.8, 0.7), (0.55, max(back[0], z1 - 0.1) + 0.12, self.grass * 0.62, 0.9), (1.5, back[1] - 0.05, self.grass * 0.62, 0.9), (2.0, back[2] - 1.1, self.grass * 0.62, 0.9)):
-                place.append((x, y1 + by, up)), light.append(seen), paint.append(colour_), flat.append((x / WIDE, -(y1 + by + z1) / WIDE))
-            grid.append(place), sees.append(light), colour.append(paint), uv.append(flat), edge.append((x1, y1, z1))
-        p, sees, colour, uv, edge = map(np.array, (grid, sees, colour, uv, edge))
+            back = np.minimum(np.interp(np.array([0.55, 1.5, 2.0]) + y1, b, z_land), z1 + 0.12)
+            down = 0.5 * smooth(2.2, 3.0, abs(x))
+            for by, up, colour_, seen in ((0.10, z1 + 0.06, self.earth * 0.8, 0.7), (0.55, back[0] + 0.06 - down, self.grass * 0.62, 0.9), (1.5, back[1] - 0.10 - down, self.grass * 0.62, 0.9), (2.0, back[2] - 1.1, self.grass * 0.62, 0.9)):
+                place.append((x, y1 + by, up)), light.append(seen), paint.append(colour_)
+            grid.append(place), sees.append(light), colour.append(paint), edge.append((x1, y1, z1))
+        p, sees, colour, edge = map(np.array, (grid, sees, colour, edge))
+        # The picture follows the beds, and is as long as the face is on average, so that it is drawn out neither below ledges nor at the ends.
+        up, along = np.linalg.norm(np.diff(p, axis=1), axis=2), np.linalg.norm(np.diff(p, axis=0), axis=2)
+        up = (up * (up > 0.02)).sum(0) / np.maximum((up > 0.02).sum(0), 1)
+        uv = np.stack(np.meshgrid(np.r_[0, np.cumsum(np.median(along, 1))], -np.r_[0, np.cumsum(up)], indexing="ij"), -1) / WIDE
         parts = [self.skin(p, uv + plan["shift"], sees, colour, len(rows))]
         if fringe:
             parts += self.turf(edge, plan["seed"], fringe)
@@ -294,7 +319,7 @@ class Rock(Solids):
         rng, out = np.random.default_rng(seed + 500), []
         left, top, right, bottom = TURF
         for row in range(count):
-            x = np.linspace(-2.95, 2.95, 5)
+            x = np.linspace(-2.4, 2.4, 5)
             y, z = np.interp(x, edge[:, 0], edge[:, 1]), np.interp(x, edge[:, 0], edge[:, 2])
             high, shift, back = rng.uniform(0.85, 1.15), rng.integers(0, 2) * 0.5, 0.42 * row
             for i in range(4):
@@ -307,13 +332,13 @@ class Rock(Solids):
                         p.append((x[j], y[j] + off + back, z[j] + 0.10 + up * high + 0.05 * row))
                         uv.append((np.clip(u, left + 0.002, right - 0.002), bottom - 0.004 + (top - bottom + 0.008) * share))
                         n.append((0, -0.5, 0.75))
-                out.append(shape(p, uv, unit(np.array(n)), [[0.6], [0.6], [0.75], [0.75], [0.95], [0.95]], np.ones(3) * rng.uniform(4.2, 5.2), self.thin, 0, [[0, 1, 3], [0, 3, 2], [2, 3, 5], [2, 5, 4]]))
+                out.append(shape(p, uv, unit(np.array(n)), [[0.6], [0.6], [0.75], [0.75], [0.95], [0.95]], np.ones(3) * rng.uniform(0.85, 1.1), self.thin, 0, [[0, 1, 3], [0, 3, 2], [2, 3, 5], [2, 5, 4]]))
         return out
 
     def hanging(self, p, seed):
         """Roots that come out below the turf and lie on the rock, as a strip with their picture."""
         rng = np.random.default_rng(seed)
-        middle, wide = rng.uniform(-1.6, 1.6), rng.uniform(1.0, 1.7)
+        middle, wide = rng.uniform(-1.6, 1.6), rng.uniform(1.4, 2.3)
         x_of = p[:, 0, 0]
         columns = [middle + wide * q for q in (-0.5, 0, 0.5)]
         lines = []
@@ -323,24 +348,27 @@ class Rock(Solids):
             line = (p[i] * (1 - s) + p[i + 1] * s)[:-4][::-1]
             far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
             lines.append((line, far + np.arange(len(far)) * 1e-7))
-        long = min(rng.uniform(1.2, 3.0), min(far[-1] for _, far in lines) * 0.75)
+        long = min(rng.uniform(1.8, 4.2), min(far[-1] for _, far in lines) * 0.75)
         if long < 0.7:
             return []
         out, uv, left, right = [], [], ROOTS[0], ROOTS[2]
         steps = np.linspace(-0.05, long, 7)
         for step in steps:
             for q, (line, far) in zip((0, 0.5, 1), lines):
-                # Over the ledges, and not into each hollow below them.
-                spots = np.array([[np.interp(max(step + by, 0), far, line[:, j]) for j in range(3)] for by in (-0.25, 0, 0.25)])
-                spot = spots.mean(0)
-                out.append((spot[0], min(spot[1], spots[:, 1].mean()) - 0.10 - 0.05 * np.sin(q * 3.14), spot[2] + 0.05))
+                # Over the ledges, and from there straight down before the hollows, as what hangs does.
+                near = [[np.interp(max(step + by, 0), far, line[:, j]) for j in (1, 2)] for by in (-0.2, 0, 0.2, 0.4)]
+                x, y, z = np.interp(max(step, 0), far, line[:, 0]), min(one[0] for one in near) - 0.05 - 0.04 * np.sin(q * 3.14), near[1][1] + 0.05
+                if len(out) >= 3:
+                    y = min(y, out[-3][1] + 0.10)
+                out.append((x, y, z))
                 uv.append((left + 0.004 + (right - left - 0.008) * q, 0.004 + (ROOTS[3] - 0.01) * max(step, 0) / long))
         t = [f for r in range(6) for c in range(2) for f in ((3 * r + c, 3 * r + 3 + c, 3 * r + 4 + c), (3 * r + c, 3 * r + 4 + c, 3 * r + 1 + c))]
-        return [shape(out, uv, unit(np.array((0, -0.8, 0.5))), 0.7, np.ones(3) * 5 * rng.uniform(0.8, 1.1), self.thin, 1, t)]
+        return [shape(out, uv, unit(np.array((0, -0.8, 0.5))), 0.7, np.ones(3) * rng.uniform(0.85, 1.2), self.thin, 1, t)]
 
     def rock_face(self, number, bank):
         plan = self.plan(bank, number)
-        return [self.face_of(plan, 17, (0, 0.12, 0.85), 2, 3), self.face_of(plan, 9, (0, 0.12, 0.85), 2, 3), self.face_of(plan, 5, (0, 0.2), 1, 2)]
+        # The game takes the last one for most shadows too, so it lies behind the others, or it would throw its own ones on them.
+        return [self.face_of(plan, 15, (0, 1, 2), 2, 3), self.face_of(plan, 9, (0, 1, 2), 2, 3), self.face_of(plan, 5, (0, 1), 1, 2, 0.2)]
 
     # ---- The net, which lies over the same piece
 
@@ -359,13 +387,11 @@ class Rock(Solids):
             for i in range(columns - 1):
                 q = p[i : i + 2].transpose(1, 0, 2).reshape(-1, 3)
                 far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p[i], axis=0), axis=1))]
-                # 2 m of net are half of the sheet, and only there it repeats.
-                u = np.array([0.001, 0.499]) if columns == 3 else (np.array([i, i + 1]) * 4.4 / (columns - 1) / 4.4) % 1.0001 * 0.5
-                if columns > 3 and u[1] < u[0]:
-                    u[1] = 0.5
+                # All of its width is half of the sheet.
+                u = np.array([i, i + 1]) / (columns - 1) / 2
                 uv = np.column_stack([np.tile(np.clip(u, 0.001, 0.499), steps), np.repeat(far / 4.4, 2)])
                 t = [f for r in range(steps - 1) for f in ((2 * r, 2 * r + 2, 2 * r + 3), (2 * r, 2 * r + 3, 2 * r + 1))]
-                parts.append(shape(q, uv, unit(np.array((0, -0.8, 0.6))), 0.85, np.ones(3) * 5, self.thin, 1, t))
+                parts.append(shape(q, uv, unit(np.array((0, -0.8, 0.6))), 0.85, 1.0, self.thin, 1, t))
             steel = self.k.colour("galvanised", 0.75)
             sides = 5 if columns == 7 else 3
             sheet = self.k.surface("steel_painted")

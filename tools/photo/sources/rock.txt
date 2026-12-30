@@ -1,0 +1,6 @@
+# Where the rock of kits/rock.py is from: file in SCANS, address, SHA-256. Both scans are from Poly Haven, CC0 1.0
+# (https://polyhaven.com/license), fetched for the target pictures on 2026-12-30. Net, roots and turf are drawn by the kit itself.
+cliff_side/Diffuse.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cliff_side/cliff_side_diff_2k.jpg bc6f92d72eb6383ecc3a1094ed9f5b37efb36ccf83cf29699bb5990e6775afee
+cliff_side/Displacement.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cliff_side/cliff_side_disp_2k.jpg 33ee73491688bccbdf6c23098c6357c1fa866007859e31a708aa50e1b70e1b7a
+worn_rock_natural_01/Diffuse.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/worn_rock_natural_01/worn_rock_natural_01_diff_2k.jpg 084e528a8b63684cf6cd9c9c1d44cef32a8f4c9e8404394a4a1a40c70cbf000d
+worn_rock_natural_01/Displacement.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/worn_rock_natural_01/worn_rock_natural_01_disp_2k.jpg 39f2680f1c09926cd6350e4e3e39d6e203c2394708a97559c4ae6536dcbb10ea

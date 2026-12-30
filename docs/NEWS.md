@@ -4,12 +4,12 @@ Each release has a section here, the newest first, written for the people who te
 
 ## A track like a photo, and falling rain
 
-- **The Falkenbruchring almost like a photo:** choose the quality "Photo" in Settings, Display. It needs a strong graphics card, and looks best on a dry afternoon. The other two tracks look as before. The download is about three times as large now.
-- **Rain falls,** with spray behind the cars, drops on the windows, a wiper and its sound. Steering in the wet is easier with a gamepad, keyboard or mouse, and the rain tyres of the GT3 and the touring car hold better. Their best laps in the wet start again.
+- **The Falkenbruchring almost like a photo:** choose the quality "Photo" in Settings, Display. It needs a strong graphics card, and looks best on a dry afternoon. It is made for this track: on the other two, only the light and the surfaces change so far. Not in VR. The download is about three times as large now.
+- **Rain falls** when you drive alone, with spray behind the car, drops on the windows, a wiper in the closed cars, and its sound. Steering in the wet is easier with a gamepad, keyboard or mouse, and the rain tyres of the GT3 and the touring car hold better. Their best laps in the wet start again.
 - **Smoke, dust and rubber marks** show where a tyre locked, spun or left the road.
 - **The Möwenkai has a city, a castle, a port, a shipyard and a promenade now.**
-- **See the slipstream** behind the cars ahead: Settings, Display. Not on servers.
-- **Incident points on servers.** With `rules = penalties` in `server.txt`, too many bring the black flag, and time gained off the road costs seconds.
+- **See the slipstream** behind the cars ahead: switch it on in Settings, Display. Not on servers.
+- **Incident points on servers** for contact, spins, hitting a wall and leaving the road. Only with `rules = penalties` in `server.txt`, too many bring the black flag, and time gained off the road costs seconds.
 - **A first drive for newcomers:** one easy lap that explains everything, one corner, and a slow ghost to catch. It is in Settings, Driving, too.
 - Everybody needs the new version to play together, servers too.
 

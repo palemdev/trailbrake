@@ -263,7 +263,7 @@ const DARK: Taste = Taste {
     odd: 0.1,
     floors: (0.0, 1.0),
     gaps: (0.12, 4.0, 7.0),
-    scans: Scans { bricks: &[BRICK_DARK, BRICK_OLD, BRICK_SOOTY, BRICK_BANDS], ..Scans::USUAL },
+    scans: Scans { bricks: &[BRICK_OLD, BRICK_OLD, BRICK_SOOTY, BRICK_SOOTY, BRICK_YELLOW, BRICK_DARK, BRICK_DARK, BRICK_WHITEWASHED], ..Scans::USUAL },
     ..USUAL
 };
 

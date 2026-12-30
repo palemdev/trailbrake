@@ -79,8 +79,10 @@ pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_t
     let at = |across: f64, up: f64, back: f64| house.at(across, up, back);
     let (half, depth, high, ridge) = (house.half, house.depth, house.high, house.high + house.roof);
     // Less sky gets to the foot of a wall, between the houses.
-    // `Vertex::place` says how far below the eaves it is, in m and less than 0, so that Photo lets the rain draw dirt down from
-    // there. No other quality looks at a place below 0.
+    // `Vertex::place` says how far below the eaves it is, so that Photo lets the rain draw dirt down from there: `EAVES` less that
+    // many m. No other quality looks at a place below 0. At the edge of a far wall a pixel's middle may be some m beyond it, so
+    // `EAVES` is far below 0 itself.
+    const EAVES: f64 = -1000.0;
     let wall = |builder: &mut Builder, corners: [Vec3; 4], has_eaves: bool| {
         let normal = (corners[1] - corners[0]).cross(corners[3] - corners[0]).normalized_or(UP);
         let shades = [0.55, 0.55, 0.95, 0.95];
@@ -90,7 +92,7 @@ pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_t
         }
         if has_eaves {
             for i in 0..4 {
-                builder.place(points[i], [0.0, if i < 2 { -house.down - house.high } else { 0.0 } - 0.01]);
+                builder.place(points[i], [0.0, if i < 2 { EAVES - house.down - house.high } else { EAVES }]);
             }
         }
         builder.quad(points[0], points[1], points[2], points[3]);

@@ -44,7 +44,7 @@ use build::Builder;
 use ground::Stations;
 pub use images::{ImageFile, MOST_BYTES, write_images};
 use math::Vec3;
-pub use parts::{Old, Part, When, leave_out};
+pub use parts::{CHURCHES, LANDMARKS, Old, Part, When, leave_out};
 pub use pools::Pools;
 pub use posts::{Post, post_for};
 pub use scene::{Scene, read_scene};

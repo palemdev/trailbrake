@@ -1,8 +1,8 @@
 //! What makes a harbour: a lighthouse, cranes, ships and containers. Each one stands at a place of the map and not beside
 //! the road, since ships lie on the water. And the lamps along a street.
 
-use super::{Part, Piece};
-use super::build::{Builder, chance};
+use super::{LANDMARKS, Part, Piece};
+use super::build::{Builder, Here, chance};
 use super::country;
 use super::furniture::axes;
 use super::plots::Plot;
@@ -95,6 +95,23 @@ const GRAPHITE: Finish = Finish::new(Material::Steel, [0.100, 0.115, 0.130]).sca
 pub(super) const BOXES: [[f64; 3]; 6] =
     [[0.42, 0.10, 0.05], [0.05, 0.16, 0.32], [0.10, 0.27, 0.17], [0.46, 0.30, 0.06], [0.40, 0.41, 0.40], [0.22, 0.07, 0.06]];
 
+impl Sort {
+    /// What the windows of one are said to be of, if kits may replace them.
+    fn windowed(self) -> Option<&'static str> {
+        Some(match self {
+            Sort::Lighthouse => "lighthouse",
+            Sort::Tower => "tower",
+            Sort::Castle => "castle",
+            Sort::TownHall => "town hall",
+            Sort::CustomsHouse => "customs house",
+            Sort::Hotel => "hotel",
+            Sort::Silos => "silos",
+            Sort::Pier => "pier",
+            _ => return None,
+        })
+    }
+}
+
 impl Landmark {
     /// A ship is at sea, and everything else on land.
     fn has_place(&self, track: &Parts, scene: &Scene) -> bool {
@@ -162,6 +179,9 @@ pub(super) fn landmarks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
         let (ahead, left) = landmark.axes();
         let site = Site { foot, ahead, left, size };
         let (mut builder, mut photo) = (Builder::new(), Builder::new());
+        if let Some(kind) = sort.windowed() {
+            builder.at_house(Some(Here::alone(LANDMARKS + number, kind, ahead, left)));
+        }
         let dice = |use_of: u64| chance(number as i64, use_of as i64, 700);
         match sort {
             Sort::Lighthouse => lighthouse(&site, &mut builder),
@@ -202,7 +222,10 @@ fn lighthouse(site: &Site, builder: &mut Builder) {
     site.round(builder, [0.0, 0.0], 12, &[(20.2, 1.55, WHITE), (21.1, 1.55, PANE), (23.4, 1.55, RED), (23.5, 1.9, RED), (24.9, 0.75, RED), (25.4, 0.12, DARK), (27.2, 0.05, DARK), (27.21, 0.0, DARK)]);
     // Windows one above the other, and the door.
     for up in [4.6, 8.8, 12.9, 16.9] {
-        site.block(builder, [radius(up) - 0.12, 0.0, up], 0.4, 0.75, 1.2, PANE);
+        let wall = |across: f64, high: f64, out: f64| site.at(radius(up) + out, across, high);
+        builder.on_wall((Part::WINDOWS, "window"), &wall, [0.0, up], [0.75, 1.2, 0.05].map(|long| long * site.size), None, |builder| {
+            site.block(builder, [radius(up) - 0.12, 0.0, up], 0.4, 0.75, 1.2, PANE);
+        });
     }
     site.block(builder, [radius(1.2) - 0.15, 0.0, 1.2], 0.5, 1.2, 2.3, DARK);
 }
@@ -372,8 +395,11 @@ fn tower(site: &Site, builder: &mut Builder) {
         let across = [-left, ahead];
         for (up, wide, high) in [(4.4, 0.7, 2.0), (8.6, 0.7, 2.0), (12.2, 1.6, 1.5)] {
             for aside in [-1.5, 1.5] {
-                let middle = [ahead * 3.5 + across[0] * aside, left * 3.5 + across[1] * aside, up];
-                site.block(builder, middle, blend(wide, 0.1, ahead.abs()), blend(wide, 0.1, left.abs()), high, PANE);
+                let on = |aside: f64, up: f64, out: f64| [ahead * (3.5 + out) + across[0] * aside, left * (3.5 + out) + across[1] * aside, up];
+                let wall = |right: f64, up: f64, out: f64| { let [ahead, left, up] = on(aside + right, up, out); site.at(ahead, left, up) };
+                builder.on_wall((Part::WINDOWS, "window"), &wall, [0.0, up], [wide, high, 0.05].map(|long| long * site.size), None, |builder| {
+                    site.block(builder, on(aside, up, 0.0), blend(wide, 0.1, ahead.abs()), blend(wide, 0.1, left.abs()), high, PANE);
+                });
             }
         }
     }

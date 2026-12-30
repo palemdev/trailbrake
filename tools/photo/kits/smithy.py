@@ -5,7 +5,7 @@ leave. The track is some 70 m away, so what one sees from the car is always the 
 """
 import numpy as np
 
-from lib.shapes import moved, together
+from lib.shapes import moved, shape, together
 from lib.solids import FOOT, Solids
 
 HALF, DEEP, EAVES, RIDGE = 6.0, 9.0, 4.3, 8.6  # the house: x from -HALF to HALF, y from 0 to DEEP
@@ -27,9 +27,9 @@ class Smithy(Solids):
         # Two sheets of its own: lumps, which are coal here, and the turf of the bank, as the ground around it has.
         self.lumps, self.turf = k.painted_scan("gravel_floor", "Diffuse.jpg", grey=0.6), k.painted_scan("leafy_grass", "Diffuse.jpg")
         c = k.colour
-        self.c_brick, self.c_stone, self.c_trim, self.c_slate = c("brick_sooty", 1.25), c("smithy_stone", 1.2), c("sandstone", 0.72), c("slate_pale")
+        self.c_brick, self.c_stone, self.c_trim, self.c_slate = c("brick_sooty", 1.0), c("smithy_stone", 1.2), c("sandstone", 0.72), c("slate", 0.95)
         self.c_wood, self.c_beam, self.c_iron, self.c_rust = c("planks_grey"), c("timber_beam"), c("iron"), c("rust_old")
-        self.c_wet, self.c_soot, self.c_moss, self.c_door = c("rust_dark", 1.3), c("soot"), c("moss"), c("door_green", 1.3)
+        self.c_wet, self.c_soot, self.c_moss, self.c_door = c("rust_dark", 1.3), c("soot"), c("moss"), tuple(np.add(c("door_green", 0.6), c("planks_grey", 0.25)))
 
     def grey(self, light):
         """How bright, by chance around 1."""
@@ -368,8 +368,7 @@ class Smithy(Solids):
             a, b = sorted((x + side * inner, x + side * 1.35))
             out += self.box((a, b), (front - 1.35, front), (FOOT, 0.42), self.rubble, self.c_stone)
         # The bank that the water comes from, with a face of stone and a sluice.
-        bank = self.mound(15, 11, level + 0.35, self.turf, (0.36, 0.45, 0.33), 7 if fine else 5, 24 if fine else 18, 2.6, 0.03, 3.0)
-        out += [moved(part, (x + 0.8, stop + 4.2, -0.1)) for part in bank]
+        out += self.bank(x + 2.5, stop + 6.0, level + 0.3, fine)
         out += self.box((x - 1.5, x + 1.5), (stop - 0.2, stop + 1.6), (FOOT, level + 0.75), self.rubble, self.c_stone)
         out += self.box((x - 1.62, x + 1.62), (stop - 0.32, stop + 1.72), (level + 0.75, level + 0.90), self.trim, self.c_trim)
         out.append(self.face([(x - w, stop - 0.205, level + 0.1), (x + w, stop - 0.205, level + 0.1), (x + w, stop - 0.205, level + 0.62), (x - w, stop - 0.205, level + 0.62)], self.black, self.c_soot, sees=0.3))
@@ -378,6 +377,28 @@ class Smithy(Solids):
         out += self.beam((x - 0.8, stop + 0.1, level + 2.05), (x + 0.8, stop + 0.1, level + 2.05), 0.15, self.beams, self.c_beam)
         out += self.beam((x, stop + 0.1, level + 0.85), (x, stop + 0.1, level + 2.45), 0.06, self.rust, self.c_rust)
         return out
+
+    def bank(self, x, y, high, fine):
+        """A long dam of turf with a level top and feet that run out into the land."""
+        wide, deep, rows, sides = 34.0, 15.0, 10 if fine else 7, 36 if fine else 24
+        r, q = np.linspace(0, 1, rows + 1), np.arange(sides) / sides * 2 * np.pi
+        edge = 1 + 0.05 * np.sin(3 * q + 0.6) + 0.035 * np.sin(5 * q + 2) + 0.02 * np.sin(11 * q)
+        def at(i, j):
+            along, across = np.cos(q[j % sides]) * edge[j % sides] * r[i], np.sin(q[j % sides]) * edge[j % sides] * r[i]
+            # Lower towards both ends, and higher where the sluice stands.
+            fall = 1 - np.clip((r[i] - 0.22) / 0.78, 0, 1)
+            top = high * (1 - 0.35 * np.clip(abs(along + 0.07) * 1.3, 0, 1) ** 2) * fall * fall * (3 - 2 * fall)
+            return np.array([x + along * wide / 2, y + across * deep / 2, top + 0.10 * np.sin(4 * q[j % sides] + 9 * r[i]) * fall * r[i] - 0.25 * (i == rows)])
+        points = np.array([[at(i, j) for j in range(sides)] for i in range(rows + 1)])
+        ahead, round_ = np.gradient(points, axis=0), (np.roll(points, -1, 1) - np.roll(points, 1, 1)) / 2
+        normals = np.cross(ahead, round_)
+        normals[0] = (0, 0, 1)
+        normals = normals / np.maximum(np.linalg.norm(normals, axis=-1, keepdims=True), 1e-9)
+        dry = 0.5 + 0.5 * np.sin(points[..., 0] * 0.9 + 1.7 * np.sin(points[..., 1] * 0.7))
+        colour = np.array((0.36, 0.45, 0.33)) * (1 - 0.35 * dry[..., None]) + np.array((0.47, 0.50, 0.42)) * 0.35 * dry[..., None]
+        flat = points.reshape(-1, 3)
+        t = [w for i in range(rows) for j in range(sides) for a, b in [(i * sides + j, i * sides + (j + 1) % sides)] for w in ([a, a + sides, b + sides], [a, b + sides, b])]
+        return [shape(flat, (flat[:, :2] - flat[:, :2].min(0)) / 3.5, normals.reshape(-1, 3), 0.9, colour.reshape(-1, 3), self.turf, 1, t)]
 
     # ---- The lean-to and the yard
 
@@ -459,12 +480,12 @@ class Smithy(Solids):
         for z in (0.31, 0.76):
             for y in np.linspace(-0.33, 0.33, 7 if fine else 3):
                 a, b = self.k.rng.uniform(-2.4, -1.8), self.k.rng.uniform(1.8, 2.5)
-                out += self.beam((a, y, z + self.k.rng.uniform(0, 0.05)), (b, y + self.k.rng.uniform(-0.03, 0.03), z + 0.02), 0.045 if fine else 0.12, self.rust, np.array(self.c_rust) * self.grey(0.35))
+                out += self.beam((a, y, z + self.k.rng.uniform(0, 0.05)), (b, y + self.k.rng.uniform(-0.03, 0.03), z + 0.02), 0.045 if fine else 0.12, self.rust, np.array(self.k.colour("rust_dark", 1.25)) * self.grey(0.3))
         return out
 
     def coal(self, fine):
         """A heap in a bay of sleepers, with the shovel in it."""
-        out = [moved(part, (0, 0.1, 0)) for part in self.mound(4.4, 3.4, 1.35, self.lumps, np.array((1, 1, 1.05)) * 0.055, 10 if fine else 5, 30 if fine else 16, 1.35, 0.035, 1.1)]
+        out = [moved(part, (0, 0.1, 0)) for part in self.mound(4.4, 3.4, 1.35, self.lumps, np.array((1, 1, 1.05)) * 0.07, 10 if fine else 5, 30 if fine else 16, 1.35, 0.065, 1.1)]
         for level in range(4):
             z = level * 0.24
             paint = lambda: np.array(self.c_beam) * 0.7 * self.grey(0.15)

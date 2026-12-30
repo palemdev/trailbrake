@@ -33,6 +33,8 @@ KEPT = 6
 # Of what kits may bring in place of the track's own, the group of the same name brings these. Of the others counts what is placed of the
 # shapes that STANDS_IN of a places file names.
 BY_GROUP = ("people", "stands")
+# In metres, as in game/scenery/src/all/shapes.rs.
+FARTHEST = 100
 # This build has its threads from simrun already. What it starts must not queue for more: it would hold its own while it waits, and
 # enough such builds would wait for each other for ever.
 THREADS = max(1, int(os.environ.get("SIMRUN_THREADS", 2)))
@@ -225,6 +227,12 @@ def kit(work, programs, scans, raw, name):
         return files.Kit(name, made)
 
 
+def too_large(shapes):
+    """The game refuses the whole file for one corner that is farther away, and then shows no Photo. Not in files.keep_kit: a change there makes every kit anew."""
+    far = {name: max(np.linalg.norm(one[0]["place"].astype(float), axis=-1).max(initial=0) for one in three if one) for name, three in shapes.items() if any(three)}
+    return [f"{name} has a corner {one:.1f} m from its middle, and the game takes less than {FARTHEST}" for name, one in far.items() if one >= FARTHEST]
+
+
 # ---- Places
 
 def script(path):
@@ -340,6 +348,8 @@ def main():
         raise Wrong("\n".join(bad))
     say("the kits are there")
     shapes = {name: three for one in kits.values() for name, three in one.shapes.items()}
+    if bad := too_large(shapes):
+        raise Wrong("\n".join(bad))
     land.names = names = list(shapes)
     # The land is that of the whole track, also if only one group is built.
     groups = {name: script(path) for name, path in every.items()}

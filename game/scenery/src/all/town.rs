@@ -4,7 +4,7 @@ use super::Piece;
 use super::blocks;
 use super::build::{Builder, Here, SHADE, chance};
 use super::country;
-use super::facade::{Detail, build};
+use super::facade::{Detail, build, trimmings};
 use super::plots::{self, Plot};
 use super::scene::{Houses, Lane, Scene};
 use super::taste::Taste;
@@ -252,7 +252,7 @@ pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
         let mine: Vec<&Lot> = lots.iter().filter(|lot| lot.row == number).collect();
         for some in mine.chunks(TOGETHER) {
             // The walls throw shadows. What lies on them doesn't have to.
-            let (mut walls, mut details, mut shade) = (Builder::new(), Builder::new(), Builder::new());
+            let (mut walls, mut details, mut shade, mut photo) = (Builder::new(), Builder::new(), Builder::new(), Builder::new());
             for lot in some {
                 let here = lot.here(numbers.iter().position(|&number| number == (lot.row, lot.index)).unwrap_or(0), &road);
                 walls.note_house(lot.kind(), lot.house.foot, here, [2.0 * lot.house.half, lot.house.high, lot.house.depth]);
@@ -265,6 +265,9 @@ pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
                     mine.iter().filter(|other| other.index != lot.index).filter_map(|other| lot.house.covered(side, &other.house)).fold(-lot.house.down, f64::max)
                 });
                 build(&lot.house, lot.style, lot.floors, [lot.is_gabled, lot.is_timbered], free, (lot.taste, lot.detail), &|use_of: u64| lot.dice(use_of), &mut walls, &mut details);
+                if lot.detail == Detail::Whole {
+                    trimmings(&lot.house, lot.style, lot.is_gabled, free, lot.taste, &|use_of: u64| lot.dice(use_of), &mut photo);
+                }
                 // Where a neighbour's front or back goes on, so does its shade.
                 let goes_on = [(-1.0, 0.6), (1.0, 0.6), (1.0, lot.house.depth - 0.6), (-1.0, lot.house.depth - 0.6)]
                     .map(|(side, back)| mine.iter().any(|other| other.index != lot.index && lot.house.touches(side, back, &other.house)));
@@ -278,6 +281,7 @@ pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
             walls.finish(pieces);
             details.finish_flat(pieces);
             shade.finish_net(pieces);
+            photo.finish_photo(false, pieces);
         }
     }
 }

@@ -170,6 +170,44 @@ pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_t
     }
 }
 
+/// What only Photo shows of a house, besides all else: round gutters below its eaves, and caps along its ridge. `free` is as for
+/// `build`.
+pub(super) fn trimmings(house: &House, style: Style, is_gabled: bool, free: [f64; 2], taste: &Taste, dice: &impl Fn(u64) -> f64, photo: &mut Builder) {
+    if !matches!(style, Style::Town | Style::Warehouse) {
+        return;
+    }
+    const HANG: f64 = 0.35;
+    const ZINC: Finish = Finish::new(Material::Steel, [0.30, 0.31, 0.31]).scanned(STEEL_PAINTED);
+    /// Of a gutter, from the roof's edge out and up, in m.
+    const ROUND: [(f64, f64); 5] = [(0.0, -0.05), (0.03, -0.12), (0.08, -0.14), (0.13, -0.10), (0.15, 0.0)];
+    let at = |across: f64, up: f64, back: f64| house.at(across, up, back);
+    let (half, depth, high, ridge) = (house.half, house.depth, house.high, house.high + house.roof);
+    // From its left end to its right one, as seen from where its roof looks to.
+    let mut gutter = |left: Vec3, right: Vec3, out: Vec3| {
+        for pair in ROUND.windows(2) {
+            let [low, top] = [pair[0], pair[1]].map(|(aside, up)| out * aside + UP * up);
+            photo.face(&[left + low, right + low, right + top, left + top], ZINC);
+        }
+    };
+    if is_gabled {
+        for (side, free) in [(-1.0, free[0]), (1.0, free[1])] {
+            if free < high - 0.5 {
+                let (near, far) = (at(side * half, high, 0.0), at(side * half, high, depth));
+                let (left, right) = if side > 0.0 { (near, far) } else { (far, near) };
+                gutter(left, right, house.right * side);
+            }
+        }
+    } else {
+        let hang = high - HANG * house.roof / (0.5 * depth);
+        gutter(at(-half, hang, -HANG), at(half, hang, -HANG), house.out);
+        gutter(at(half, hang, depth + HANG), at(-half, hang, depth + HANG), house.out * -1.0);
+    }
+    let tiles = roofed(Finish::new(Material::Plain, pick(taste.tiles, dice(13))), &taste.scans, dice(59)).times(0.85);
+    // Round enough from the street: a bar that stands on its edge.
+    let (from, to) = if is_gabled { (at(0.0, ridge, 0.0), at(0.0, ridge, depth)) } else { (at(-half, ridge, 0.5 * depth), at(half, ridge, 0.5 * depth)) };
+    photo.bar(from, to, 0.07, tiles);
+}
+
 /// Those of a house that one sees only between or above others, on its front and its back.
 fn plain_windows(house: &House, style: Style, floors: usize, is_timbered: bool, details: &mut Builder) {
     if style == Style::Hall {

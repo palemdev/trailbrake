@@ -60,8 +60,8 @@ pub struct Woods {
     pub trees: Vec<Tree>,
     /// What `Quality::Photo` has instead of them. Empty if it has nothing of its own.
     pub photo: Groves,
-    /// The sum of `Placed::part` that `Quality::Photo` doesn't draw, since these have it better.
-    pub left_out: u8,
+    /// In `Quality::Photo`, these replace some of the scenery: what is `When::Old`.
+    pub has_kits: bool,
 }
 
 /// Many trees, in squares of the land, so that whole squares can be left out at once.

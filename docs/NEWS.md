@@ -4,7 +4,7 @@ Each release has a section here, the newest first, written for the people who te
 
 ## Stronger opponents
 
-- **Stronger AI opponents:** tighter pack pace, cleaner side-by-side racing, and firmer attacks and defence.
+- **Much more aggressive AI opponents:** they no longer brake or make room just because you are there. They dive for the inside, close the door, and touch you if you turn in on them.
 - Older AI race recordings can't be watched any more.
 - **The Rabenkamm and the Möwenkai almost like a photo, too:** choose the quality "Photo" in Settings, Display. Vineyards, rock and farmland on one, and shops, cafés, a port and a beach on the other. It needs a strong graphics card, and looks best on a dry afternoon. Not in VR. The download is much larger now.
 

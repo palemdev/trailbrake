@@ -313,7 +313,7 @@ None of them went in. What makes the opponents harder to pass comes with the gri
 
 ### The aggressive prototype
 
-Built on 2026-12-30 on the branch `racecraft-aggressive`, and not merged. The owner wants opponents who don't brake for a person, turn in, and may cause a crash. So a person who races gets no room as a present (`Rival::is_fought`). That is anybody at more than 8 m/s who drives the right way round and doesn't slide. Among themselves, the opponents are as considerate as before.
+Built on 2026-12-30 on the branch `racecraft-aggressive`. The owner approved the second version below the same day. They wanted opponents who don't brake for a person, turn in, and may cause a crash. So a person who races gets no room as a present (`Rival::is_fought`). That is anybody at more than 8 m/s who drives the right way round and doesn't slide. Among themselves, the opponents are as considerate as before.
 
 - **Beside a person it doesn't lift,** and turns in as if nobody were there.
 - **Behind a person it brakes only for their bumper,** as late as it can, and always pushes a little: it is at least 0.8 m/s quicker than they are.
@@ -329,7 +329,7 @@ Built on 2026-12-30 on the branch `racecraft-aggressive`, and not merged. The ow
 | Contacts above 2 m/s with the person, a race | 0.8 to 1.0 | 1.5 to 3.2 |
 | Somebody a little slower who begins third, after 60 s | 1.5 | 3.6 to 3.8 |
 
-**What it breaks,** and nothing of that was loosened:
+**What the first version broke:**
 
 - **15 of the 61 tests of `sim/racecraft`,** 14 in the first version: mostly those that want room for a person, braking for them early, the old way to defend, or races without a contact.
 - **`races limits`** on the GT3, in 2 races: 6.5 contacts a race after the first bend where 1 is allowed, up to 9.3 m/s where 5 are, and a stranger hit from behind 13 times where that may never happen.
@@ -348,6 +348,10 @@ Built on 2026-12-30 on the branch `racecraft-aggressive`, and not merged. The ow
 In `races fight`, 14 races a kind on fresh seeds, first version / second: hits above 2 m/s by somebody behind the person 2.0 / 0.9 a race for the slower car, 1.4 / 0.6 and 0.9 / 0.9 on the two recorded ways. Opponents get past the slower car 1.3 / 0.9 times. The owner's place after 60 s stays 10.9 and 11.4.
 
 Tried and dropped: reckoning that a person on the brakes goes on with that for 0.8 to 1.5 s, also with cars on their way past left out. It cost nearly all attacks. So whoever brakes hard or early for no reason still gets hit: in `rude` 4 of 8 trials instead of 8, but at up to 7.9 m/s, and `strangers` stays at 5.2 m/s. `limits` breaks the same three limits, with 6 contacts a race, up to 7.2 m/s and 11 hits from behind.
+
+**What the owner allowed for the merge,** on 2026-12-30: the stranger of `races limits` may be hit from behind 6 times a race, and at up to 10 m/s. Between opponents all limits stay. The 15 tests now ask for the new driving: no room for a person who races, but still for whoever slides, crawls or stands. Of two opponents on the oval, the quicker one has two laps to get past instead of one, since in about a third of the races it needs the second.
+
+**Still open, before the next release:** `rude`, `strangers` and the 1 contact a race of `limits` break in the full `tools/check_races`. The owner decides on them then, with the numbers of every car on every track. The GT3 on the Möwenkai still hits a person hard from behind, nearly twice a race.
 
 ### What the inside costs
 

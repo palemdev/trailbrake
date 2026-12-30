@@ -86,12 +86,10 @@ def place(land):
     for s in walks:
         feet = shore.at(np.full(9, s), -24.6 + 2.4 * np.arange(9))
         rows.append(land.rows(land.kind("beach/walk"), feet, 1.0, 0.0, shore.turn, (0.95, 1.05)))
-    # A railing between promenade and sand where no hut stands behind it.
-    for d in np.arange(FROM + 6, TO - 6, 3.0):
-        foot = land.beside(d, 1, PROMENADE)[0]
-        s = along(foot)
-        if beside_huts(s) > 3.6 and np.min(np.abs(walks - s)) > 2.6:
-            rows.append(land.rows(land.kind("beach/railing"), foot[None], 1.0, 0.0, shore.turn, (0.95, 1.03)))
+        # A handrail on each side where it begins.
+        for side in (-0.9, 0.9):
+            for out in (-23.0, -20.0):
+                rows.append(land.rows(land.kind("beach/railing"), shore.at([s + side], [out]), 1.0, 0.0, shore.turn + np.pi / 2, (0.95, 1.03)))
     # Hooded chairs in loose rows, turned to the sun and out of the wind, and families between them.
     free = lambda s, away: np.min(np.abs(np.concatenate([walks, groynes]) - s)) > away
     for line, out in enumerate((-13.0, -9.4, -5.6)):
@@ -115,8 +113,8 @@ def place(land):
     clear = lambda xy, away: not len(built) or np.hypot(*(built - xy).T).min() > away
     for d in np.arange(FROM + 6, TO - 6, 3.5):
         foot = land.beside(d + rng.normal(0, 0.8), 1, rng.uniform(6.2, 9.5))[0]
-        if rng.random() < 0.7 and clear(foot, 4.3) and free(along(foot), 3.2):
-            rows.append(land.rows(land.kind("beach/dune_" + "ab"[rng.integers(2)]), foot[None], rng.uniform(0.75, 1.0), 0.03, shore.turn, (0.95, 1.03)))
+        if rng.random() < 0.7 and clear(foot, 3.5) and free(along(foot), 2.6):
+            rows.append(land.rows(land.kind("beach/dune_" + "ab"[rng.integers(2)]), foot[None], rng.uniform(0.6, 0.85), 0.03, shore.turn + np.pi / 2, (0.95, 1.03)))
     for _ in range(420):
         d = rng.uniform(FROM + 2, TO - 2)
         back = rng.uniform(PROMENADE + 0.7, 5.7) if rng.random() < 0.5 else rng.uniform(5.7, 14.0)

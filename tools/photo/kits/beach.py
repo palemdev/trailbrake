@@ -49,17 +49,17 @@ def tufts(k):
     """Four tufts of marram on a sheet, 2 by 2, each 1 m wide and high: long thin blades from one foot, green and straw."""
     side, rng = 512, k.rng
     colour, alpha = np.zeros((2 * side, 2 * side, 3), np.float32), np.zeros((2 * side, 2 * side), np.float32)
-    green = np.array([0.215, 0.215, 0.105])
+    green = np.array([0.29, 0.285, 0.15])
     colour[:] = green
-    straw = np.array([0.40, 0.32, 0.17])
+    straw = np.array([0.50, 0.41, 0.23])
     for cell in range(4):
         top, left = cell // 2 * side, cell % 2 * side
-        for i in range(150):
+        for i in range(95):
             # Those behind first, darker.
-            depth = i / 150
-            high, foot, lean = rng.uniform(0.35, 0.93) * side, rng.normal(0, 0.055) * side, rng.normal(0, 0.24) * side
-            shade = (0.45 + 0.55 * depth) * rng.uniform(0.8, 1.2)
-            dry = rng.random() < 0.35
+            depth = i / 95
+            high, foot, lean = rng.beta(2.2, 1.6) * 0.75 * side + 0.2 * side, rng.normal(0, 0.05) * side, np.clip(rng.normal(0, 0.23), -0.42, 0.42) * side
+            shade = (0.62 + 0.38 * depth) * rng.uniform(0.8, 1.2)
+            dry = rng.random() < 0.45
             rows = np.arange(int(high))
             up = rows / high
             x = side / 2 + foot + lean * up ** 1.9
@@ -183,7 +183,7 @@ class Beach(Solids):
         """A hooded one of cane for two, as on the northern coasts, with striped cloth inside."""
         wide, out = 1.24, []
         cane, wood = self.k.colour("paint_sand", 0.82), self.k.colour("varnish", 1.2)
-        colour, pale = np.array(self.k.colour(cloth)), np.array(self.k.colour("canvas", 0.95))
+        colour, pale = np.array(self.k.colour(cloth, 0.78 if cloth == "cloth_red" else 1.15)), np.array(self.k.colour("canvas", 0.95))
         # From below behind over the hood to its front edge: y and z.
         back = [(0.42, 0.06), (0.50, 0.80), (0.42, 1.50), (0.18, 1.62), (-0.14, 1.60), (-0.22, 1.40)] if fine else [(0.42, 0.06), (0.50, 0.80), (0.40, 1.54), (-0.14, 1.60), (-0.22, 1.40)]
         out += self.box((-wide / 2, wide / 2), (-0.42, 0.42), (-0.15, 0.42), self.cane, cane, CANE)
@@ -281,9 +281,9 @@ class Beach(Solids):
         return together(out)
 
     def railing(self, fine):
-        """3 m of a white one, as on the pier: along x."""
+        """3 m of a white one, as on the pier: along x, with a post at each end."""
         out, paint = [], self.k.colour("steel_white", 0.95)
-        for x in (-1.5, 0.0):
+        for x in (-1.46, 0.0, 1.46):
             out += self.box((x - 0.035, x + 0.035), (-0.035, 0.035), (FOOT, 1.05), self.iron, paint)
             if fine:
                 out += self.box((x - 0.055, x + 0.055), (-0.055, 0.055), (1.05, 1.10), self.iron, paint)
@@ -433,8 +433,8 @@ def marram(k, sheet, tufts_of, reach, cards, dune=None):
     for _ in range(tufts_of):
         q, away = k.rng.uniform(0, 2 * np.pi), np.sqrt(k.rng.uniform(0, 1))
         x, y = reach[0] * away * np.cos(q), reach[1] * away * np.sin(q)
-        z = -0.03 if dune is None else dune[2] * max(0.0, 1 - np.hypot(x / (dune[0] / 2), y / (dune[1] / 2)) ** 1.5) - 0.05
-        size, turn = k.rng.uniform(0.6, 1.0), k.rng.uniform(0, np.pi)
+        z = -0.1 * k.rng.random() - 0.05 if dune is None else dune[2] * max(0.0, 1 - np.hypot(x / (dune[0] / 2), y / (dune[1] / 2)) ** 1.5) - 0.1
+        size, turn = k.rng.uniform(0.5, 1.05), k.rng.uniform(0, np.pi)
         tone = k.rng.uniform(0.85, 1.15) * np.ones(3)
         for card in range(cards):
             angle, number = turn + card * np.pi / cards, k.rng.integers(4)

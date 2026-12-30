@@ -1,0 +1,82 @@
+"""Boats at the quay, at a jetty and out at sea. All float: z 0 is the water.
+
+Two-masted ships and cutters lie where the track's own ones do, by [landmarks] of the .scene file. The freighters stay its own.
+"""
+import numpy as np
+
+KITS = ("boats",)
+
+SHIPS, CUTTERS = "acba", "abcb"  # one after the other, as the scene has them
+# More at the quay: a shape, x, y, which way its bow looks in degrees, and its size. The quay's edge is at y -38.
+MORE = [("tug", 84.0, -42.4, 180, 1.0), ("pilot", 14.0, -41.0, 0, 1.0), ("rowing_a", -161.5, -39.6, 172, 1.0), ("rowing_b", -167.0, -44.5, 97, 1.0), ("rowing_b", 69.0, -39.5, 5, 1.0),
+        ("inflatable", 26.0, -39.9, 183, 1.0)]
+# The jetty goes out from the quay at this x, and yachts lie on both sides of it with their bows to it: y, side, shape, size.
+JETTY = 44.0
+YACHTS = [(-47.6, 1, "b", 0.92), (-47.4, -1, "a", 0.96), (-52.0, 1, "a", 1.0), (-51.9, -1, "b", 1.04), (-56.9, -1, "a", 0.88), (-61.3, 1, "b", 1.0), (-61.6, -1, "a", 1.06), (-66.0, 1, "a", 0.94)]
+AT_JETTY = [("inflatable", JETTY + 1.95, -57.0, -88, 1.0), ("rowing_a", JETTY + 2.1, -43.9, 93, 0.95), ("rowing_b", JETTY - 2.0, -66.4, 88, 1.0)]
+# Out at sea: x, y, which way, the sail, and size. The wind is the same for all.
+SAILS = [(792, -52, 72, "a", 1.0), (872, 20, 48, "b", 1.1), (905, -138, 80, "a", 1.15), (1010, -30, 60, "b", 0.95), (985, 95, 55, "a", 1.0), (1090, -190, 66, "b", 1.2), (700, -190, 58, "a", 1.0),
+         (560, -270, 74, "b", 1.1), (430, -330, 62, "a", 1.2), (1120, 170, 70, "b", 1.0), (120, -300, 50, "a", 1.1), (-60, -240, 68, "b", 1.0), (-250, -330, 57, "a", 1.15), (-420, -150, 75, "b", 1.0)]
+# The quay's own bollards, which lines go to: one each 24 m of x, half a stone behind the edge
+BOLLARD, EACH, EDGE = 12.0, 24.0, -37.55
+# Where a line leaves a ship: along it, across it, how high.
+CLEATS = {"schooner": [(10.6, 1.4, 2.95), (-11.4, 2.0, 2.7)], "tug": [(8.0, 1.5, 2.9), (-8.4, 1.8, 1.7)], "pilot": [(5.4, 0.8, 1.7), (-5.8, 1.7, 1.2)]}
+
+
+def row(land, name, x, y, z=0.0, turn=0.0, size=1.0):
+    return [land.kind("boats/" + name), x, y, z, np.radians(turn), size, land.rng.uniform(0.96, 1.04), 0]
+
+
+def line(land, a, b):
+    """From a bollard to a ship. The shape is 5 m long."""
+    way = np.subtract(b, a)
+    long = np.hypot(*way[:2])
+    rise = 5 * way[2] / long
+    name = ("line_down", "line_level", "line_up")[int(np.clip(round(rise / 0.7), -1, 1)) + 1]
+    # What the shape doesn't rise is shared between both ends.
+    off = (way[2] - {"line_down": -0.7, "line_level": 0.0, "line_up": 0.7}[name] * long / 5) / 2
+    return row(land, name, a[0], a[1], a[2] + off, np.degrees(np.arctan2(way[1], way[0])), long / 5)
+
+
+def moored(land, name, x, y, turn, size):
+    """The lines of a ship that lies along the quay, from its bow and its stern to the bollards that suit best."""
+    out = []
+    cos, sin = np.cos(np.radians(turn)), np.sin(np.radians(turn))
+    for i, (ahead, across, high) in enumerate(CLEATS[name.split("_")[0]]):
+        # The side that looks to the quay, which is where y grows.
+        across *= np.sign(cos)
+        at = np.array([x + size * (ahead * cos - across * sin), y + size * (ahead * sin + across * cos), size * high])
+        way = np.sign(at[0] - x)
+        posts = BOLLARD + EACH * np.arange(-20, 20)
+        # Ahead of the bow and behind the stern, if there is one near.
+        there = posts[np.abs(posts - at[0] - way * 5).argmin()]
+        top = land.height([[there, EDGE - 0.6]])[0] + 0.16 + 0.20
+        out.append(line(land, (there, EDGE, top), at))
+    return out
+
+
+def place(land):
+    out = []
+    ships = [one for one in land.scene["landmarks"] if one["kind"] == 3]
+    near = 0
+    for one in ships:
+        is_far = np.hypot(one["x"], one["y"]) > 400
+        name = "schooner_sails" if is_far else "schooner_" + SHIPS[near % 4]
+        out.append(row(land, name, one["x"], one["y"], 0, one["turn"], one["size"]))
+        if not is_far:
+            near += 1
+            out += moored(land, name, one["x"], one["y"], one["turn"], one["size"])
+    for i, one in enumerate(one for one in land.scene["landmarks"] if one["kind"] == 7):
+        out.append(row(land, "cutter_" + CUTTERS[i % 4], one["x"], one["y"], 0, one["turn"], one["size"]))
+    for name, x, y, turn, size in MORE + AT_JETTY:
+        out.append(row(land, name, x, y, 0, turn, size))
+        if name in CLEATS:
+            out += moored(land, name, x, y, turn, size)
+    out.append(row(land, "gangway", JETTY, -38.0, land.height([[JETTY, -37.0]])[0] + 0.16 - 1.70, -90))
+    for y in (-49.6, -61.6):
+        out.append(row(land, "jetty", JETTY, y, 0, -90))
+    for y, side, name, size in YACHTS:
+        out.append(row(land, "yacht_" + name, JETTY + side * (1.45 + 5.15 * size), y, 0, (180 if side > 0 else 0) + land.rng.uniform(-2, 2), size))
+    for x, y, turn, name, size in SAILS:
+        out.append(row(land, "yacht_sails_" + name, x, y, 0, turn, size))
+    return [np.array(out)]

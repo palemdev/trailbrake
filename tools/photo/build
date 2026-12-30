@@ -1,0 +1,16 @@
+#!/bin/bash
+# Makes all plants and things of the quality "photo" for one track: plants.shapes, plants.places and plants.images.
+#
+#   tools/photo/build TRACK SCANS WORK OUT [PYTHON] [--only GROUP,GROUP]
+#
+# TRACK is such as content/tracks/falkenbruch, without .track. SCANS has the scans, a folder each; several with : between them.
+# WORK keeps what doesn't change, and any number of builds may share it. OUT also gets report.txt and map.png. PYTHON has numpy,
+# scipy and Pillow. --only places nothing but these groups of tools/photo/places/TRACK. It needs Blender and stock Rust, and
+# opens no window. The first time takes about a minute and a half, and later ones some 10 s. README.md says more.
+set -euo pipefail
+here=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+[ $# -ge 4 ] || { sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+place=("${@:1:4}") python=python3
+shift 4
+case ${1:-} in '' | --*) ;; *) python=$1; shift ;; esac
+exec "$python" -I "$here/lib/build.py" "${place[@]}" "$@"

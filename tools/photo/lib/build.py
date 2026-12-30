@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
@@ -33,6 +34,10 @@ KEPT = 6
 # stands. Of the others counts what is placed of the shapes that STANDS_IN of a places file names.
 REPLACED = {"people": 1, "rails": 2, "stands": 4, "tyres": 8, "fences": 16}
 BY_GROUP = ("people", "stands")
+# This build has its threads from simrun already. What it starts must not queue for more: it would hold its own while it waits, and
+# enough such builds would wait for each other for ever.
+THREADS = max(1, int(os.environ.get("SIMRUN_THREADS", 2)))
+KITS_AT_ONCE = threading.Semaphore(max(1, THREADS // 2))
 begun = time.time()
 
 
@@ -137,7 +142,7 @@ def raw_surfaces(work, scans, are_needed):
 
     def make(new):
         say("making the shared surfaces")
-        run([ROOT / "tools/simrun", "--threads", 4, "--name", "photo-surfaces", "--", sys.executable, "-I", HERE / "surfaces.py", source, new])
+        run([sys.executable, "-I", HERE / "surfaces.py", source, new])
         shutil.copyfile(new / "overview.jpg", new / "overview.new")
         (new / "overview.new").replace(work / "surfaces.jpg")
 
@@ -194,7 +199,6 @@ def is_fresh(folder, scans, raw):
 
 def kit(work, programs, scans, raw, name):
     script, folder = HERE / "kits" / f"{name}.py", work / "kits" / name
-    threads = files.constants(script).get("THREADS", 2)
     with alone(folder / "lock"):
         for one in folder.iterdir():
             if one.is_dir() and is_fresh(one, scans, raw):
@@ -203,8 +207,9 @@ def kit(work, programs, scans, raw, name):
         started = time.time()
         new = Path(tempfile.mkdtemp(prefix="new-", dir=folder))
         try:
-            run([ROOT / "tools/simrun", "--threads", threads, "--name", f"photo-{name}", "--", "blender", "-b", "--factory-startup", "--disable-autoexec",
-                 "-P", HERE / "lib/make.py", "--", script, ":".join(map(str, scans.folders)), raw, new], folder / "log.txt")
+            with KITS_AT_ONCE:
+                run(["blender", "-b", "--factory-startup", "--disable-autoexec", "-P", HERE / "lib/make.py", "--", script, ":".join(map(str, scans.folders)), raw, new],
+                    folder / "log.txt", env=dict(os.environ, SIMRUN_THREADS=str(min(THREADS, 2))))
             log = (folder / "log.txt").read_text()
             if "KIT done" not in log:
                 raise Wrong(f"kits/{name}.py: " + (log.split("KIT WRONG", 1)[1].split("\nBlender ")[0].strip() if "KIT WRONG" in log else f"see {folder}/log.txt"))

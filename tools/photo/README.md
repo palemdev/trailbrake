@@ -30,7 +30,7 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 
 - **In m, front to -y,** which is where the track is. x goes along it, z up. The foot is at 0, and walls go down to `FOOT`, since land is never level.
 - **`Solids(k)`** has `face`, `box`, `beam`, `log`, `mound`, `gable`, `window` and `model`, which takes an object of a scan and thins it to so many triangles. Corners of a face go counterclockwise as seen from outside, and only that side is drawn.
-- **`Growing(k)`** in `lib/growing.py` has trees, low plants and cards of grass. Write `THREADS = 4` at the top of a kit that makes pictures of trees.
+- **`Growing(k)`** in `lib/growing.py` has trees, low plants and cards of grass.
 - **Chance** is `k.rng`, after `k.dice(NUMBER)`. Never take other chance or the time, or a build differs from the last one.
 - **`fine`:** the middle shape should have a quarter of the triangles or fewer. Only something as simple as the bench can't save that much.
 

@@ -99,6 +99,7 @@ RULES = [
     # Any package may keep files in it, and it knows nothing of what is in them.
     ("game/store", ()),
     # What draws text and rectangles: the display, the captions and the pages share the canvas, and know nothing of each other.
+    ("game/chart", ("game/canvas", "types", *LOWEST)),
     ("game/hud", ("game/canvas", "types", *LOWEST)),
     ("game/caption", ("game/canvas", "types", *LOWEST)),
     ("game/menu", ("game/canvas", "types", *LOWEST)),
@@ -126,8 +127,9 @@ RULES = [
     ("game/recording", ("game/content", "game/laps", "game/session", "sim", "types", *LOWEST)),
     # Which exercise comes next. What it needs of the program, it says itself.
     ("game/training", ("game/coach", "game/content", "game/laps", "game/session", "game/store", "game/telling", "sim", "types", *LOWEST)),
-    # What the program's pages need that doesn't know the program: the stack of open ones, and the player for laps.
-    ("game/pages", ("game/content", "game/hud", "game/laps", "game/menu", "game/session", "game/settings", "sim/race", "sim/timing", "sim/trace", "types", *LOWEST)),
+    # What the program's pages need that doesn't know the program: the stack of open ones, the player for laps, the review and
+    # what the player's AI agent has made.
+    ("game/pages", ("game/canvas", "game/chart", "game/coach", "game/content", "game/hud", "game/laps", "game/menu", "game/session", "game/settings", "game/telling", "game/training", "sim/exercise", "sim/race", "sim/timing", "sim/trace", "types", *LOWEST)),
     # It has a page, a file and the player's keys, and so it uses the packages for these.
     ("game/settings", ("game/menu", "game/store", "game/input", "types", "text", *LOWEST)),
     # The screen, the sound and the devices, which know neither the physics nor the backend.

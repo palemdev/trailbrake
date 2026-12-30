@@ -1,6 +1,6 @@
 //! What comes next, with a program that has no track, so that nothing more can be made.
 
-use coach::{Attempt, Course, Folder, Plan, Step, Verdict, Within};
+use coach::{Attempt, Course, Folder, Now, Page, Plan, Step, Verdict, Within};
 use content::starts::{Ground, Usual};
 use laps::{Laps, Stretch};
 use telling::practice::Them;
@@ -42,6 +42,9 @@ impl Host for Program {
     }
     fn is_reviewing(&self) -> bool {
         self.is_reviewing
+    }
+    fn sheets(&self, page: &Page) -> usize {
+        page.blocks.len()
     }
     fn search_for(&self, _: &str, _: Spot, _: Spot) -> Option<Search> {
         None
@@ -250,4 +253,25 @@ fn a_goal_brings_a_review_and_then_the_next_exercise() {
     // The attempts are still those of the next one, if the player looks at it again.
     assert!(trainer.is_review_past() && trainer.them() == Them::Computer);
     assert!(program.shown.len() == 1 && program.shown[0].starts_with("2 of 3: a"), "{:?}", program.shown);
+}
+
+/// The player hears of it, unless they look at a review, where it opens by itself. The agent hears once that they opened it.
+#[test]
+fn a_page_waits_until_it_is_opened() {
+    let (mut trainer, mut program) = (trainer("stay"), Program::default());
+    trainer.agent.is_on = true;
+    let page = || Plan::read("[practice]\nversion = 1\ntrack = other\ncar = other\n[page]\ntitle = Look\n[block 1]\nkind = text\ntext = Later.\n").unwrap();
+    let now = Now::read("");
+    trainer.agent.take_plan(&mut program, String::from("one"), page(), &now);
+    program.is_reviewing = true;
+    trainer.agent.take_plan(&mut program, String::from("two"), page(), &now);
+    assert!(program.shown.len() == 1 && program.shown[0].ends_with("Look"), "{:?}", program.shown);
+    let is_read = |trainer: &Trainer| trainer.shelf().unwrap().pages().map(|kept| kept.is_read).collect::<Vec<bool>>();
+    assert!(is_read(&trainer) == [false, false]);
+    trainer.read_page(&mut program, 1);
+    assert!(is_read(&trainer) == [false, true]);
+    // The exercise goes on.
+    assert!(trainer.agents_present().is_some());
+    trainer.agent.is_on = false;
+    assert!(trainer.shelf().is_none());
 }

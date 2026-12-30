@@ -1,0 +1,130 @@
+//! The review of an exercise: the best of the last attempts against the first drive, beside a picture of where the time went
+//! or a page of the coach's.
+
+use coach::{Kept, Shelf};
+use exercise::{Braking, End, Outcome};
+use hud::{clock, lost_text, Sketch, SketchStretch};
+use math::Vec3;
+use menu::{Id, Item, Kind, Page, Place};
+use telling::practice::{goal_text, reason_text, speed_text, Them};
+use training::{Part, Review, Trainer, Why};
+
+use super::coach::Reader;
+use super::side;
+
+pub const CONTINUE: Id = 1;
+pub const ATTEMPTS: Id = 2;
+pub const END_PRACTICE: Id = 3;
+/// To the coach's page and back.
+pub const COACH: Id = 4;
+pub const SHEET: Id = 5;
+/// Of the first row in a table.
+const FIRST: Id = 100;
+const FIRST_PART: Id = 200;
+
+/// The entry in the pause.
+pub fn entry(id: Id, help: &str, trainer: Option<&Trainer>) -> Item {
+    let why_not = if trainer.is_some_and(|trainer| trainer.has_review()) { None } else { Some(String::from("There is no attempt to look back at yet.")) };
+    Item { why_not, ..Item::button(id, "Review").with_help(help) }
+}
+
+/// `attempts` is the button for all of them, whose id is `ATTEMPTS`.
+pub fn page(trainer: Option<&Trainer>, reader: &Reader, attempts: Item, is_mph: bool) -> Page {
+    let shelf = trainer.and_then(|trainer| trainer.shelf());
+    let mut items = vec![Item::button(CONTINUE, "Continue").large().with_help("On to the next attempt.")];
+    let present = reader.present(shelf).filter(|_| reader.has_room());
+    items.extend(present.and_then(|_| reader.turning(SHEET, shelf)));
+    items.extend(changing(present, shelf));
+    let mut text = String::from("There is no attempt to look back at.");
+    let mut title = String::from("Review");
+    if let Some(review) = trainer.and_then(|trainer| trainer.review()) {
+        title = match review.why {
+            Why::Goal => String::from("Goal reached"),
+            Why::Attempts(count) => format!("After {count} attempts"),
+            Why::Asked => title,
+        };
+        text = review.sentence(is_mph);
+        // What the coach says comes first, since it is about this player.
+        // They may also ask an agent about an exercise of their own.
+        // Beside a page of the coach's, it isn't silent.
+        if review.words.is_some() || (review.is_agents && present.is_none()) {
+            items.push(Item::heading("Your coach"));
+            items.push(Item::text(review.words.as_deref().unwrap_or("Your coach hasn't said anything yet.")));
+        }
+        let columns = ["Braked after", "Lowest", "At the end"].map(String::from).into();
+        items.push(Item::new(0, "Drive", Kind::Heading(columns)));
+        items.push(row(FIRST, &format!("Attempt {}", review.attempt.number), &review.attempt, is_mph));
+        items.push(row(FIRST + 1, name_of(review.them), &review.first, is_mph));
+        if review.parts.iter().any(|part| part.drives.is_some()) {
+            let columns = ["Time lost", "Your lowest", "Lowest there"].map(String::from).into();
+            items.push(Item::new(0, "Where", Kind::Heading(columns)));
+            items.extend(review.parts.iter().zip(FIRST_PART..).filter_map(|(part, id)| row_of_part(id, part, is_mph)));
+        }
+        if let Some(goal) = &review.goal {
+            items.push(Item::text(&format!("Goal: {}.", goal_text(goal, is_mph))));
+        }
+    }
+    let is_past = trainer.is_some_and(|trainer| trainer.is_review_past());
+    items.push(Item { why_not: is_past.then(|| String::from("The next exercise has begun, so they are gone.")), ..attempts });
+    items.push(Item::button(END_PRACTICE, "End the exercise").with_help("The car goes to the start with new tyres. The attempts are gone then."));
+    Page { text, place: Place::Wide, back: Some(String::from("Continue")), ..side(&title, items) }
+}
+
+/// Between the review's own picture and the coach's newest page, once there is one.
+fn changing(present: Option<&Kept>, shelf: Option<&Shelf>) -> Option<Item> {
+    if present.is_some() {
+        return Some(Item::button(COACH, "Where the time went").with_help("The picture of this piece of the track."));
+    }
+    super::coach::entry(COACH, shelf)
+}
+
+fn name_of(them: Them) -> &'static str {
+    match them {
+        Them::Computer => "The computer",
+        Them::FirstDrive => "First drive",
+    }
+}
+
+fn row(id: Id, name: &str, drive: &Outcome, is_mph: bool) -> Item {
+    let result = match drive.end {
+        End::Done => clock(drive.mark.ticks),
+        End::Failed(reason) => String::from(reason_text(reason)),
+        End::Restarted => String::from("-"),
+    };
+    let keys = drive.mark.keys;
+    let braked = match keys.braking {
+        Braking::Never => String::from("-"),
+        Braking::FromTheStart => String::from("At the start"),
+        Braking::At(metres) => format!("{metres:.0} m"),
+    };
+    let cells = vec![braked, speed_text(keys.lowest_speed, is_mph), speed_text(keys.last_speed, is_mph)];
+    Item::new(id, &format!("{name}   {result}"), Kind::Row(cells))
+}
+
+fn row_of_part(id: Id, part: &Part, is_mph: bool) -> Option<Item> {
+    let (own, first) = part.drives?;
+    let cells = vec![lost_text(part.lost()?), speed_text(own.slowest, is_mph), speed_text(first.slowest, is_mph)];
+    Some(Item::new(id, &part.name, Kind::Row(cells)).with_help("From the end of the corner before it. Below 0, you won time."))
+}
+
+fn two_speeds(own: String, first: String) -> String {
+    if own == first { own } else { format!("{own}, not {first}") }
+}
+
+/// The picture of where the time went, along this line of the road.
+pub fn sketch(review: &Review, line: Vec<Vec3>, is_mph: bool) -> Sketch {
+    let stretch = |part: &Part| SketchStretch {
+        name: part.name.clone(),
+        to: part.to / review.length,
+        lost: part.lost(),
+        detail: part.drives.map_or(String::new(), |(own, first)| two_speeds(speed_text(own.slowest, is_mph), speed_text(first.slowest, is_mph))),
+    };
+    Sketch {
+        line,
+        stretches: review.parts.iter().map(stretch).collect(),
+        own: review.braked_at(&review.attempt),
+        other: review.braked_at(&review.first),
+        own_text: String::from("You braked here"),
+        other_text: format!("{} braked here", name_of(review.them)),
+    }
+}

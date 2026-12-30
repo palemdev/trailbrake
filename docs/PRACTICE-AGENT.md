@@ -1,6 +1,6 @@
 # Exercises from an AI agent
 
-Status: a plan of 2026-12-28, checked against the code by a fresh reviewer, whose findings are worked in. It is the closer plan for the second part of [PRACTICE.md](PRACTICE.md), whose decisions in section 7 hold here too. The owner agreed to it on 2026-12-28, with the decisions in section 7. Steps 5 to 8 are built, and sections 8 to 11 say how, and what was measured. [AGENT.md](AGENT.md) is for players.
+Status: a plan of 2026-12-28, checked against the code by a fresh reviewer, whose findings are worked in. It is the closer plan for the second part of [PRACTICE.md](PRACTICE.md), whose decisions in section 7 hold here too. The owner agreed to it on 2026-12-28, with the decisions in section 7. Steps 5 to 8 are built, and sections 8 to 11 say how, and what was measured. [AGENT.md](AGENT.md) is for players, and [COACH-PAGES.md](COACH-PAGES.md) has the pages and charts that the agent can show since then.
 
 ## Overview
 

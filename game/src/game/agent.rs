@@ -6,7 +6,7 @@ use crate::practice::{self, About, Them};
 
 use crate::say;
 use crate::starts::{Ground, Usual};
-use coach::{Course, Now, Within};
+use coach::{Course, Now, Shelf, Within};
 use laps::{Laps, Stretch};
 use pages::Wanted;
 use replay::{CarFile, Recording};
@@ -89,6 +89,10 @@ impl Host for Game<'_> {
         self.is_reviewing
     }
 
+    fn sheets(&self, page: &coach::Page) -> usize {
+        chart::sheets(&self.painter.canvas((1920, 1080)), &pages::coach::board(page))
+    }
+
     fn has_no_exercises(&self) -> bool {
         self.is_race || self.is_show || self.is_online || self.is_past_practice() || self.first.is_some()
     }
@@ -123,6 +127,7 @@ impl Game<'_> {
             track: self.label.track_name.clone(),
             car: self.car_name(),
             weather: self.options.weather,
+            is_mph: self.is_mph(),
             is_agent_on: self.settings.present().is_on(Setting::Agent),
             running: None,
         };
@@ -169,6 +174,15 @@ impl Game<'_> {
 
     pub fn trainer(&self) -> Option<&Trainer> {
         self.trainer.as_ref()
+    }
+
+    /// The pages that the agent has made.
+    pub fn shelf(&self) -> Option<&Shelf> {
+        self.trainer()?.shelf()
+    }
+
+    pub fn read_page(&mut self, number: u32) {
+        self.train(|trainer, game| trainer.read_page(game, number));
     }
 
     pub fn is_mph(&self) -> bool {

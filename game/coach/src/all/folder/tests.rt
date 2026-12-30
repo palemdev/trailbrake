@@ -33,7 +33,7 @@ impl Game {
             program: String::from("test"),
             track: String::from("falkenbruch"),
             car: String::from("roadster"),
-            weather: Weather::Dry,
+            weather: Weather::Dry, is_mph: false,
             is_agent_on: true,
             running: None,
         };

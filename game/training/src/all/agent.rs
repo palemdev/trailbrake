@@ -6,7 +6,7 @@
 #[cfg(test)]
 mod tests;
 
-use coach::{Attempt, Course, Exercise, First, Folder, Now, Plan, Report, Standing, Start, State, Step};
+use coach::{Attempt, Course, Exercise, First, Folder, Now, Page, Plan, Report, Shelf, Standing, Start, State, Step};
 use exercise::{End, Outcome};
 use session::{Beginning, Lesson, PracticeNow};
 use tb_types::DT;
@@ -213,6 +213,28 @@ impl Agent {
         self.folder
     }
 
+    pub(super) fn shelf(&self) -> Option<&Shelf> {
+        self.is_on.then(|| self.folder.shelf())
+    }
+
+    pub(super) fn read_page(&mut self, host: &mut impl Host, number: u32) {
+        if self.folder.read_page(number) {
+            host.log(&format!("Agent: the player has opened page {number}"));
+        }
+    }
+
+    /// Beside a review it opens by itself. At any other time the player opens it, so they hear where it is.
+    fn keep_page(&mut self, host: &mut impl Host, name: &str, page: Page) {
+        let sheets = host.sheets(&page);
+        if !host.is_reviewing() {
+            let text = format!("Your coach has a page for you, in the pause and on the start screen: {}", page.title);
+            let seconds = reading_time(&text);
+            host.show(text, seconds);
+        }
+        host.log(&format!("Agent: {name} is a page of {} blocks on {sheets} sheets", page.blocks.len()));
+        self.folder.keep_page(name, page, sheets);
+    }
+
     fn take_plan(&mut self, host: &mut impl Host, name: String, mut plan: Plan, now: &Now) {
         let is_for_now = (&plan.track, &plan.car) == (&now.track, &now.car);
         let refused = if host.has_no_exercises() {
@@ -224,6 +246,9 @@ impl Agent {
         };
         if refused.is_some() {
             return self.say(host, &name, State::Refused, refused);
+        }
+        if let Some(page) = plan.page.take() {
+            return self.keep_page(host, &name, page);
         }
         let message = plan.message.take();
         // On the page of a review it stands there.

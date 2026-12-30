@@ -14,7 +14,7 @@ pub use agent::{reading_time, Told};
 pub use making::{Search, Wished};
 pub use review::{Part, Review, Why};
 
-use coach::{Folder, Standing, State, Step, Within};
+use coach::{Folder, Page, Shelf, Standing, State, Step, Within};
 use content::starts::{Ground, Usual};
 use laps::{Laps, Stretch};
 use replay::CarFile;
@@ -52,6 +52,8 @@ pub trait Host {
     fn stretches(&self, attempt: u32, borders: &[f64]) -> Option<(Vec<Stretch>, Vec<Stretch>)>;
     /// The player looks at a review.
     fn is_reviewing(&self) -> bool;
+    /// How many sheets the display makes of a page.
+    fn sheets(&self, page: &Page) -> usize;
     /// Looks for a piece of a kept lap in its recording. `None` without a track.
     fn search_for(&self, lap: &str, from: Spot, to: Spot) -> Option<Search>;
     /// The track and the car as it is now. `None` without a track.
@@ -178,6 +180,16 @@ impl Trainer {
         let car = lesson.file().cloned();
         let lesson = self.number(lesson, Coming::Found(car));
         host.practise(lesson);
+    }
+
+    /// The pages that the agent has made. `None` while it is switched off.
+    pub fn shelf(&self) -> Option<&Shelf> {
+        self.agent.shelf()
+    }
+
+    /// The player sees this page.
+    pub fn read_page(&mut self, host: &mut impl Host, number: u32) {
+        self.agent.read_page(host, number);
     }
 
     /// Of what the session has, the first that fits goes with a word to the agent.

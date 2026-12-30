@@ -40,7 +40,7 @@ pub fn plan(
             exercises.push(exercise(&Arguments::new(one, &format!("more[{at}]"), &FIELDS)?, &mut time_at)?);
         }
     }
-    checked(Plan { track: String::from(track), car: String::from(car), message: from.words("message")?.map(one_line), exercises })
+    checked(Plan { track: String::from(track), car: String::from(car), message: from.words("message")?.map(one_line), page: None, exercises })
 }
 
 fn exercise(from: &Arguments<'_>, time_at: &mut impl FnMut(&str, f64, bool) -> Result<f64, String>) -> Result<Exercise, String> {

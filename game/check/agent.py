@@ -45,6 +45,14 @@ name = said.split("The exercise is ")[1].split(".")[0]
 review = call("results", exercise=name, review=True, wait=20)
 expect("a review of attempt 1 now" in review, f"no review came: {review}")
 expect("sees it" in call("say", text="Brake a little later into the last corner."), "the player doesn't see its words")
+# Its curves are out of the attempt that is over. Whether the player sees it at once depends on when the review is closed.
+shown = call("show_page", title="Keep your foot down", blocks=[
+    {"kind": "chart", "channels": ["speed", "gap"], "drives": [{"attempt": 1}, {"attempt": 0}], "marks": [{"place": 220, "text": "Full throttle"}]},
+    {"kind": "text", "text": "The car only rolls."}])
+page = shown.split("The page is ")[1].split(",")[0].split(". ")[0]
+expect("sees it now" in shown or "It takes one sheet" in shown, f"the page is told as {shown}")
+told = call("results", exercise=page)
+expect(f"{page} is shown." in told or f"{page} is waiting. It takes one sheet" in told, f"the page became {told}")
 for _ in range(4):
     results = call("results", exercise=name, wait=8)
     third = results.split("Exercise 2 of 2, Third one:\nStart 2 is at ")[1:]

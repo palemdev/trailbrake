@@ -5,6 +5,7 @@ _DEPS = [
     "//game/audio",
     "//game/canvas",
     "//game/caption",
+    "//game/chart",
     "//game/coach",
     "//game/content",
     "//game/curtain",

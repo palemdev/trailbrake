@@ -6,7 +6,7 @@ mod tests;
 use std::collections::VecDeque;
 use store::{Answer, Outcome, Problem, Store, Ticket};
 
-use super::{name_of_first, name_of_path, Now, Plan, Report, State, FOLDER, MOST_PATHS, MOST_PLANS_WITH_PATHS, NOW, NOW_NAME, PATH, PLAN, REPORT};
+use super::{name_of_first, name_of_path, Now, Page, Plan, Report, Shelf, State, FOLDER, MOST_PATHS, MOST_PLANS_WITH_PATHS, NOW, NOW_NAME, PATH, PLAN, REPORT};
 
 /// It looks for new plans so often, in s.
 const LOOKS_EVERY: f64 = 1.0;
@@ -57,6 +57,7 @@ pub struct Folder {
     begun: Vec<(u32, String, u32)>,
     writing: Option<(String, Ticket)>,
     failed: Option<String>,
+    shelf: Shelf,
 }
 
 impl Folder {
@@ -77,6 +78,7 @@ impl Folder {
             begun: Vec::new(),
             writing: None,
             failed: None,
+            shelf: Shelf::default(),
         }
     }
 
@@ -146,6 +148,25 @@ impl Folder {
         }
     }
 
+    /// The player may look at it from now on.
+    pub fn keep_page(&mut self, name: &str, page: Page, sheets: usize) {
+        let reason = format!("{} The player hasn't opened it yet.", taking(sheets));
+        self.shelf.put(name, page, sheets);
+        self.report(name, Report::new(State::Waiting, Some(reason)));
+    }
+
+    /// The player sees this page, which the agent hears once. True if it is the first time.
+    pub fn read_page(&mut self, number: u32) -> bool {
+        let Some(kept) = self.shelf.read(number) else { return false };
+        let (name, reason) = (kept.plan.clone(), format!("{} The player has opened it.", taking(kept.sheets)));
+        self.report(&name, Report::new(State::Shown, Some(reason)));
+        true
+    }
+
+    pub fn shelf(&self) -> &Shelf {
+        &self.shelf
+    }
+
     /// Why a result can't be written, once.
     pub fn failed(&mut self) -> Option<String> {
         self.failed.take()
@@ -153,6 +174,10 @@ impl Folder {
 
     /// Before the store ends: all that is still to be said, and that the game is closed.
     pub fn close(&mut self, store: &Store) {
+        let unread: Vec<String> = self.shelf.pages().filter(|kept| !kept.is_read).map(|kept| kept.plan.clone()).collect();
+        for name in unread {
+            self.report(&name, Report::new(State::Missed, Some(String::from("The player closed the game without opening it."))));
+        }
         for (name, report) in std::mem::take(&mut self.waiting) {
             let _ = store.write(&REPORT, &path(&name), report.text().into_bytes());
         }
@@ -294,6 +319,10 @@ impl Folder {
             }
         }
     }
+}
+
+fn taking(sheets: usize) -> String {
+    if sheets == 1 { String::from("It takes one sheet.") } else { format!("It takes {sheets} sheets, which the player turns.") }
 }
 
 fn path(name: &str) -> String {

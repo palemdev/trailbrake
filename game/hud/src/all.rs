@@ -185,6 +185,11 @@ impl Hud {
         }
     }
 
+    /// With its letters, for whatever else is drawn into a window of this size.
+    pub fn canvas(&self, size: (u32, u32)) -> Canvas<'_> {
+        Canvas::new(&self.sheet, self.letters, size.0 as f64, size.1 as f64)
+    }
+
     /// `None` on a road without a lap. Call it once a frame: from what changes, the display sees that a lap is complete,
     /// and shows for some seconds how it compares with the best one before. `count` is how many laps got a time so far.
     /// Without it, the display goes by the clock, and takes the end of a lap without a time for that of one with it.

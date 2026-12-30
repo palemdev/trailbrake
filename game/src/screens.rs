@@ -6,6 +6,7 @@
 
 mod arrange;
 mod attempts;
+mod coached;
 mod display;
 mod end_race;
 mod first;
@@ -34,6 +35,7 @@ use input::Devices;
 use hud::Part;
 use menu::{Answer, Device, Entrance, Menu, Page, Place, Pointing};
 use pages::arrange::Arrange;
+use pages::coach::Reader;
 use pages::player::Player;
 use pages::side;
 use pages::Wanted;
@@ -106,7 +108,11 @@ pub enum Screen {
     Review {
         /// Nobody asked for it.
         is_sudden: bool,
+        /// Of what the coach has made for it.
+        reader: Reader,
     },
+    /// The pages that the coach has made.
+    Coached(Reader),
     /// Shows a lap or a drive again.
     Player(Box<Player>),
     /// Shows another drive, for tests.
@@ -179,6 +185,7 @@ impl Screen {
                 sheet.pass(frame_time);
                 Step::Stay
             }
+            Screen::Review { reader, .. } | Screen::Coached(reader) => coached::pass(reader, game),
             _ => Step::Stay,
         }
     }
@@ -210,7 +217,8 @@ impl Screen {
             Screen::Results => results::page(game),
             Screen::Laps => laps::page(game),
             Screen::Attempts => attempts::page(game),
-            Screen::Review { is_sudden } => review::page(*is_sudden, game),
+            Screen::Review { is_sudden, reader } => review::page(*is_sudden, reader, game),
+            Screen::Coached(reader) => coached::page(reader, game),
             Screen::Lap(name) => laps::page_of(name, game),
             Screen::Delete(name) => laps::question(name, game),
             Screen::Player(player) => player.page(),
@@ -251,7 +259,8 @@ impl Screen {
                 }
                 plain(answer)
             }
-            Screen::Review { .. } => review::answer(answer, game),
+            Screen::Review { reader, .. } => review::answer(answer, reader, game),
+            Screen::Coached(reader) => coached::answer(answer, reader, game),
             Screen::Lap(name) => laps::answer_of(name, answer, game),
             Screen::Delete(name) => laps::answer_question(name, answer, game),
             Screen::Player(player) => player.answer(answer).into(),
@@ -521,7 +530,7 @@ impl Pages {
     pub fn notice_review(&mut self, game: &mut Game) {
         if !self.is_open() {
             if let Some(is_sudden) = game.takes_review() {
-                self.open(Screen::Review { is_sudden });
+                self.open(Screen::Review { is_sudden, reader: Reader::beside_review(game.shelf()) });
             }
         }
     }
@@ -782,7 +791,6 @@ impl Pages {
         match self.stack.top() {
             Some(screen) if screen.is_out_of_sight() => Vec::new(),
             Some(screen) => {
-                let is_review = matches!(screen, Screen::Review { .. });
                 let mut page = screen.page(game);
                 match page.place {
                     Place::Centre => page.darkness = BEHIND_QUESTION,
@@ -791,8 +799,11 @@ impl Pages {
                     _ => {}
                 }
                 let mut quads = self.stack.menu.quads(&page, size, top);
-                if is_review {
-                    quads.extend(review::beside(game, self.stack.menu.panel(), size, top));
+                let panel = self.stack.menu.panel();
+                match self.stack.top_mut() {
+                    Some(Screen::Review { reader, .. }) => quads.extend(review::beside(reader, game, panel, size, top)),
+                    Some(Screen::Coached(reader)) => quads.extend(coached::beside(reader, game, panel, size, top)),
+                    _ => {}
                 }
                 quads
             }

@@ -93,6 +93,11 @@ impl<'a> Canvas<'a> {
         Canvas { sheet, letters, width, height, quads: Vec::with_capacity(512) }
     }
 
+    /// An empty one with the same letters, for a window of another size.
+    pub fn of_size(&self, width: f64, height: f64) -> Canvas<'a> {
+        Canvas::new(self.sheet, self.letters, width, height)
+    }
+
     pub fn into_quads(self) -> Vec<Quad> {
         self.quads
     }

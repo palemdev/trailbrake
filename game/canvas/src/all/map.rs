@@ -39,7 +39,7 @@ pub struct Map {
 }
 
 /// The way that a line goes, which is the same forwards and backwards. `up` grows to the top.
-fn way(across: f64, up: f64) -> usize {
+pub(super) fn way(across: f64, up: f64) -> usize {
     let turns = up.atan2(across) / std::f64::consts::PI;
     if !turns.is_finite() {
         return 0;

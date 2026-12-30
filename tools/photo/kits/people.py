@@ -1309,7 +1309,7 @@ def face(land, d, side):
 def at_posts(land, names, floor=0.75):
     """Two marshals on each of the game's platforms, as `marshals` in game/scenery/src/all/signs.rs has them: 0.75 m above the ground
     at the wall, from 1.3 to 3.3 m behind it, and further where the wall bends away."""
-    out = []
+    out, walls = [], Walls(land)
     for number, post in enumerate(land.scene.get("marshals", [])):
         d, side = post["at"], post["side"]
         foot, ends = face(land, d, side), [face(land, d - 2.5 + 4.3 * i / 8, side) for i in range(9)]
@@ -1321,6 +1321,10 @@ def at_posts(land, names, floor=0.75):
             xy = foot + ahead * (along + land.rng.uniform(-0.12, 0.12)) + away * (back + hollow)
             row = land.rows(land.kind(f"people/{names[(number + one) % len(names)]}"), [xy], turn=turned + np.radians(land.rng.uniform(-28, 28)), bright=(0.95, 1.05))
             row[:, 3] = land.height(foot)[0] + floor
+            # Some have a brand's board just before them.
+            for _ in range(4):
+                if walls.hold(row, 0.3, 2.5)[0]:
+                    row[:, 1:3] += 0.1 * away
             out.append(row)
     return out
 
@@ -1330,12 +1334,16 @@ def stand(land, name, d, side, back, turn=0, along=0):
     return land.put(f"people/{name}", d, side, back, turn, land.rng.uniform(0.97, 1.03), along, 0.01)
 
 
-def has_room(land, rows, near=0.55, high=2.0):
-    """Without those who would stand in a lamp, a board or a tree of the track's own scene."""
+def low_things(land, high=2.0):
+    """Where lamps, boards and trees of the track's own scene are, as far as they are as low as people, for `has_room`."""
     from scipy.spatial import cKDTree
 
-    things = land.things[(land.things[:, 2] < land.rough_height(land.things[:, :2]) + high)]
-    return rows[cKDTree(things[:, :2]).query(rows[:, 1:3])[0] > near]
+    return cKDTree(land.things[land.things[:, 2] < land.rough_height(land.things[:, :2]) + high][:, :2])
+
+
+def has_room(land, rows, things=None, near=0.55):
+    """Without those who would stand in one of `low_things`."""
+    return rows[(things or low_things(land)).query(rows[:, 1:3])[0] > near]
 
 
 def strollers(land, names, stretches, most=4):
@@ -1385,21 +1393,132 @@ def one_by_one(land, places):
     return [stand(land, *one) for one in places]
 
 
-def clear_of(land, rows, places, radii):
-    """Whoever stands inside one of these things steps out of it, straight away from its middle. Who has no room there either, or would
-    stand in somebody else then, isn't there."""
-    rows, places, radii = rows.copy(), np.asarray(places, float), np.asarray(radii, float)
-    inside = lambda: np.hypot(*(rows[:, None, 1:3] - places).transpose(2, 0, 1)) - radii
-    moved = np.zeros(len(rows), bool)
-    for number in np.flatnonzero(inside().min(1) < 0):
-        one = inside()[number].argmin()
-        way = rows[number, 1:3] - places[one]
-        way = way / np.hypot(*way) if np.hypot(*way) > 0.05 else np.array((1.0, 0.0))
-        rows[number, 1:3] = places[one] + way * (radii[one] + 0.1)
-        rows[number, 3] = land.height(rows[number, 1:3])[0] - 0.01
-        moved[number] = True
-    apart = np.hypot(*(rows[:, None, 1:3] - rows[None, :, 1:3]).transpose(2, 0, 1)) + 9 * np.eye(len(rows))
-    return land.fitting(rows[(inside().min(1) >= 0) & ~(moved & (apart.min(1) < 0.55))])
+class Walls:
+    """What the track itself has upright, such as walls, posts and houses. At corners there are tyres first, and the wall itself is
+    only 0.6 to 1.1 m behind their face."""
+
+    def __init__(self, land):
+        from scipy.spatial import cKDTree
+
+        self.a, self.way = land.upright[:, :2], land.upright[:, 2:4] - land.upright[:, :2]
+        self.low, self.high = land.upright[:, 4], land.upright[:, 5]
+        half = np.hypot(*self.way.T) / 2
+        self.short, self.long = np.flatnonzero(half < 3), np.flatnonzero(half >= 3)
+        self.tree = cKDTree((self.a + self.way / 2)[self.short])
+
+    def hold(self, rows, room=0.32, longest=0.0):
+        """Whether one of them is as near as `room` to somebody's middle, between knees and head."""
+        out = []
+        for x, y, z in rows[:, 1:4]:
+            near = np.concatenate([self.short[self.tree.query_ball_point((x, y), 3 + room)], self.long])
+            near = near[(self.low[near] < z + 1.7) & (self.high[near] > z + 0.5)]
+            start, on = np.array((x, y)) - self.a[near], self.way[near]
+            share = np.clip((start * on).sum(1) / np.maximum((on**2).sum(1), 1e-9), 0, 1)
+            out.append(((np.hypot(*(start - on * share[:, None]).T) < room) & (np.hypot(*on.T) >= longest)).any())
+        return np.array(out, bool)
+
+
+def views(land):
+    """The lines along which a driver sees the braking boards from 50 to 200 m before them, in the middle and at both sides of the
+    road: from where and to where, without those that the track's own houses, walls and stands hide anyway."""
+    walls, count = land.upright, len(land.middle)
+    a, b, low, high = walls[:, :2], walls[:, 2:4], walls[:, 4], walls[:, 5]
+    # White, 1.9 m wide and 1.3 m high: nothing else on a track is.
+    is_board = (np.abs(np.hypot(*(b - a).T) - 1.9) < 0.02) & (np.abs(high - low - 1.3) < 0.01) & (land.upright_parts == 0)
+    boards = []
+    for one in np.flatnonzero(is_board):
+        if not any(np.hypot(*(a[one] + b[one] - a[other] - b[other])) < 2 for other in boards):
+            boards.append(one)
+    eyes, spots = [np.zeros((0, 3))], [np.zeros((0, 3))]
+    for one in boards:
+        at = int(land.line.query((a[one] + b[one]) / 2)[1])
+        eye = np.array([(*(land.middle[i] + land.left[i] * across), land.road[i, 3] + 1.05) for i in (at - np.arange(50, 201, 10)) % count for across in (-4, -2, 0, 2, 4)])
+        spot = np.array([(*(a[one] + (b[one] - a[one]) * x), low[one] + 1.3 * y) for x in (0.1, 0.3, 0.5, 0.7, 0.9) for y in (0.15, 0.38, 0.62, 0.85)])
+        e, t = np.repeat(eye, len(spot), 0), np.tile(spot, (len(eye), 1))
+        least, most = np.minimum(eye.min(0), spot.min(0)), np.maximum(eye.max(0), spot.max(0))
+        near = np.flatnonzero((np.maximum(a, b) >= least[:2]).all(1) & (np.minimum(a, b) <= most[:2]).all(1) & (high >= least[2]) & (low <= most[2]))
+        way, free = t - e, np.ones(len(e), bool)
+        for part in np.array_split(near, len(near) // 500 + 1):
+            along, start = b[part] - a[part], a[part] - e[:, None, :2]
+            cross = way[:, None, 0] * along[:, 1] - way[:, None, 1] * along[:, 0]
+            cross = np.where(np.abs(cross) < 1e-9, np.nan, cross)
+            share = (start[..., 0] * along[:, 1] - start[..., 1] * along[:, 0]) / cross
+            on_wall = (start[..., 0] * way[:, None, 1] - start[..., 1] * way[:, None, 0]) / cross
+            z = e[:, None, 2] + way[:, None, 2] * share
+            free &= ~((share > 0) & (share < 0.995) & (on_wall >= 0) & (on_wall <= 1) & (z >= low[part]) & (z <= high[part])).any(1)
+        eyes.append(e[free])
+        spots.append(t[free])
+    return np.concatenate(eyes), np.concatenate(spots)
+
+
+def hides(lines, places, tall=1.95, wide=0.5):
+    """Whether somebody at each of these places, x, y, z of the feet, would stand in one of `views`."""
+    eyes, way = lines[0], lines[1] - lines[0]
+    square = (way[:, :2] ** 2).sum(1)
+    out = []
+    for x, y, z in np.asarray(places, float).reshape(-1, 3):
+        share = np.clip(((x - eyes[:, 0]) * way[:, 0] + (y - eyes[:, 1]) * way[:, 1]) / square, 0, 0.995)
+        far = np.hypot(eyes[:, 0] + way[:, 0] * share - x, eyes[:, 1] + way[:, 1] * share - y)
+        out.append(((far < wide) & (np.abs(eyes[:, 2] + way[:, 2] * share - z - tall / 2) < tall / 2)).any())
+    return np.array(out, bool)
+
+
+def settled(land, rows, lines, places=(), radii=(), others=()):
+    """Whoever hides a braking board, stands in a wall or in one of the things at `places`, so far around each, steps back or goes on
+    along the wall until all is well: all who stand together at once, or else each alone. Who finds no place within 45 m isn't
+    there. They stay away from `others`, too."""
+    rng, rows = np.random.default_rng(26), rows.copy()
+    places, radii = np.asarray(places, float).reshape(-1, 2), np.asarray(radii, float)
+    others = np.concatenate([np.zeros((0, 2)), *(one[:, 1:3] for one in others)])
+    away = lambda xy, them: np.hypot(*(xy[:, None] - them).transpose(2, 0, 1))
+    in_things = lambda some: (away(some[:, 1:3], places) < radii).any(1)
+    stays, group, low, walls = np.ones(len(rows), bool), np.arange(len(rows)), low_things(land), Walls(land)
+    for i, j in zip(*np.nonzero(away(rows[:, 1:3], rows[:, 1:3]) < 1.7)):
+        group[group == group[i]] = group[j]
+
+    def moved(who):
+        now = rows[who]
+        behind, at, is_left = (one[0] for one in land.past_walls(now[:, 1:3].mean(0)[None], True))
+        side = 1 if is_left else -1
+        foot, along, out = land.beside(at, side, behind)
+        there = np.column_stack([(now[:, 1:3] - foot) @ along, (now[:, 1:3] - foot) @ out])
+        rest = stays.copy()
+        rest[who] = False
+        them = np.concatenate([others, rows[rest, 1:3]])
+        # Only what passes within 60 m of here matters.
+        here, ends = now[:, 1:3].mean(0), (np.minimum(*lines)[:, :2], np.maximum(*lines)[:, :2])
+        passing = ((ends[0] < here + 60) & (ends[1] > here - 60)).all(1)
+        close = lines[0][passing], lines[1][passing]
+        for number in range(450):
+            # A step back first, and then further and further along the wall.
+            reach = 1.5 + number * 0.1
+            on, back = (0, 0.1 * (number + 1)) if number < 9 else (round(rng.uniform(-reach, reach)), rng.uniform(-1.2, 1.2))
+            foot, ahead, out = land.beside(at + on, side, max(0.8, behind + back))
+            new = now.copy()
+            new[:, 1:3] = foot + there[:, :1] * ahead + there[:, 1:] * out
+            new[:, 4] += np.arctan2(ahead[1], ahead[0]) - np.arctan2(along[1], along[0])
+            if (away(new[:, 1:3], them) < (0.6 if on == 0 else 1.2)).any() or in_things(new).any():
+                continue
+            new[:, 3] = land.height(new[:, 1:3]) - 0.01
+            if hides(close, new[:, 1:4]).any() or walls.hold(new).any() or len(has_room(land, new, low)) < len(new):
+                continue
+            if len(land.fitting(new)) == len(new):
+                return new
+        return None
+
+    bad = in_things(rows) | hides(lines, rows[:, 1:4]) | walls.hold(rows)
+    for one in np.unique(group[bad]):
+        who = np.flatnonzero(group == one)
+        new = moved(who)
+        if new is not None:
+            rows[who] = new
+            continue
+        for alone in who[bad[who]]:
+            new = moved(np.array([alone]))
+            stays[alone] = new is not None
+            if new is not None:
+                rows[alone] = new[0]
+    return rows[stays]
 
 
 # Who sits down on a bench. They sit 0.42 m high, with room for a back 0.19 m behind their middle.

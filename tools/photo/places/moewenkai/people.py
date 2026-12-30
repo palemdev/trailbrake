@@ -1,7 +1,8 @@
 """People at the Möwenkai: the crowd in the stand at the quay, marshals and photographers at the corners, and who lives there or visits."""
 import numpy as np
 
-from kits.people import at_tables, clear_of, in_stand, on_benches, one_by_one, strollers, watchers
+from kits.people import at_tables, hides, in_stand, on_benches, one_by_one, settled, strollers, views, watchers
+from kits.stands import Track, bridge_feet
 from places.moewenkai import squares, street
 
 KITS = ("people", "squares")  # `squares` tells where chairs and stalls are
@@ -12,15 +13,16 @@ MARSHALS = [(190, 1), (735, -1), (905, 1), (1035, 1), (1215, -1), (1482, 1), (17
 PHOTOGRAPHERS = [("photographer_lens", 199, 1, 0.9, -25), ("photographer_waits", 201, 1, 1.0, -10), ("photographer_lens", 916, 1, 0.9, -25), ("photographer_lens", 1492, 1, 0.9, -25), ("photographer_waits", 1742, -1, 0.9, 15),
                  ("photographer_lens", 2250, 1, 0.9, -25), ("photographer_lens", 2374, -1, 0.9, 25), ("photographer_lens", 2696, 1, 1.0, -25), ("photographer_waits", 2698, 1, 1.0, 0), ("photographer_lens", 3030, 1, 0.9, -20)]
 TEAMS = [("mechanic_hips", 3352, -1, 1.0, 12), ("mechanic_crossed", 3353, -1, 1.1, -8), ("mechanic_waits", 3364, -1, 1.0, -25), ("mechanic_crossed", 3378, -1, 1.0, 15), ("mechanic_hips", 3379, -1, 1.2, -15)]
-# From, to, side, m behind the wall from and to, m from one group to the next. None is behind the braking boards, which stand on the
-# outside in the last 160 m before a corner.
+# From, to, side, m behind the wall from and to, m from one group to the next. Who would hide a braking
+# board moves on, see `settled`.
 STROLLERS = [(225, 640, 1, 0.8, 3.4, 11), (225, 495, -1, 0.8, 3.4, 13), (690, 870, -1, 0.8, 3.2, 16), (935, 985, 1, 0.8, 3.6, 12), (940, 1010, -1, 0.8, 3.4, 11), (1090, 1170, 1, 0.8, 3.8, 9),
              (1180, 1290, 1, 0.8, 3.8, 9), (1265, 1445, -1, 0.8, 3.4, 9), (1296, 1318, -1, 5.0, 24.0, 2.5), (1515, 1690, -1, 0.7, 2.9, 14), (1515, 1540, 1, 0.8, 3.2, 12), (1765, 1850, 1, 0.8, 3.4, 13),
              (1870, 2205, -1, 0.8, 3.8, 14), (2742, 2792, 1, 0.8, 4.2, 9), (2742, 2945, -1, 0.7, 2.9, 10), (3275, 3445, 1, 2.0, 9.0, 9)]
 
 
-# How far from the middle of these things one has to stand, in m, by how their names begin. For all others it is 0.95.
-ROOM = {"stall": 2.05, "cafe": 1.35, "fountain": 3.7, "statue": 1.7, "column": 1.1, "crates": 1.2, "board": 0.6, "bench": 1.25, "rack": 2.0}
+# How far from the middle of these things one has to stand, in m, by how their names begin. For all others it is 0.95. The cloth
+# of a parasol is 1.45 m wide to each side, and its edge as high as a head.
+ROOM = {"stall": 2.05, "cafe_canvas": 1.85, "cafe_brick": 1.85, "cafe_sage": 1.85, "cafe": 1.35, "fountain": 3.7, "statue": 1.7, "column": 1.1, "crates": 1.2, "board": 0.6, "bench": 1.25, "rack": 2.0, "bridge": 2.7, "truck": 3.9}
 
 
 def benches(land, every):
@@ -46,12 +48,22 @@ def place(land):
     on_squares = squares.STALLS + squares.TABLES + squares.OTHERS
     where = np.concatenate([squares.put(land, *one) for one in on_squares])
     things += [(row[1:3], one[0]) for row, one in zip(where, on_squares)]
+    # The towers of the footbridge, and the truck that waits beside the promenade, as in service.py
+    things += [(foot[:2], "bridge") for one in land.scene["bridges"] for foot in bridge_feet(Track(land), one["at"])] + [(land.beside(3096, 1, 6)[0], "truck")]
     room = [next((far for begin, far in ROOM.items() if name.startswith(begin)), 0.95) for _, name in things]
-    walkers = [clear_of(land, land.fitting(one), [xy for xy, _ in things], room) for one in (some, strollers(land, PASSERS, STROLLERS))]
+    places, lines = [xy for xy, _ in things], views(land)
+    walkers = land.fitting(np.concatenate([some, strollers(land, PASSERS, STROLLERS)]))
+    fixed = np.concatenate(one_by_one(land, marshals + PHOTOGRAPHERS + TEAMS))
+    fixed = settled(land, fixed, lines, places, room)
+    walkers = settled(land, walkers, lines, places, room, [fixed])
     tables = [xy for xy, name in things if name.startswith("cafe")]
     # Who sells stands behind the stall, and looks over it.
     stalls = where[: len(squares.STALLS)]
     sells = land.rng.permutation(len(stalls))[:6]
     sellers = np.concatenate([land.rows(land.kind(f"people/{name}"), [stalls[i, 1:3] + 1.5 * np.array((-np.sin(stalls[i, 4]), np.cos(stalls[i, 4])))], sunk=0.01, turn=stalls[i, 4] + land.rng.normal(0, 0.2), bright=(0.95, 1.05))
                               for i, name in zip(sells, ("stands_rail", "passer_talks", "stands_old", "passer_pockets", "stands_cup", "passer_lady"))])
-    return [crowd] + one_by_one(land, marshals + PHOTOGRAPHERS + TEAMS) + walkers + [sellers, on_benches(land, benches(land, every), 1 / 3), at_tables(land, tables, squares.seats(land), 1 / 3)]
+    # Nobody sits before a board either.
+    seen = lambda xy: not hides(lines, [(*xy, land.height(np.asarray(xy))[0])], 1.4, 0.8)[0]
+    free, chairs = [one for one in benches(land, every) if seen(one[0])], squares.seats(land)
+    chairs = chairs[[seen(one[:2]) for one in chairs]]
+    return [crowd, fixed, walkers, sellers[~hides(lines, sellers[:, 1:4])], on_benches(land, free, 1 / 3), at_tables(land, tables, chairs, 1 / 3)]

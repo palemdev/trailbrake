@@ -47,7 +47,7 @@ fn standing_on(slope: &Slope, heading: f64) -> Snapshot {
 
 pub(super) fn on_scenery() -> Viewer {
     let mut viewer = viewer_of(&car());
-    viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: vec3(10.0, 0.0, 7.0), radius: 30.0, level: 0.0, casts: false, flags: 0, part: 0 }]);
+    viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: vec3(10.0, 0.0, 7.0), radius: 30.0, level: 0.0, casts: false, flags: 0, when: When::Always }]);
     viewer
 }
 
@@ -93,7 +93,7 @@ fn draws_only_pieces_that_can_be_seen() {
     let mut pieces = Vec::new();
     let mut add = |x: f64, y: f64, radius: f64| {
         let mesh = Mesh(100 + pieces.len() as i32);
-        pieces.push(Placed { mesh, origin: vec3(x, y, 0.0), radius, level: 0.0, casts: false, flags: 0, part: 0 });
+        pieces.push(Placed { mesh, origin: vec3(x, y, 0.0), radius, level: 0.0, casts: false, flags: 0, when: When::Always });
     };
     add(100.0, 0.0, 10.0);
     add(-30.0, 0.0, 10.0);
@@ -119,19 +119,19 @@ fn draws_only_pieces_that_can_be_seen() {
 #[test]
 fn only_photo_leaves_out_what_kits_replace() {
     let mut viewer = viewer_of(&car());
-    let place = |number: i32, part: u8| Placed { mesh: Mesh(number), origin: vec3(30.0, 0.0, 0.0), radius: 5.0, level: 0.0, casts: true, flags: 0, part };
-    viewer.set_scenery(vec![place(100, 0), place(101, 1), place(102, 16), place(103, 16 | INSTEAD)]);
-    let mut seen = |quality: Quality, left_out: u8| {
+    let place = |number: i32, when: When| Placed { mesh: Mesh(number), origin: vec3(30.0, 0.0, 0.0), radius: 5.0, level: 0.0, casts: true, flags: 0, when };
+    viewer.set_scenery(vec![place(100, When::Always), place(101, When::Old), place(102, When::New)]);
+    let mut seen = |quality: Quality, has_kits: bool| {
         viewer.set_quality(quality);
-        viewer.set_woods(Woods { left_out, ..Default::default() });
+        viewer.set_woods(Woods { has_kits, ..Default::default() });
         let picture = look(&mut viewer, &at_rest(), FRAME);
         let mut seen: Vec<i32> = picture.draws.iter().map(|draw| draw.mesh.0).filter(|mesh| *mesh >= 100).collect();
         seen.sort();
         seen.dedup();
         seen
     };
-    assert!(seen(Quality::Photo, 0) == [100, 101, 102] && seen(Quality::High, 17) == [100, 101, 102]);
-    assert!(seen(Quality::Photo, 1) == [100, 102] && seen(Quality::Photo, 16) == [100, 101, 103]);
+    assert!(seen(Quality::Photo, false) == [100, 101] && seen(Quality::High, true) == [100, 101]);
+    assert!(seen(Quality::Photo, true) == [100, 102]);
 }
 
 /// What hides much comes first, which spares the graphics card what is behind it. What one sees through keeps its order, or
@@ -140,7 +140,7 @@ fn only_photo_leaves_out_what_kits_replace() {
 fn what_hides_the_most_comes_first() {
     let mut viewer = viewer_of(&car());
     let place = |number: i32, ahead: f64, casts: bool, flags: u32| {
-        Placed { mesh: Mesh(number), origin: vec3(ahead, 0.0, 0.0), radius: 5.0, level: 0.0, casts, flags, part: 0 }
+        Placed { mesh: Mesh(number), origin: vec3(ahead, 0.0, 0.0), radius: 5.0, level: 0.0, casts, flags, when: When::Always }
     };
     viewer.set_scenery(vec![
         place(100, 90.0, false, 0),
@@ -152,7 +152,7 @@ fn what_hides_the_most_comes_first() {
         place(106, 95.0, false, Draw::LEAVES),
     ]);
     let tall = Kind { meshes: [Some(Mesh(110)); 3], height: 12.0, reach: 3.0, least: 0.0 };
-    viewer.set_woods(Woods { kinds: vec![tall], trees: vec![Tree { kind: 0, foot: vec3(70.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], photo: Default::default(), left_out: 0 });
+    viewer.set_woods(Woods { kinds: vec![tall], trees: vec![Tree { kind: 0, foot: vec3(70.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], photo: Default::default(), has_kits: false });
     let picture = look(&mut viewer, &at_rest(), FRAME);
     let mut seen: Vec<i32> = picture.draws.iter().map(|draw| draw.mesh.0).filter(|mesh| *mesh >= 100).collect();
     seen.dedup();
@@ -164,7 +164,7 @@ fn what_hides_the_most_comes_first() {
 fn scenery_with_a_horizon_takes_the_lands_place() {
     for (radius, count) in [(9500.0, 1), (28_000.0, 0)] {
         let mut viewer = viewer_of(&car());
-        viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: ZERO, radius, level: 0.0, casts: false, flags: 0, part: 0 }]);
+        viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: ZERO, radius, level: 0.0, casts: false, flags: 0, when: When::Always }]);
         let picture = look(&mut viewer, &at_rest(), FRAME);
         assert!(picture.draws.iter().filter(|draw| draw.mesh == WORLD.land).count() == count);
     }

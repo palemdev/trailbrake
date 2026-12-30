@@ -1,5 +1,6 @@
 //! Puts a mesh together, in the world's axes, and moves it to an origin of its own in the end.
 
+use super::parts::{Old, Part, When};
 use super::Piece;
 use super::sea::Shore;
 use math::{UP, Vec3, ZERO, vec3};
@@ -29,11 +30,104 @@ pub(super) struct Builder {
     /// Their positions are filled in at the end.
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
+    /// See `Piece`.
+    runs: Vec<(usize, u16)>,
+    old: Vec<Old>,
+    /// Of what comes next.
+    part: u16,
+    /// Of whose walls it is about.
+    house: Option<Here>,
+}
+
+/// A house: its number, and the ways out of its front and to the right.
+#[derive(Clone, Copy)]
+pub(super) struct Here {
+    pub number: usize,
+    pub out: Vec3,
+    pub right: Vec3,
+    /// Whether its front, right side, back and left side look towards the road near it. Only the windows and doors there may be replaced.
+    pub seen: [bool; 4],
+}
+
+impl Here {
+    /// Of its four sides the one that looks that way most: 0 the front, 1 the right, 2 the back, 3 the left.
+    fn side(&self, out: Vec3) -> u8 {
+        let (ahead, right) = (out.dot(self.out), out.dot(self.right));
+        if ahead.abs() >= right.abs() { if ahead > 0.0 { 0 } else { 2 } } else if right > 0.0 { 1 } else { 3 }
+    }
 }
 
 impl Builder {
     pub fn new() -> Builder {
-        Builder { points: Vec::new(), vertices: Vec::new(), indices: Vec::new() }
+        Builder { points: Vec::new(), vertices: Vec::new(), indices: Vec::new(), runs: Vec::new(), old: Vec::new(), part: 0, house: None }
+    }
+
+    /// What comes next belongs to this house, or to none.
+    pub fn at_house(&mut self, house: Option<Here>) {
+        self.house = house;
+    }
+
+    /// What `make` adds is this `Part`, which kits may replace. Within another part it belongs to that one.
+    pub fn as_part(&mut self, part: u16, make: impl FnOnce(&mut Builder)) {
+        if self.part != 0 {
+            return make(self);
+        }
+        self.end_run();
+        self.part = part;
+        make(self);
+        self.end_run();
+        self.part = 0;
+    }
+
+    /// The same for something on a wall, with a note of it. `place` takes how far to the right, up and out of the wall, and the
+    /// middle of its lower edge is at `foot`. Windows and doors only count on a house's side that looks towards the road.
+    pub fn on_wall(&mut self, (part, kind): (u16, &'static str), place: &impl Fn(f64, f64, f64) -> Vec3, foot: [f64; 2], size: [f64; 3], colour: Option<[f64; 3]>, make: impl FnOnce(&mut Builder)) {
+        let at = place(foot[0], foot[1], 0.0);
+        let out = (place(foot[0], foot[1], 1.0) - at).normalized_or(UP);
+        if part == Part::WINDOWS && !self.house.is_some_and(|house| house.seen[house.side(out) as usize]) {
+            return make(self);
+        }
+        self.as_part(part, |builder| {
+            builder.note((part, kind), at, out, size, colour);
+            make(builder);
+        });
+    }
+
+    fn end_run(&mut self) {
+        let (from, part) = self.runs.last().copied().unwrap_or((0, 0));
+        if from == self.indices.len() {
+            return;
+        }
+        if part == self.part && !self.runs.is_empty() {
+            self.runs.pop();
+        }
+        self.runs.push((self.indices.len(), self.part));
+    }
+
+    /// Between two plants of a row: `across` is to its side.
+    pub fn note_vine(&mut self, foot: Vec3, across: Vec3, size: [f64; 3]) {
+        self.old.push(Old { part: Part::VINES, kind: "vine", foot, out: across, size, colour: None, house: None });
+    }
+
+    /// All that it has so far, and that is of no part yet, is of this one.
+    pub fn mark(&mut self, part: u16) {
+        self.end_run();
+        for run in self.runs.iter_mut().filter(|run| run.1 == 0) {
+            run.1 = part;
+        }
+    }
+
+    /// A house as a whole, which is of no part. Its size is up to the eaves.
+    pub fn note_house(&mut self, kind: &'static str, foot: Vec3, house: Here, size: [f64; 3]) {
+        self.old.push(Old { part: 0, kind, foot, out: house.out, size, colour: None, house: Some((house.number, 0)) });
+    }
+
+    /// For whoever makes the kits: such a thing stands here, as `Old` says. It doesn't count within another part.
+    pub fn note(&mut self, (part, kind): (u16, &'static str), foot: Vec3, out: Vec3, size: [f64; 3], colour: Option<[f64; 3]>) {
+        if self.part == part {
+            let house = self.house.map(|house| (house.number, house.side(out)));
+            self.old.push(Old { part, kind, foot, out, size, colour, house });
+        }
     }
 
     pub fn vertex(&mut self, point: Vec3, normal: Vec3, finish: Finish) -> u32 {
@@ -237,6 +331,15 @@ impl Builder {
         self.finish_as(false, Draw::GLASS, pieces);
     }
 
+    /// The same for what is only there where photographs lie on walls, in the place of what is `Part::PLAIN`.
+    pub fn finish_photo(self, casts: bool, pieces: &mut Vec<Piece>) {
+        let from = pieces.len();
+        self.finish_as(casts, 0, pieces);
+        for piece in pieces.iter_mut().skip(from) {
+            piece.when = When::New;
+        }
+    }
+
     fn finish_as(mut self, casts: bool, flags: u32, pieces: &mut Vec<Piece>) {
         if self.indices.is_empty() {
             return;
@@ -264,7 +367,8 @@ impl Builder {
                 level = level.min(across.z.abs() / across.length());
             }
         }
-        pieces.push(Piece { origin, radius, level, casts, flags, part: 0, shape: Shape { vertices: self.vertices, indices: self.indices } });
+        self.end_run();
+        pieces.push(Piece { origin, radius, level, casts, flags, runs: self.runs, old: self.old, when: When::Always, shape: Shape { vertices: self.vertices, indices: self.indices } });
     }
 }
 

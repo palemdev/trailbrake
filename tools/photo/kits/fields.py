@@ -55,28 +55,35 @@ class Fields(Solids):
         self.whole = k.sheets[-1]
 
     def ears(self):
-        """A stand of wheat, 1.1 m wide and as high, its ears at the top."""
+        """A stand of wheat, 1.1 m wide and as high: painted stalks, with ears of a scan at the top."""
         k = self.k
         seen, solid = k.pixels("Foliage002", "Foliage002_2K-JPG_Color.jpg"), k.pixels("Foliage002", "Foliage002_2K-JPG_Opacity.jpg")
         step = len(seen) // 1024
         seen, solid = seen[::step, ::step, :3], solid[::step, ::step, :1]
         out = np.zeros((HALF, HALF, 4), np.float32)
-        plants = [(70, 260), (370, 510), (590, 745), (820, 930)]
-        for i in range(72):
-            left, right = plants[k.rng.integers(4)]
-            tall = int(HALF * k.rng.uniform(0.60, 0.97))
-            wide = max(8, int((right - left) * tall / 960 * 0.75))
-            y = np.linspace(60 / 1024, 0.93, tall) * 1023
-            x = np.linspace(left, right, wide)
-            if k.rng.random() < 0.5:
-                x = x[::-1]
-            at = np.ix_(y.astype(int), x.astype(int))
-            a, c = solid[at], light(seen[at]).mean(-1, keepdims=True)
-            c = coded(c * np.array([1.25, 0.96, 0.50]) * k.rng.uniform(0.50, 1.45) * (0.35 + 0.65 * i / 72) * np.linspace(1.25, 0.45, tall)[:, None, None])
+        plants = [(110, 215), (400, 465), (625, 700), (855, 920)]
+
+        def lay(high, x0, c, a):
             # What goes out at one end comes in at the other, so that no gap is between two pictures.
-            x0, a = (np.arange(wide) + k.rng.integers(HALF)) % HALF, np.clip(a * 1.8, 0, 1)
-            part = out[HALF - tall :, x0]
-            out[HALF - tall :, x0] = np.concatenate([part[..., :3] * (1 - a) + c * a, np.maximum(part[..., 3:], a)], -1)
+            rows, x = slice(HALF - high, HALF - high + len(c)), (np.arange(c.shape[1]) + x0) % HALF
+            part = out[rows, x]
+            out[rows, x] = np.concatenate([part[..., :3] * (1 - a) + c * a, np.maximum(part[..., 3:], a)], -1)
+
+        # Straw so close that it stays a wall from afar, dark between the stalks and at the foot, and short ears above it.
+        for i in range(420):
+            back = i / 420
+            high = int(HALF * k.rng.uniform(0.66, 0.86))
+            shade = k.rng.uniform(0.45, 1.35) * (0.40 + 0.60 * back)
+            wide = k.rng.integers(2, 6)
+            down = np.linspace(1.15, 0.40, high)[:, None, None]
+            lay(high, k.rng.integers(HALF), coded(np.array([0.30, 0.23, 0.12]) * shade * down * np.ones((high, wide, 1))).astype(np.float32), np.ones((high, wide, 1), np.float32))
+            if i % 3 == 0:
+                left, right = plants[k.rng.integers(4)]
+                tall, broad = int(HALF * k.rng.uniform(0.13, 0.19)), k.rng.integers(13, 20)
+                at = np.ix_(np.linspace(150, 520, tall).astype(int), np.linspace(left, right, broad).astype(int))
+                c = light(seen[at]).mean(-1, keepdims=True)
+                c = coded(c * np.array([1.25, 0.96, 0.50]) * shade * 1.5)
+                lay(min(HALF, high + tall - 14), k.rng.integers(HALF), c, np.clip(solid[at] * 1.8, 0, 1))
         empty = out[..., 3:] < 0.05
         out[..., :3] = np.where(empty, out[..., :3].sum((0, 1)) / max((~empty).sum(), 1), out[..., :3])
         return out

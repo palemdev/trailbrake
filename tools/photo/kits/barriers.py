@@ -16,6 +16,9 @@ STACKS = {4: 0.02, 2: 0.03, 1: 0.04}  # how many stacks beside each other, with 
 STEEPEST = 0.14
 FROM_FACE = 0.22  # from a wall's face to the fence on it, as `fence` in game/scenery/src/all/barriers.rs has it
 
+RED = (0.62, 0.16, 0.10)  # what makes red of the white paint
+EACH, SHOW = 12, 3  # of so many stacks, so many are painted, as on the track's own tyre walls
+
 
 def slopes(step):
     most = round(STEEPEST / step)
@@ -25,7 +28,7 @@ def slopes(step):
 # ---- The shapes
 
 # Bands of the sheet, from the top. Each is 4 m long, over the sheet's whole width.
-TREAD, PAINTED, BELT, RAIL, STEEL = (0, 192), (192, 384), (384, 640), (640, 896), (896, 1024)
+TREAD, PAINTED, BELT, SHOWN, STEEL = (0, 192), (192, 384), (384, 640), (640, 896), (896, 1024)
 
 
 def make(k):
@@ -90,7 +93,7 @@ def make(k):
         half, low, high, near, far, cut = 0.15, 0.04, 0.985, -0.008, 0.0, 0.05
         edge = [(-half, low + cut), (-half + cut, low), (half - cut, low), (half, low + cut), (half, high - cut), (half - cut, high), (-half + cut, high), (-half, high - cut)]
         p = np.array([(x, near, z) for x, z in edge])
-        out = [shape(p, np.column_stack([p[:, 0] / 4 + 0.6, at(RAIL, p[:, 2])]), (0, -1, 0.1), 0.97, (1, 1, 1), sheet, 1, [[0, i, i + 1] for i in range(1, 7)])]
+        out = [shape(p, np.column_stack([p[:, 0] / 4 + 0.6, at(STEEL, p[:, 2])]), (0, -1, 0.1), 0.97, (1, 1, 1), sheet, 1, [[0, i, i + 1] for i in range(1, 7)])]
         for i in range(8):
             (a, b), (c, d) = edge[i], edge[(i + 1) % 8]
             out.append(shape([(a, far, b), (c, far, d), (c, near, d), (a, near, b)], np.full((4, 2), (0.3, at(STEEL, 0.5))), unit(np.array([d - b, 0, a - c])), 0.75, (0.8, 0.8, 0.8), sheet, 1, [[0, 1, 2], [0, 2, 3]]))
@@ -102,15 +105,16 @@ def make(k):
     # ---- Tyres
 
     def tyres(count, tilt, dressed, level):
-        """Stacks of five beside each other, before a wall of concrete. `dressed` is "bare", "painted" or "belt"."""
+        """Stacks of five beside each other, before a wall of concrete. `dressed` is "bare", "painted", "belt", or
+        "white" or "red" for a belt with paint on it."""
         k.dice(count * 100 + round(tilt * 100) + 50)
         out, long, each = [], 2 * RADIUS * count, WALL / HIGH
         corners = {0: 10, 1: 7, 2: 5}[level]
-        belted = dressed == "belt"
+        belted = dressed in ("belt", "white", "red")
         for i in range(count):
             x = (2 * i + 1) * RADIUS - long / 2
             foot = tilt * x
-            paint = {"painted": [(1, 1, 1), (1, 1, 1), (0.62, 0.16, 0.10), None], "bare": [None] * 4, "belt": [None] * 4}[dressed][i % 4]
+            paint = [(1, 1, 1), (1, 1, 1), RED, None][i] if dressed == "painted" else None
             old = k.rng.uniform(0.8, 1.5, HIGH)
             turned = k.rng.uniform(0, 1, HIGH)
             for tyre in range(HIGH):
@@ -139,7 +143,7 @@ def make(k):
                     out += lid(middle, foot + WALL - 0.006, colour, band, level)
         if belted:
             x = (-long / 2 - 0.01, long / 2 + 0.01)
-            out += strip(x, [(0.004, 0.05), (0.002, 0.10), (0.002, 0.60), (0.006, 0.645), (0.018, 0.65)][: 5 if level < 2 else 4], at(BELT, np.array([0.02, 0.08, 0.92, 0.97, 0.99])[: 5 if level < 2 else 4]), tilt, 0.13 * count, sees=[0.8, 0.9, 1.0, 1.0, 1.0][: 5 if level < 2 else 4])
+            out += strip(x, [(0.004, 0.05), (0.002, 0.10), (0.002, 0.60), (0.006, 0.645), (0.018, 0.65)][: 5 if level < 2 else 4], at(SHOWN if dressed in ("white", "red") else BELT, np.array([0.02, 0.08, 0.92, 0.97, 0.99])[: 5 if level < 2 else 4]), tilt, 0.13 * count, sees=[0.8, 0.9, 1.0, 1.0, 1.0][: 5 if level < 2 else 4], colour=RED if dressed == "red" else (1, 1, 1))
             if level == 0:
                 for j in range(count):
                     for z in (0.16, 0.54):
@@ -195,7 +199,7 @@ def make(k):
     kinds = {}
     for count, step in STACKS.items():
         for name, tilt in slopes(step):
-            for dressed in ("bare", "painted", "belt") if count == 4 else ("bare", "belt"):
+            for dressed in ("bare", "belt", "white", "red") + (("painted",) if count > 1 else ()):
                 kinds[f"{dressed}_{count}_{name}"] = [tyres(count, tilt, dressed, level) for level in range(3)]
     kinds["door"] = [door(level) for level in range(3)]
     kinds["plate"] = [plate()] * 3
@@ -217,7 +221,7 @@ def linear(seen):
 
 
 def painted(k):
-    """Treads, belt, rail and plain steel, each a band 4 m long. Colours are those of colours.txt."""
+    """Treads and belt, both also painted, and plain steel, each a band 4 m long. Colours are those of colours.txt."""
     from lib.shapes import coded
 
     k.dice(27)
@@ -237,16 +241,6 @@ def painted(k):
     def mix(under, over, share):
         return under * (1 - share[..., None]) + over * share[..., None]
 
-    def runs(high, starts, long):
-        """What the rain has washed down from (row, column) places."""
-        rows, columns = np.arange(high)[:, None], np.arange(wide)[None]
-        got = np.zeros((high, wide))
-        for row, column, much, broad in starts:
-            away = np.abs((columns - column + wide / 2) % wide - wide / 2)
-            down = rows - row
-            got = np.maximum(got, much * np.exp(-(away / broad) ** 2) * np.where(down >= 0, np.exp(-np.maximum(down, 0) / long), np.exp(down / 1.5)))
-        return got
-
     def scrapes(high, count, thick=(0.5, 1.6), least=0):
         """Long flat marks of cars that slid along."""
         got = np.zeros((high, wide))
@@ -257,40 +251,6 @@ def painted(k):
             line = row + along * rng.uniform(-0.03, 0.03)
             got = np.maximum(got, rng.uniform(0.3, 1.0) * np.exp(-((rows - line) / rng.uniform(*thick)) ** 2) * smooth(long / 2 - np.abs(along), 0, 25))
         return got * np.clip(0.7 + noise(rng, high, wide, 1, 5), 0, 1)
-
-    # The rail: zinc gone dull, dirt in its folds, rust where it is bolted and lapped.
-    high = 256
-    rows = np.arange(high)[:, None]
-    band = np.repeat(paint("galvanised", 1.45)[None, None], high, 0).repeat(wide, 1) * scan("steel_painted", high, 2) ** 0.7
-    band = band * (1 + 0.13 * noise(rng, high, wide, 7, 9) + 0.10 * noise(rng, high, wide, 60, 14))[..., None]
-    beam = (rows / high * 3) % 1
-    fold = np.exp(-((beam - 0.5) / 0.09) ** 2) + smooth(np.abs(beam - 0.5), 0.40, 0.5)
-    band = mix(band, paint("earth", 0.8), np.clip(fold * (0.26 + 0.22 * noise(rng, high, wide, 5, 60)), 0, 0.8))
-    starts = []
-    for row in range(3):
-        for column in (256, 768):
-            starts.append(((row + 0.5) * high / 3, column, rng.uniform(0.35, 0.8), rng.uniform(2.5, 5)))
-        for column in (302, 306, 360, 364):
-            starts.append(((row + rng.choice([0.27, 0.73])) * high / 3, column, rng.uniform(0.2, 0.75), rng.uniform(1.5, 3.5)))
-    for _ in range(10):
-        starts.append((rng.uniform(0, high), rng.uniform(0, wide), rng.uniform(0.3, 0.7), rng.uniform(2, 9)))
-    stain = runs(high, starts, 16) * np.clip(0.85 + 0.5 * noise(rng, high, wide, 9, 3), 0, 1.2)
-    # The lap of two beams, with rust along its edge.
-    edge = np.exp(-np.abs(np.arange(wide)[None] - 396) / 3.0) * np.clip(0.5 + 0.6 * noise(rng, high, wide, 12, 3), 0, 1)
-    patch = smooth(noise(rng, high, wide, 16, 34) + 0.45 * noise(rng, high, wide, 2, 4), 1.28, 1.75) * 0.8
-    rust = paint("rust_fresh")[None, None] * scan("rust", high, 2) ** 0.8
-    band = mix(band, rust, np.clip(np.maximum(np.maximum(stain, 0.7 * edge), patch), 0, 0.92))
-    band[:, 395:398] *= 0.45
-    band = mix(band, paint("galvanised", 1.5), 0.55 * scrapes(high, 26))
-    band = mix(band, paint("rubber", 1.4), 0.6 * scrapes(high, 9, (1.5, 5), high * 0.35))
-    band = mix(band, paint("steel_red"), 0.45 * scrapes(high, 3))
-    for row in range(3):
-        for column in (256, 768):
-            away = np.hypot(np.arange(wide)[None] - column, rows - (row + 0.5) * high / 3)
-            band = mix(band, paint("rust_dark", 0.7), 0.8 * smooth(5.5 - away, 0, 1.5))
-            band = mix(band, paint("galvanised", 0.9), smooth(3.4 - away, 0, 1.2))
-    band = mix(band, paint("earth", 1.1), np.broadcast_to(0.45 * smooth(rows, high * 0.80, high), (high, wide)) * np.clip(0.8 + 0.5 * noise(rng, high, wide, 10, 20), 0, 1))
-    out[slice(*RAIL)] = band
 
     # Treads: a band is a whole turn of 2 m, seen from its lower shoulder to the upper one.
     high = 192
@@ -319,12 +279,17 @@ def painted(k):
     belt = mix(belt, paint("earth", 1.0), np.clip(0.08 + 0.06 * noise(rng, high, wide, 40, 25) + 0.30 * smooth(rows, high * 0.6, high), 0, 0.6))
     belt = mix(belt, paint("rubber", 3.6), 0.6 * scrapes(high, 34, (0.6, 3)))
     belt = mix(belt, paint("steel_orange", 0.7), 0.35 * scrapes(high, 3, (1, 4)))
-    for column in np.arange(80, 1024, 159):
-        for row in (0.17, 0.82):
-            away = np.hypot(np.arange(wide)[None] - column, (rows - row * high) * 0.62)
-            belt = mix(belt, paint("rust_old"), 0.8 * smooth(6.5 - away, 0, 2))
-            belt = mix(belt, paint("galvanised", 0.8), smooth(4.0 - away, 0, 1.5))
-    out[slice(*BELT)] = belt
+    # Paint on it, worn off where cars have slid along, and most of all at its lower edge.
+    worn = np.maximum(scrapes(high, 26, (0.8, 5)), smooth(noise(rng, high, wide, 3, 7) + 0.6 * noise(rng, high, wide, 24, 70) + 0.9 * smooth(rows, high * 0.75, high), 1.3, 1.8))
+    white = paint("steel_white", 0.9) * (1 + 0.08 * noise(rng, high, wide, 10, 30))[..., None]
+    white = mix(white, paint("earth"), np.clip(0.16 + 0.12 * noise(rng, high, wide, 30, 25) + 0.30 * smooth(rows, high * 0.55, high), 0, 0.6))
+    for band, seen in ((BELT, belt), (SHOWN, mix(belt, white, 1 - 0.9 * worn))):
+        for column in np.arange(80, 1024, 159):
+            for row in (0.17, 0.82):
+                away = np.hypot(np.arange(wide)[None] - column, (rows - row * high) * 0.62)
+                seen = mix(seen, paint("rust_old"), 0.8 * smooth(6.5 - away, 0, 2))
+                seen = mix(seen, paint("galvanised", 0.8), smooth(4.0 - away, 0, 1.5))
+        out[slice(*band)] = seen
 
     # Posts of zinc.
     high = 128
@@ -466,19 +431,24 @@ def row(land, name, xy, z, way, size=1.0, bright=1.0):
 
 
 def tyre_wall(land, line, boards):
-    """Belts where cars hit it hardest, in its middle, and paint every now and then on both sides of that."""
-    out = []
+    """Belts where cars hit it hardest, in its middle. Some of each `EACH` stacks are painted, or the belt before them, so that one
+    sees from afar how the bend goes."""
+    out, stacks = [], 0
     parts = spread(land, line, STACKS, 2 * RADIUS, 0.015, 0.018)
     for i, (count, number, x, y, z, a, b, scale, off) in enumerate(parts):
-        share = (i + 0.5) / len(parts)
-        # A belt doesn't go round a corner.
+        share, before = (i + 0.5) / len(parts), stacks
+        stacks += count
         d = land.fine_line.query([x, y])[1] / 10
-        seen = any((d - first + 20) % land.length < last - first + 120 for first, last in boards)
-        dressed = "belt" if 0.3 < share < 0.72 and off < 0.03 else "painted" if count == 4 and i % 4 == 1 and not seen else "bare"
-        way, middle = np.array([a, b]), np.array([x, y])
+        behind_board = any((d - first + 20) % land.length < last - first + 120 for first, last in boards)
+        shown = (before + count / 2) % EACH < SHOW + 0.6 and not behind_board
+        # A belt doesn't go round a corner.
+        if 0.3 < share < 0.72 and off < 0.03:
+            dressed = ("red" if before // EACH % 4 == 2 else "white") if shown else "belt"
+        else:
+            dressed = "painted" if shown and count > 1 else "bare"
         if scale < 0.95:
             # No room for a whole stack: the track's own wall ends before that too.
             continue
         name = f"{dressed}_{count}_{'m' if number < 0 else 'p'}{abs(number)}"
-        out.append(row(land, name, middle, z, way, scale, land.rng.uniform(0.92, 1.08)))
+        out.append(row(land, name, np.array([x, y]), z, np.array([a, b]), scale, land.rng.uniform(0.92, 1.08)))
     return out

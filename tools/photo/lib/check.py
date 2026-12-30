@@ -5,6 +5,8 @@ It looks at the shapes themselves, as points some 40 cm apart, and not only at w
 import numpy as np
 from scipy.spatial import cKDTree
 
+from lib.barriers import Barriers
+
 # In m above the ground. What is lower lies on it, and cars go through below what is higher.
 FLAT, OVERHEAD = 0.2, 4.5
 # Grass on grass may be so high before the walls.
@@ -55,16 +57,17 @@ def placed(rows, points_of):
 class Check:
     def __init__(self, land, shapes):
         shapes = list(shapes)
+        self.barriers = Barriers(land, shapes)
         self.land, self.points = land, [points(three) for three in shapes]
         self.reach = np.array([np.hypot(p[:, 0], p[:, 1]).max() for p in self.points])
         self.tall = np.array([p[:, 2].max() for p in self.points])
         # Leaves may reach through a wall's face a little, and what is solid hardly.
         self.spare = np.array([SPARE if ((three[1] or three[0] or three[2])[0]["what"] == 0).any() else SOLID for three in shapes])
         # Upright faces, and points on them 25 cm apart.
-        faces = land.upright
+        faces = land.buildings
         # A track's own wall has only the side that one sees from the road. What is near it is judged by `on_road`.
         middle = (faces[:, 0:2] + faces[:, 2:4]) / 2
-        faces = faces[land.past_walls(middle)[0] > 2.0] if len(faces) else faces
+        faces = faces[land.past_walls(middle, True)[0] > 2.0] if len(faces) else faces
         long = np.hypot(*(faces[:, 2:4] - faces[:, :2]).T)
         count = np.maximum(np.ceil(long / 0.25).astype(int), 1)
         who = np.repeat(np.arange(len(faces)), count)
@@ -82,22 +85,28 @@ class Check:
         self.sight, self.sight_flat = cKDTree(self.looks[:, 1:]), cKDTree(self.looks[:, 1:3])
 
     def wrong(self, rows, stands_in={}):
-        """For each row that mustn't stay its number, how bad it is, and why in words. `stands_in` has the feet of the track's own
-        thing for kinds that take its place."""
-        found, self.stands_in = {}, stands_in
+        """For each row that mustn't stay its number, how bad it is, and why in words. `stands_in` says for kinds that take the
+        place of a thing of the track's own which one that is."""
+        found, self.stands_in = {}, {kind: self.land.own[name] for kind, name in stands_in.items() if name in self.land.own}
+        # A barrier is judged by the track's own one alone. If it is right there, it may stay.
+        sorts = np.array([stands_in.get(int(kind)) if int(kind) not in self.stands_in else None for kind in rows[:, 0]], object)
+        for number, much, why in self.barriers.wrong(rows, sorts):
+            found[number] = (much, why)
+        others = np.flatnonzero(np.equal(sorts, None))
+        rows = rows[others]
         for part in (self.on_road, self.in_wall, self.before_camera):
             for number, much, why in part(rows):
-                found.setdefault(number, (much, why))
+                found.setdefault(others[number], (much, why))
         return [(number, *found[number]) for number in sorted(found)]
 
     def on_road(self, rows):
         land, reach = self.land, self.reach[rows[:, 0].astype(int)] * rows[:, 5]
-        near = np.flatnonzero(land.past_walls(rows[:, 1:3])[0] < reach)
+        near = np.flatnonzero(land.past_walls(rows[:, 1:3], True)[0] < reach)
         if not len(near):
             return
         for part in np.array_split(near, len(near) // 4000 + 1):
             p, whose = placed(rows[part], self.points)
-            behind, at, _ = land.past_walls(p[:, :2])
+            behind, at, _ = land.past_walls(p[:, :2], True)
             inside = behind < 0
             p, whose, behind, at = p[inside], whose[inside], behind[inside], at[inside]
             across = ((p[:, :2] - land.middle[at]) * land.left[at]).sum(-1)
@@ -173,5 +182,5 @@ class Check:
 
 def where(land, xy):
     """A place in words."""
-    behind, at, left = (one[0] for one in land.past_walls(np.asarray(xy).reshape(1, 2)))
+    behind, at, left = (one[0] for one in land.past_walls(np.asarray(xy).reshape(1, 2), True))
     return f"at {at} m, {abs(behind):.1f} m {'behind' if behind > 0 else 'before'} the {'left' if left else 'right'} wall (x {xy[0]:.1f}, y {xy[1]:.1f})"

@@ -88,12 +88,13 @@ def undergrowth(land):
     return [under, land.rows(low("litter")[0], spots, rng.uniform(0.8, 1.2, len(spots)), 0.0, bright=(0.8, 1.1))]
 
 
-def lawn(land, furthest=34, even=None, most=None):
+def lawn(land, furthest=34, even=None, most=None, word="lawn"):
     """Squares of 2 m, and of 1 m where those don't fit, on all grass that a car can get to, up to `furthest` m from the middle and
     behind no wall. A square is level, so on a slope one edge of it floats. Where the land rises more than `even` m for each m there
-    are only small ones, and none where it is more than `most`."""
+    are only small ones, and none where it is more than `most`. With `word` "thinning" they have a cheaper shape from 15 m on, and the
+    places file says THIN_OUT = ("grass/thinning_*",)."""
     rng, road, ground = land.rng, land.road, land.ground
-    kinds = land.kinds("grass/lawn_")
+    kinds = land.kinds(f"grass/{word}_")
     is_grass = ground[..., 3] == 2
     steep = np.hypot(np.gradient(ground[..., 2], 0.5, axis=1), np.gradient(ground[..., 2], axis=0)) if even or most else np.zeros(is_grass.shape)
     # Every half metre across. Around it too, since a square has a size.

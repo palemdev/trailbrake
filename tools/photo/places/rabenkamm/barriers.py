@@ -3,7 +3,7 @@ from kits.barriers import lay
 
 KITS = ("barriers",)
 # Doors in the fences: m along the track, and which side.
-GATES = ()
+GATES = ((127, -1),)
 
 
 def place(land):

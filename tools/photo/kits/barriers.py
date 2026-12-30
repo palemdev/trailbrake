@@ -108,7 +108,7 @@ def make(k):
                 points = beam(level < 2) * (1, each - 0.012) + (0, low)
                 share = (points[:, 1] - 0.02) / 0.98
                 # The sky reaches the crests, and little of it the folds.
-                sees = 0.97 - 5.5 * points[:, 0] - 0.12 * (1 - share)
+                sees = 1.0 - 4.0 * points[:, 0]
                 out += strip((a, b), points, at(RAIL, share), tilt, shift + (a + half) / 4, sees=sees)
                 if level < 2:
                     back = points[::-1] + (0.004, 0)
@@ -181,7 +181,7 @@ def make(k):
         half, out, edge = long / 2, [], 0.02 if level < 2 else 0.0
         starts = np.arange(-half, half, 4.0)
         body = [(0, -0.4), (0, 0.0), (0, 0.12), (0, WALL - edge), (edge, WALL)] if edge else [(0, -0.4), (0, 0.0), (0, 0.12), (0, WALL)]
-        sees = [0.35, 0.45, 0.72, 0.95, 0.97][: len(body)]
+        sees = [0.5, 0.6, 0.93, 1.0, 1.0][: len(body)]
         for start in starts if level < 2 else starts[:1]:
             end = min(start + 4.0, half) if level < 2 else half
             seam = 0.006 if level == 0 else 0.0
@@ -189,7 +189,7 @@ def make(k):
             move = lambda points: [(y + behind, z) for y, z in points]
             out += strip(x, move(body), at(BLOCK, np.array([z for _, z in body])), tilt, shift, sees=sees)
             top = [(edge, WALL), (DEEP - edge, WALL)]
-            out += strip(x, move(top), at(BLOCK, np.array([0.62, 0.30])), tilt, shift + 0.3, (1.05, 1.03, 1.0), 0.97)
+            out += strip(x, move(top), at(BLOCK, np.array([0.62, 0.30])), tilt, shift + 0.3, (1, 1, 1), 1.0)
             back = [(DEEP - edge, WALL), (DEEP, WALL - edge), (DEEP, -0.4)] if edge else [(DEEP, WALL), (DEEP, -0.4)]
             out += strip(x, move(back), at(BLOCK, np.array([0.66, 0.64, 0.02][-len(back):])), tilt, shift + 0.6, (0.9, 0.9, 0.9), 0.75)
             for at_x, way in ((x[0], -1), (x[1], 1)):
@@ -236,7 +236,7 @@ def make(k):
             x = (2 * i + 1) * RADIUS - long / 2
             foot = tilt * x
             paint = {"painted": [(1, 1, 1), (1, 1, 1), (0.62, 0.16, 0.10), None], "bare": [None] * 4, "belt": [None] * 4}[dressed][i % 4]
-            old = k.rng.uniform(0.75, 1.35, HIGH)
+            old = k.rng.uniform(0.8, 1.5, HIGH)
             turned = k.rng.uniform(0, 1, HIGH)
             for tyre in range(HIGH):
                 if belted and level == 2 and tyre in (1, 2):
@@ -246,7 +246,7 @@ def make(k):
                 middle = np.array([x, RADIUS + (0.024 if belted else 0.0)]) + shift
                 band, colour = (PAINTED, np.array(paint)) if paint else (TREAD, np.full(3, old[tyre]))
                 low = foot + tyre * each
-                profile = {0: [(0.80, 0.03), (0.95, 0.12), (1.0, 0.30), (1.0, 0.70), (0.95, 0.88), (0.80, 0.97)], 1: [(0.88, 0.02), (1.0, 0.25), (1.0, 0.75), (0.88, 0.98)], 2: [(0.985, 0.0), (0.985, 1.0)]}[level]
+                profile = {0: [(0.80, 0.03), (0.95, 0.12), (1.0, 0.30), (1.0, 0.70), (0.95, 0.88), (0.80, 0.97)], 1: [(0.88, 0.02), (1.0, 0.25), (1.0, 0.75), (0.88, 0.98)], 2: [(0.90, 0.0), (1.0, 0.5), (0.90, 1.0)]}[level]
                 q = np.pi * (np.linspace(0, 1, corners + 1) * 1.08 - 0.54)
                 way = np.column_stack([np.sin(q), -np.cos(q)])
                 p, uv, n, seen = [], [], [], []
@@ -254,9 +254,9 @@ def make(k):
                     for j in range(corners + 1):
                         p.append([*(middle + way[j] * r * RADIUS), low + z * each])
                         uv.append([turned[tyre] + j / corners * 0.5, at(band, 0.03 + 0.94 * z)])
-                        n.append([*way[j], (z - 0.5) * (1.6 if level < 2 else 0.0)])
+                        n.append([*way[j], (z - 0.5) * 1.6])
                         # Between two stacks it is dark.
-                        seen.append([(0.30 + 0.65 * np.cos(q[j]) ** 1.0 if np.cos(q[j]) > 0 else 0.25) * (0.75 + 0.05 * tyre)])
+                        seen.append([(0.35 + 0.65 * np.sqrt(np.cos(q[j])) if np.cos(q[j]) > 0 else 0.3) * (0.8 + 0.05 * tyre)])
                 wide = corners + 1
                 t = [w for a in range(len(profile) - 1) for j in range(corners) for w in ([a * wide + j, a * wide + j + 1, (a + 1) * wide + j + 1], [a * wide + j, (a + 1) * wide + j + 1, (a + 1) * wide + j])]
                 out.append(shape(p, uv, unit(np.array(n)), np.clip(seen, 0.12, 1), colour, sheet, 1, t))
@@ -264,7 +264,7 @@ def make(k):
                     out += lid(middle, foot + WALL - 0.006, colour, band, level)
         if belted:
             x = (-long / 2 - 0.01, long / 2 + 0.01)
-            out += strip(x, [(0.004, 0.05), (0.002, 0.10), (0.002, 0.60), (0.006, 0.645), (0.018, 0.65)][: 5 if level < 2 else 4], at(BELT, np.array([0.02, 0.08, 0.92, 0.97, 0.99])[: 5 if level < 2 else 4]), tilt, 0.13 * count, sees=[0.5, 0.6, 0.92, 0.95, 0.95][: 5 if level < 2 else 4])
+            out += strip(x, [(0.004, 0.05), (0.002, 0.10), (0.002, 0.60), (0.006, 0.645), (0.018, 0.65)][: 5 if level < 2 else 4], at(BELT, np.array([0.02, 0.08, 0.92, 0.97, 0.99])[: 5 if level < 2 else 4]), tilt, 0.13 * count, sees=[0.8, 0.9, 1.0, 1.0, 1.0][: 5 if level < 2 else 4])
             if level == 0:
                 for j in range(count):
                     for z in (0.16, 0.54):
@@ -277,7 +277,7 @@ def make(k):
         count = 14 if level < 2 else 8
         q = np.arange(count + 1) * 2 * np.pi / count
         ring = np.column_stack([np.cos(q), np.sin(q)])
-        rings = [(0.98 if level == 2 else 0.80, 0.0), (0.58, 0.004)] if level else [(0.80, 0.0), (0.70, 0.008), (0.58, 0.0)]
+        rings = [(0.90 if level == 2 else 0.80, 0.0), (0.58, 0.004)] if level else [(0.80, 0.0), (0.70, 0.008), (0.58, 0.0)]
         p = np.vstack([np.column_stack([middle + ring * r * RADIUS, np.full(count + 1, z + up)]) for r, up in rings])
         uv = np.vstack([np.column_stack([q / np.pi / 2, np.full(count + 1, at(band, share))]) for share in np.linspace(0.98, 0.90, len(rings))])
         wide = count + 1
@@ -327,7 +327,7 @@ def make(k):
                 out += block((0.44, 0.64), (-0.045, -0.02), (1.02, 1.07), tilt) + block((0.50, 0.55), (-0.055, -0.045), (0.94, 1.03), tilt, (1.6, 1.2, 0.5))
             p = [(-0.2, -0.03, 1.30), (0.2, -0.03, 1.30), (0.2, -0.03, 1.55), (-0.2, -0.03, 1.55)]
             for order, way in ((p, -1), (p[::-1], 1)):
-                out.append(shape([(a, b, c + tilt * a) for a, b, c in order], [[0, 0.2], [0.2, 0.2], [0.2, 0], [0, 0]], (0, way, 0), 0.85, k.colour("steel_white", 0.8), steel, 1, [[0, 1, 2], [0, 2, 3]]))
+                out.append(shape([(a, b + 0.003 * way, c + tilt * a) for a, b, c in order], [[0, 0.2], [0.2, 0.2], [0.2, 0], [0, 0]], (0, way, 0), 0.85, k.colour("steel_white", 0.8), steel, 1, [[0, 1, 2], [0, 2, 3]]))
         return together(out)
 
     def pole(a, b, tilt, thick, colour, sides, number=None):
@@ -425,11 +425,11 @@ def painted(k):
     # The rail: zinc gone dull, dirt in its folds, rust where it is bolted and lapped.
     high = 256
     rows = np.arange(high)[:, None]
-    band = np.repeat(paint("galvanised")[None, None], high, 0).repeat(wide, 1) * scan("steel_painted", high, 2) ** 0.7
+    band = np.repeat(paint("galvanised", 1.45)[None, None], high, 0).repeat(wide, 1) * scan("steel_painted", high, 2) ** 0.7
     band = band * (1 + 0.13 * noise(rng, high, wide, 7, 9) + 0.10 * noise(rng, high, wide, 60, 14))[..., None]
     beam = (rows / high * 3) % 1
     fold = np.exp(-((beam - 0.5) / 0.09) ** 2) + smooth(np.abs(beam - 0.5), 0.40, 0.5)
-    band = mix(band, paint("earth", 0.8), np.clip(fold * (0.42 + 0.25 * noise(rng, high, wide, 5, 60)), 0, 0.8))
+    band = mix(band, paint("earth", 0.8), np.clip(fold * (0.26 + 0.22 * noise(rng, high, wide, 5, 60)), 0, 0.8))
     starts = []
     for row in range(3):
         for column in (256, 768):
@@ -441,7 +441,7 @@ def painted(k):
     stain = runs(high, starts, 16) * np.clip(0.85 + 0.5 * noise(rng, high, wide, 9, 3), 0, 1.2)
     # The lap of two beams, with rust along its edge.
     edge = np.exp(-np.abs(np.arange(wide)[None] - 396) / 3.0) * np.clip(0.5 + 0.6 * noise(rng, high, wide, 12, 3), 0, 1)
-    patch = smooth(noise(rng, high, wide, 16, 34) + 0.35 * noise(rng, high, wide, 3, 4), 1.02, 1.42) * 0.85
+    patch = smooth(noise(rng, high, wide, 16, 34) + 0.45 * noise(rng, high, wide, 2, 4), 1.28, 1.75) * 0.8
     rust = paint("rust_fresh")[None, None] * scan("rust", high, 2) ** 0.8
     band = mix(band, rust, np.clip(np.maximum(np.maximum(stain, 0.7 * edge), patch), 0, 0.92))
     band[:, 395:398] *= 0.45
@@ -457,12 +457,13 @@ def painted(k):
     out[slice(*RAIL)] = band
 
     # Concrete, with a blue band along its top.
-    concrete = paint("concrete", 1.05) * scan("concrete_stained", high, 2)
+    # Between the table's concrete, which is that of a warm scan, and grey: so it goes with the game's own.
+    concrete = (0.75 * paint("concrete") + 0.75 * paint("steel_grey")) * scan("concrete_stained", high, 2)
     concrete = concrete * (1 + 0.12 * noise(rng, high, wide, 40, 110))[..., None]
     streaks = np.clip(noise(rng, high, wide, 90, 5) - 0.35, 0, 1) * smooth(rows, high * 0.28, high * 0.42)
     concrete = concrete * (1 - 0.38 * streaks * (1 - 0.6 * rows / high))[..., None]
-    blue = paint("steel_blue", 1.25) * (scan("concrete_stained", high, 2) ** 0.55) * (1 + 0.12 * noise(rng, high, wide, 20, 40))[..., None]
-    whole = smooth(noise(rng, high, wide, 5, 8) + 0.55 * noise(rng, high, wide, 30, 60), 1.30, 1.12)
+    blue = paint("steel_blue", 1.3) * (scan("concrete_stained", high, 2) ** 0.55) * (1 + 0.12 * noise(rng, high, wide, 20, 40))[..., None]
+    whole = smooth(noise(rng, high, wide, 3, 5) + 0.7 * noise(rng, high, wide, 30, 70), 1.75, 1.45)
     # Its edges have lost more of it.
     rim = np.minimum(rows, high * 0.30 - rows)
     is_blue = smooth(rim + 5 * noise(rng, high, wide, 2, 9), 0.0, 2.5) * whole
@@ -487,20 +488,20 @@ def painted(k):
     letters = np.exp(-((np.abs(share - 0.5) - 0.40) / 0.012) ** 2)
     relief = 1 - 0.62 * np.clip(grooves + 0.75 * sipes, 0, 1) + 0.25 * letters
     # The one above and the one below keep the light away.
-    gap = 0.25 + 0.75 * smooth(0.5 - np.abs(share - 0.5), 0.0, 0.11)
+    gap = 0.12 + 0.88 * smooth(0.5 - np.abs(share - 0.5), 0.0, 0.15)
     dust = np.clip(0.35 + 0.35 * noise(rng, high, wide, 14, 40) + 0.5 * (np.abs(share - 0.5) > 0.3), 0, 0.8)
     rubber = mix(paint("rubber", 1.15) * scan("rubber_old", high, 2), paint("earth", 0.9), 0.30 * dust)
     out[slice(*TREAD)] = rubber * (relief * gap)[..., None]
-    white = paint("steel_white", 0.95) * (1 + 0.10 * noise(rng, high, wide, 8, 20))[..., None]
-    worn = smooth(noise(rng, high, wide, 4, 6) + 0.7 * noise(rng, high, wide, 20, 50) - 0.45 * grooves, 0.95, 0.60)
-    dirty = mix(white, paint("earth"), np.clip(0.22 + 0.25 * noise(rng, high, wide, 12, 8), 0, 0.7))
+    white = paint("steel_white", 0.85) * (1 + 0.10 * noise(rng, high, wide, 8, 20))[..., None]
+    worn = smooth(noise(rng, high, wide, 2, 3) + 0.8 * noise(rng, high, wide, 20, 60) - 0.4 * grooves, 1.7, 1.2)
+    dirty = mix(white, paint("earth"), np.clip(0.32 + 0.22 * noise(rng, high, wide, 12, 30), 0, 0.7))
     out[slice(*PAINTED)] = mix(rubber * relief[..., None], dirty * (0.5 + 0.5 * relief)[..., None], worn * 0.94) * gap[..., None]
 
     # The belt: black rubber gone grey, with scuffs and bolts.
     high = 256
     rows = np.arange(high)[:, None]
     belt = paint("rubber", 1.45) * scan("rubber_old", high, 1) ** 0.8 * (1 + 0.15 * noise(rng, high, wide, 25, 60))[..., None]
-    belt = mix(belt, paint("earth", 1.0), np.clip(0.16 + 0.20 * noise(rng, high, wide, 40, 25) + 0.35 * smooth(rows, high * 0.6, high), 0, 0.6))
+    belt = mix(belt, paint("earth", 1.0), np.clip(0.22 + 0.10 * noise(rng, high, wide, 40, 25) + 0.35 * smooth(rows, high * 0.6, high), 0, 0.6))
     belt = mix(belt, paint("rubber", 3.6), 0.6 * scrapes(high, 34, (0.6, 3)))
     belt = mix(belt, paint("steel_orange", 0.7), 0.35 * scrapes(high, 3, (1, 4)))
     for column in np.arange(80, 1024, 159):
@@ -512,8 +513,8 @@ def painted(k):
 
     # Posts of zinc.
     high = 64
-    post = paint("galvanised", 0.85) * scan("steel_painted", high, 2) ** 0.8 * (1 + 0.14 * noise(rng, high, wide, 12, 12))[..., None]
-    post = mix(post, paint("rust_fresh"), 0.8 * smooth(noise(rng, high, wide, 10, 14), 0.75, 1.3))
+    post = paint("galvanised", 1.2) * scan("steel_painted", high, 2) ** 0.8 * (1 + 0.14 * noise(rng, high, wide, 12, 12))[..., None]
+    post = mix(post, paint("rust_fresh"), 0.8 * smooth(noise(rng, high, wide, 8, 14), 1.1, 1.7))
     out[slice(*STEEL)] = post
     return k.add_sheet(coded(np.clip(out, 0.004, 0.75)).astype(np.float32))
 

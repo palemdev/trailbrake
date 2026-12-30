@@ -270,6 +270,27 @@ fn small_solid_things_keep_their_near_shape_for_longer() {
     assert!(!nearest(0.0, 3.0) && nearest(5.0, 3.0) && !nearest(5.0, 12.0));
 }
 
+/// Two shapes of one house have many walls in the same plane. While both are there, the next one is a little further away and as much
+/// larger, or they would flicker. A tree's leaves lie nowhere twice.
+#[test]
+fn a_solid_shape_that_comes_stands_behind_the_one_that_goes() {
+    let further = |least: f64, ahead: f64| {
+        let mut viewer = on_scenery();
+        viewer.set_quality(Quality::Photo);
+        let mut all = woods(&[]);
+        let hut = Kind { meshes: [Some(NEAR), Some(MIDDLE), Some(FAR)], height: 6.0, reach: 3.0, least, ends: false };
+        all.add_photo(&[hut], &[Tree { kind: 0, foot: vec3(ahead, 0.0, 0.0), turn: 0.4, size: 1.0, tint: [1.0; 3], front: None }], true);
+        viewer.set_woods(all);
+        let seen: Vec<Draw> = leaves(&look(&mut viewer, &at_rest(), FRAME)).into_iter().filter(|draw| draw.flags & Draw::UNSEEN == 0).collect();
+        let one = |mesh: Mesh| seen.iter().find(|draw| draw.mesh == mesh).map(|draw| draw.transform);
+        let (Some(goes), Some(comes)) = (one(NEAR), one(MIDDLE)) else { return None };
+        // The same for its place and its size, as seen from the camera.
+        Some([0, 12].map(|i| comes[i] / goes[i]))
+    };
+    let both = |least: f64| (20..200).find_map(|i| further(least, 0.1 * i as f64)).unwrap();
+    assert!(both(5.0).iter().all(|more| (1.0002..1.001).contains(more)) && both(0.0) == [1.0; 2]);
+}
+
 /// One sees a window from before its wall and from beside it, also in the mirror, but not from behind, and it throws no shadow. Turned
 /// round, or without a wall, all of it is the other way.
 #[test]

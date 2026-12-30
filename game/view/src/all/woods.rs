@@ -89,9 +89,12 @@ impl Grown {
         Grown { tree: *tree, height, radius: (0.25 * height * height + reach * reach).sqrt(), axes }
     }
 
-    /// `place` is that of its foot from the camera.
-    fn transform(&self, place: Vec3) -> [f32; 16] {
-        let [x, y, z] = self.axes;
+    /// `place` is that of its foot from the camera. `is_behind` puts it a little further away and makes it as much larger, which
+    /// looks the same.
+    fn transform(&self, place: Vec3, is_behind: bool) -> [f32; 16] {
+        let more = if is_behind { FURTHER } else { 1.0 };
+        let [x, y, z] = self.axes.map(|axis| axis.map(|part| part * more as f32));
+        let place = place * more;
         [x[0], x[1], x[2], x[3], y[0], y[1], y[2], y[3], z[0], z[1], z[2], z[3], place.x as f32, place.y as f32, place.z as f32, 1.0]
     }
 }
@@ -245,6 +248,10 @@ impl Detail {
         }
     }
 }
+
+/// While one shape of something solid fades into the next, both are there, and many of their walls lie in the same plane. The next
+/// one stands so many times as far away, or else they would flicker.
+const FURTHER: f64 = 1.0005;
 
 /// So many of the nearest trees are drawn before the others, whatever their kinds, and then all up to the second number.
 /// What is in front hides much of the rest, and equal ones are still drawn at once.
@@ -427,9 +434,10 @@ pub(super) fn draws(
     for (number, one) in order.iter().filter_map(|&(_, i)| shown.get(i)).enumerate() {
         let &Shown { kind, flags, shape, faded, .. } = one;
         let row = if number < FIRST { 0 } else if number < SECOND { 1 } else { 2 };
-        let mut add = |shape: usize, solid: f64, flags: u32| {
-            if let Some(mesh) = kind.meshes[shape] {
-                parts.push(Part { slot: (row * DISTANCES + shape) * kinds + one.grown.tree.kind, one, mesh, solid: solid as f32, flags });
+        let mut add = |to: usize, solid: f64, flags: u32| {
+            if let Some(mesh) = kind.meshes[to] {
+                let is_behind = to != shape && kind.least > 0.0;
+                parts.push(Part { slot: (row * DISTANCES + to) * kinds + one.grown.tree.kind, one, mesh, solid: solid as f32, flags, is_behind });
             }
         };
         if shape + 1 < DISTANCES && kind.meshes[shape + 1].is_none() {
@@ -451,7 +459,7 @@ pub(super) fn draws(
     draws.extend(in_slots(&parts, 3 * DISTANCES * kinds).iter().filter_map(|&i| parts.get(i)).map(|part| {
         let [red, green, blue] = part.one.grown.tree.tint;
         let tint = [red as f32, green as f32, blue as f32, part.solid];
-        Draw { flags: part.flags | Draw::LEAVES, ..Draw::new(part.mesh, part.one.grown.transform(part.one.place), tint) }
+        Draw { flags: part.flags | Draw::LEAVES, ..Draw::new(part.mesh, part.one.grown.transform(part.one.place, part.is_behind), tint) }
     }));
 }
 
@@ -462,6 +470,7 @@ struct Part<'a> {
     mesh: Mesh,
     solid: f32,
     flags: u32,
+    is_behind: bool,
 }
 
 /// The numbers of the `parts` from the first of so many slots to the last, and in each slot in their order here.

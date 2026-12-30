@@ -83,6 +83,7 @@ pub(super) fn sea(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
     let middle = vec3(0.5 * (land.x + end_x), 0.5 * (land.y + end_y), 0.0);
     let mut water = Builder::new();
     disc(&mut water, middle, &[0.0, 300.0, 1000.0, 3000.0, 8000.0, FAR], WATER);
+    water.from_shores(shores);
     water.finish_flat(pieces);
     // A little below the scenery's own land, whose corners are further away than this.
     let mut far_land = Builder::new();

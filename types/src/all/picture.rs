@@ -36,7 +36,8 @@ pub struct Vertex {
     /// Bits 0 to 7 are the `Material`, which is the same at all corners of a triangle. Bits 8 to 15 say how much of the
     /// sky the surface sees: 255 is all of it. `Finish::vertex` fills these in. Bits 16 to 23 are the sheet of leaves. On
     /// anything else, they are a second `Material` that lies over the first one, the same at all corners of a triangle,
-    /// and bits 24 to 31 say how much of it there is, up to 255. `under` fills these in.
+    /// and bits 24 to 31 say how much of it there is, up to 255. `under` fills these in. On what isn't ground, while those are 0,
+    /// bits 16 to 23 are the `Finish::scan`.
     pub surface: u32,
 }
 
@@ -151,6 +152,8 @@ impl Images {
     pub const ALL: [Images; 6] = [Images::Colour, Images::Normal, Images::Sheet, Images::Pools, Images::Sky, Images::Plants];
     /// The number of the first sheet of `Plants` in `Vertex::on_sheet`.
     pub const PLANTS: u32 = 128;
+    /// Those layers of `Plants` that are surfaces and can lie on walls. `tools/photo/surfaces.txt` names them.
+    pub const SCANS: std::ops::Range<u8> = 12..60;
 }
 
 /// How a surface looks.
@@ -160,12 +163,21 @@ pub struct Finish {
     pub colour: [f64; 3],
     /// How much of the sky the surface sees, 0 to 1. The sun doesn't count here.
     pub open: f64,
+    /// The scan that `Quality::Photo` lays over it, one of `Images::SCANS`, or 0 for none. No other quality looks at it.
+    pub scan: u8,
 }
 
 impl Finish {
     /// In the open.
     pub const fn new(material: Material, colour: [f64; 3]) -> Finish {
-        Finish { material, colour, open: 1.0 }
+        Finish { material, colour, open: 1.0, scan: 0 }
+    }
+
+    /// With this scan, for walls, roofs and all else that stands still and isn't ground. It has to be the same at all corners of a
+    /// triangle. Where on the scan a point is, the shader works out from its place in the world and the triangle's normal, so
+    /// `Vertex::place` stays free.
+    pub const fn scanned(self, scan: u8) -> Finish {
+        Finish { scan, ..self }
     }
 
     /// With each part of the colour times `by`.
@@ -192,7 +204,7 @@ impl Finish {
             colour: [self.colour[0] as f32, self.colour[1] as f32, self.colour[2] as f32],
             place: [0.0; 2],
             packed_normal: packed(normal),
-            surface: self.material as u32 | open << 8,
+            surface: self.material as u32 | open << 8 | (self.scan as u32) << 16,
         }
     }
 }
@@ -343,6 +355,12 @@ pub struct Light {
     pub inside: f32,
     /// 1: with `Quality::Photo`, the sky and its light are those of `Images::Sky`, and all other light is made for them.
     pub photo: f32,
+    /// The camera's place in the world in m, by which scans lie on walls.
+    pub place: [f32; 3],
+    /// 1 if `Images::SCANS` are surfaces. At 0, sheets with holes may be there, and none is on a wall.
+    pub scans: f32,
+    /// How many m of the road each of the first eight sheets of `Images::Plants` shows, one after another. 0 if they aren't there.
+    pub wear: f32,
     /// While it rains: the time in s, above 0, by which drops fall on the road and on the glass of the first of `cars`, its
     /// speed in m/s, the x of its windscreen's foot, in its axes in `cars`, and 1 if it has a wiper. All 0 without rain.
     pub rain: [f32; 4],
@@ -390,6 +408,9 @@ impl Light {
         stars: 0.0,
         inside: 0.0,
         photo: 0.0,
+        place: [0.0; 3],
+        scans: 0.0,
+        wear: 0.0,
         rain: [0.0; 4],
     };
 }

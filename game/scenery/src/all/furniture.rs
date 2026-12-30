@@ -135,8 +135,10 @@ pub(super) fn start(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
         });
         builder.face(&ring, LAMP);
     }
+    let from = pieces.len();
     builder.finish(pieces);
     pictures.finish_sheet(pieces);
+    super::mark(pieces, from, super::Part::STANDS, false);
 
     let mut builder = Builder::new();
     for number in 0..20 {

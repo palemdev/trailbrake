@@ -317,9 +317,10 @@ typedef struct TbFrameBlock {
     float lamps[4];
     float pools[4];      // the last is the lanterns' shine
     float pool_place[4]; // the last is the stars'
-    float inside[4];     // the first one counts. The second one is 1 if there is a photographed sky
+    float inside[4];     // the first one counts. The second one is 1 if there is a photographed sky, and the third TbLight.wear
     float rain[4];
-    float spare[52]; // see the assertion in gfx_pipeline.c
+    float place[4];      // the camera's in the world, and TbLight.scans
+    float spare[48]; // see the assertion in gfx_pipeline.c
 } TbFrameBlock;
 
 typedef enum TbPipeline {
@@ -475,6 +476,7 @@ int32_t tb_gfx_upload_begin(VkDeviceSize size, TbContext **out); // starts recor
 int32_t tb_gfx_upload_submit(TbContext *upload);
 
 #define TB_IMAGES_BINDING 2u // of the first kind, in frame_layout
+#define TB_SCANS_BINDING (TB_IMAGES_BINDING + TB_IMAGE_KINDS) // TB_IMAGES_PLANTS again, with the sharp sampler
 int32_t tb_gfx_images_init(void);
 void tb_gfx_images_shutdown(void);
 uint32_t tb_gfx_images_mask(void); // bit i: there are images of kind i

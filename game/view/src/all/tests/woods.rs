@@ -11,11 +11,11 @@ const BUSH: Mesh = Mesh(70);
 /// A tree of 12 m and a bush of 1 m.
 fn woods(trees: &[(usize, Vec3)]) -> Woods {
     let kinds = vec![
-        Kind { meshes: [Some(NEAR), Some(MIDDLE), Some(FAR)], height: 12.0, reach: 3.0 },
-        Kind { meshes: [Some(BUSH), Some(Mesh(71)), None], height: 1.0, reach: 1.0 },
+        Kind { meshes: [Some(NEAR), Some(MIDDLE), Some(FAR)], height: 12.0, reach: 3.0, least: 0.0 },
+        Kind { meshes: [Some(BUSH), Some(Mesh(71)), None], height: 1.0, reach: 1.0, least: 0.0 },
     ];
     let tree = |&(kind, foot): &(usize, Vec3)| Tree { kind, foot, turn: 0.4, size: 1.0, tint: [0.9, 1.0, 1.1] };
-    Woods { kinds, trees: trees.iter().map(tree).collect(), photo: Default::default() }
+    Woods { kinds, trees: trees.iter().map(tree).collect(), photo: Default::default(), left_out: 0 }
 }
 
 fn leaves(picture: &Picture) -> Vec<Draw> {
@@ -192,7 +192,7 @@ fn the_inside_of_a_forest_is_only_drawn_from_above() {
     let mut viewer = on_scenery();
     viewer.set_quality(Quality::Photo);
     let mut all = woods(&[]);
-    let inside = Kind { meshes: [None, None, Some(FAR)], height: 16.0, reach: 9.0 };
+    let inside = Kind { meshes: [None, None, Some(FAR)], height: 16.0, reach: 9.0, least: 0.0 };
     all.add_photo(&[inside], &[Tree { kind: 0, foot: vec3(60.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], true);
     viewer.set_woods(all);
     let mut solid = |height: f64| {
@@ -211,7 +211,7 @@ fn the_inside_of_a_forest_is_only_drawn_from_above() {
 fn a_lawn_ends_far_away_and_slowly() {
     let mut viewer = on_scenery();
     viewer.set_quality(Quality::Photo);
-    let lawn = Kind { meshes: [Some(NEAR), Some(MIDDLE), None], height: 0.14, reach: 1.4 };
+    let lawn = Kind { meshes: [Some(NEAR), Some(MIDDLE), None], height: 0.14, reach: 1.4, least: 0.0 };
     let mut solid = |ahead: f64| {
         let mut all = woods(&[]);
         all.add_photo(&[lawn], &[Tree { kind: 0, foot: vec3(ahead, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], true);

@@ -8,7 +8,7 @@ import numpy as np
 
 SURFACES = True
 # What the kits bring anew. Each goes from the track's own scene as soon as something of it is placed.
-REPLACES = ("people", "rails", "tyres", "fences", "stands")
+REPLACES = ("people", "rails", "tyres", "fences", "stands", "chapel", "vines")
 
 # In m of the lap: from before Kamm to Absturz, where the owner wants the view.
 # From Absturz on only the side of the infield is open, where its slope and the village are.

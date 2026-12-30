@@ -509,7 +509,7 @@ static void test_arguments(void) {
     for (size_t i = 0; i < COUNT(bad_sides); i++) {
         CHECK(tb_images_set(TB_IMAGES_SHEET, bad_sides[i], 2, blocks, sizeof blocks) == TB_ERR_ARGUMENT);
     }
-    CHECK(tb_images_set(TB_IMAGES_SHEET, 4, 65, garbage(), 65 * 3 * 16) == TB_ERR_ARGUMENT);
+    CHECK(tb_images_set(TB_IMAGES_SHEET, 4, 129, garbage(), 129 * 3 * 16) == TB_ERR_ARGUMENT);
     CHECK(tb_images_set(TB_IMAGES_SHEET, 4, UINT32_MAX, garbage(), SIZE_MAX) == TB_ERR_ARGUMENT);
     vertices[2].colour[2] = INFINITY;
     CHECK(tb_mesh_create(vertices, 3, indices, 3) == TB_ERR_ARGUMENT);

@@ -34,7 +34,7 @@ typedef struct {
     float wet[4], puddles[TB_PUDDLES][4], puddle_depths[TB_PUDDLES];
     float lamps[4], pools[4], pool_place[4], inside[4], rain[4];
 } Block;
-// In the order of `Frame` in light.glsl, as `TbFrameBlock` is. The compiler can't compare them, so shaders.py --check does.
+// In the order of `Frame` in light.glsl, as `TbFrameBlock` is. The compiler can't compare them. shaders.py --check compares the names, not the sizes.
 _Static_assert(offsetof(Block, wet) == 816 && offsetof(Block, lamps) == offsetof(Block, wet) + 176 && sizeof(Block) == offsetof(Block, wet) + 256, "uniform block layout");
 enum { P_MESH, P_GHOST_DEPTH, P_GHOST, P_GLASS, P_LINE, P_LEAVES, P_MAP, P_MAP_LEAVES, P_SCREEN, P_QUAD, P_CANVAS, P_COUNT };
 static struct {

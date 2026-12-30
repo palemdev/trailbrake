@@ -1,10 +1,11 @@
 """Boats at the quay, at a jetty and out at sea. All float: z 0 is the water.
 
-Two-masted ships and cutters lie where the track's own ones do, by [landmarks] of the .scene file. The freighters stay its own.
+Two-masted ships and cutters take the places of all of the track's own ones. The freighters stay its own.
 """
 import numpy as np
 
 KITS = ("boats",)
+STANDS_IN = {"boats/schooner*": "boats", "boats/cutter*": "boats"}
 
 SHIPS, CUTTERS = "acba", "abcb"  # one after the other, as the scene has them
 # More at the quay: a shape, x, y, which way its bow looks in degrees, and its size. The quay's edge is at y -38.
@@ -57,17 +58,20 @@ def moored(land, name, x, y, turn, size):
 
 def place(land):
     out = []
-    ships = [one for one in land.scene["landmarks"] if one["kind"] == 3]
-    near = 0
-    for one in ships:
-        is_far = np.hypot(one["x"], one["y"]) > 400
-        name = "schooner_sails" if is_far else "schooner_" + SHIPS[near % 4]
-        out.append(row(land, name, one["x"], one["y"], 0, one["turn"], one["size"]))
-        if not is_far:
+    near = small = 0
+    for one in land.old("boats"):
+        x, y, z = one.foot
+        turn, long = np.degrees(one.turn), max(one["size"])
+        # Its size is how long the old one is: the hulls of the ships 25 m, and the boats 9.2 m.
+        if long < 15:
+            out.append(row(land, "cutter_" + CUTTERS[small % 4], x, y, z, turn, long / 9.2))
+            small += 1
+        elif np.hypot(x, y) > 300:
+            out.append(row(land, "schooner_sails", x, y, z, turn, long / 25.0))
+        else:
+            out.append(row(land, "schooner_" + SHIPS[near % 4], x, y, z, turn, long / 25.0))
+            out += moored(land, "schooner", x, y, turn, long / 25.0)
             near += 1
-            out += moored(land, name, one["x"], one["y"], one["turn"], one["size"])
-    for i, one in enumerate(one for one in land.scene["landmarks"] if one["kind"] == 7):
-        out.append(row(land, "cutter_" + CUTTERS[i % 4], one["x"], one["y"], 0, one["turn"], one["size"]))
     for name, x, y, turn, size in MORE + AT_JETTY:
         out.append(row(land, name, x, y, 0, turn, size))
         if name in CLEATS:

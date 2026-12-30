@@ -554,6 +554,7 @@ impl Run<'_, '_> {
             let stats = backend.stats().map_err(graphics)?;
             self.statistics.read(&reading, frame_time);
             self.game.is_reviewing = self.pages.has_review();
+            self.game.is_in_menu = self.pages.is_open();
             self.game.follow(backend, &reading, &stats, frame_time, self.pages.has_start_screen())?;
             if self.game.has_qualified() {
                 if script.is_none() {

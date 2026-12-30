@@ -227,7 +227,7 @@ impl Agent {
     fn keep_page(&mut self, host: &mut impl Host, name: &str, page: Page) {
         let sheets = host.sheets(&page);
         if !host.is_reviewing() {
-            let text = format!("New from your coach: {}. Pause to look at it.", page.title.trim_end_matches('.'));
+            let text = format!("New from your coach: {}{}", page.title.trim_end_matches('.'), way_to("look at it", host));
             let seconds = reading_time(&text);
             host.show(text, seconds);
         }
@@ -267,6 +267,11 @@ impl Agent {
             self.say(host, &older.name, State::Replaced, Some(String::from(NEWER)));
         }
     }
+}
+
+/// Its button is in the pause and on the start screen. Whoever is there already needn't pause.
+fn way_to(what: &str, host: &impl Host) -> String {
+    if host.is_in_menu() { String::from(".") } else { format!(". Pause to {what}.") }
 }
 
 impl Trainer {
@@ -350,7 +355,7 @@ impl Trainer {
         let wishes = told.plan.exercises.first().map_or(1, |exercise| exercise.wishes().len());
         let some = if starts.len() < wishes { format!(" Of {wishes} starts in that range, {} can be driven.", starts.len()) } else { String::new() };
         if matches!(self.now, PracticeNow::On(_)) {
-            let when = if host.is_reviewing() { "as soon as the player goes on from the review" } else { "after the present attempt" };
+            let when = if self.waits_in_review(host) { "as soon as the player goes on from the review" } else { "after the present attempt" };
             self.agent.say(host, &told.name, State::Waiting, Some(format!("It is ready, and begins {when}.{some}")));
             let lesson = self.number(first, Coming::Agent { told, starts, is_next: true });
             host.practise_next(lesson);
@@ -361,7 +366,7 @@ impl Trainer {
         // In a race it waits until that is over, without a word.
         if !host.has_no_exercises() {
             let what = if told.length() > 1 { format!("{} exercises", told.length()) } else { String::from("an exercise") };
-            let text = format!("Your coach has {what} for you: {}. Pause to start it.", told.title().trim_end_matches('.'));
+            let text = format!("Your coach has {what} for you: {}{}", told.title().trim_end_matches('.'), way_to("start it", host));
             let text = told.message.as_ref().map_or(text.clone(), |message| format!("{text} {message}"));
             let seconds = reading_time(&text);
             host.show(text, seconds);

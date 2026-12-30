@@ -32,7 +32,11 @@ pub fn entry(id: Id, help: &str, trainer: Option<&Trainer>) -> Item {
 pub fn page(trainer: Option<&Trainer>, reader: &Reader, attempts: Item, is_mph: bool) -> Page {
     let shelf = trainer.and_then(|trainer| trainer.shelf());
     let next = trainer.map_or("Next attempt", |trainer| trainer.follows());
-    let help = "The car drives up to the start by itself, and then you take over. It waits here until you want to.";
+    let help = if trainer.is_some_and(|trainer| trainer.is_driving()) {
+        "You are in the middle of it, and it goes on from there at once."
+    } else {
+        "The car drives up to the start by itself, and then you take over. It waits here until you want to."
+    };
     let mut items = vec![Item::button(CONTINUE, next).large().with_help(help)];
     let present = reader.present(shelf).filter(|_| reader.has_room());
     items.extend(present.and_then(|_| reader.turning(SHEET, shelf)));

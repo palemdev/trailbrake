@@ -72,8 +72,10 @@ pub(super) struct Reviewer {
     /// Of the last attempt. It waits for the next lead-in if it is due.
     pub(super) review: Option<Review>,
     is_due: bool,
-    /// Another exercise has begun since it was made.
+    /// Another start has begun since it was made, with attempts of its own.
     is_past: bool,
+    /// And that is one of another exercise.
+    pub(super) is_other: bool,
     /// And the player hasn't closed the page since then.
     is_untold: bool,
     /// Whose the first drive is.
@@ -150,14 +152,17 @@ impl Trainer {
         let review = Review { attempt: *attempt, first, them, why, parts, start, length, goal: self.goal().map(|(goal, _)| *goal), words: None, is_agents };
         self.reviewer.review = Some(review);
         (self.reviewer.is_due, self.reviewer.is_past, self.reviewer.is_untold) = (true, false, false);
-        host.log(&format!("Exercise: review of attempt {}", attempt.number));
+        self.reviewer.is_other = false;
+        host.log(&format!("Exercise: review of attempt {}{}", attempt.number, if is_wanted { ", asked for" } else { "" }));
         self.agent.review(attempt.number);
     }
 
     /// The player's button while they drive. It opens as soon as the car drives by itself again.
     pub fn ask_for_review(&mut self, host: &mut impl Host) {
-        let PracticeNow::On(now) = &self.now else { return };
-        if matches!(now.stage, Stage::Driving { .. }) {
+        if !matches!(self.now, PracticeNow::On(_)) {
+            return;
+        }
+        if self.is_driving() {
             self.reviewer.is_wanted = true;
             return host.show(String::from("The review comes after this attempt"), SHORT);
         }
@@ -184,6 +189,16 @@ impl Trainer {
         is_leading_in && std::mem::take(&mut self.reviewer.is_due)
     }
 
+    /// Whether the player has the car. A pause then goes on from there, and in every other stage a new lead-in follows it.
+    pub fn is_driving(&self) -> bool {
+        matches!(&self.now, PracticeNow::On(now) if matches!(now.stage, Stage::Driving { .. }))
+    }
+
+    /// Whether what waits begins as the player goes on from a review, which is open or about to be.
+    pub(super) fn waits_in_review(&self, host: &impl Host) -> bool {
+        !self.is_driving() && (host.is_reviewing() || self.reviewer.is_due)
+    }
+
     /// Whether another exercise has begun since, which has its own attempts.
     pub fn is_review_past(&self) -> bool {
         self.reviewer.is_past
@@ -192,9 +207,11 @@ impl Trainer {
     /// What the player gets as they go on.
     pub fn follows(&self) -> &'static str {
         let is_other = |coming: &Coming| matches!(coming, Coming::Step { step, .. } if step.at != self.present.step.at);
-        if self.is_replaced() {
+        if self.is_driving() {
+            "Go on with this attempt"
+        } else if self.is_replaced() {
             "Start your coach's new exercise"
-        } else if self.reviewer.is_past || self.coming.iter().any(|(_, coming)| is_other(coming)) {
+        } else if self.reviewer.is_other || self.coming.iter().any(|(_, coming)| is_other(coming)) {
             "Next exercise"
         } else {
             "Next attempt"

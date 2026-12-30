@@ -253,10 +253,7 @@ impl Screen {
             Screen::Results => results::answer(answer, game),
             Screen::Laps => laps::answer(answer, game),
             Screen::Attempts => {
-                // Straight back to the car, past a review below it.
-                if *answer == Answer::Go && game.is_reviewing {
-                    game.close_review();
-                }
+                coached::close_review_below(answer, game);
                 plain(answer)
             }
             Screen::Review { reader, .. } => review::answer(answer, reader, game),

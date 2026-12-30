@@ -14,7 +14,7 @@ plan() { # NAME CAR TITLE SPEED
 plan 1-early roadster Early 30
 # The button for it is the one below "Multiplayer". After each attempt the car waits in a review, and Enter goes on: to the agent's new
 # exercise the first time, and to the next one of its set once the player has seen the agent's page. In its first 0.3 s it takes no key.
-{ taps $(rows drive multiplayer 10000) 10150:key:81 10300:key:40 11500:key:40 12500:key:40; echo "11000 until 0 0"; echo "12000 until 1 0"; } > "$out/agent.hands"
+{ taps $(rows drive multiplayer 10000) 10150:key:81 10300:key:40 11500:key:40 12500:key:40 13500:key:40; echo "11000 until 0 0"; echo "12000 until 1 0"; echo "13000 until 2 0"; } > "$out/agent.hands"
 handed agent --recordings "$out/recordings"
 becomes 1-early missed
 grep -q "^agent = on" "$box/game.txt" || late "the game doesn't say what it is doing"

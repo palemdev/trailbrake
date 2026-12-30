@@ -89,6 +89,10 @@ impl Host for Game<'_> {
         self.is_reviewing
     }
 
+    fn is_in_menu(&self) -> bool {
+        self.is_in_menu
+    }
+
     fn sheets(&self, page: &coach::Page) -> usize {
         chart::sheets(&self.painter.canvas((1920, 1080)), &pages::coach::board(page))
     }

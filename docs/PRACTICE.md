@@ -94,7 +94,7 @@ What else can happen:
 | | |
 |---|---|
 | R or T | The lead-in begins at once, in every state. A given up attempt counts as "restarted", and not as failed. |
-| "Practise from here" | Asks for a review of the attempts, which comes with the next lead-in |
+| "Practise from here" | Asks for the review of the last attempt, which comes with the next lead-in. While driving, that is the present one. |
 | Pause, or a device that is gone | In Driving all stands still and goes on from there, as in a drive. In every other state the lead-in begins again after the pause, so that nobody comes out of a menu into its last moment. |
 | A fault in Driving | Failed. The car stands still, since a faulted state doesn't move. |
 | A fault in the lead-in | The exercise ends and says why. It would come again each time. |

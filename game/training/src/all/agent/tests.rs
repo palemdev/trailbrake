@@ -18,6 +18,7 @@ struct Program {
     shown: Vec<String>,
     dropped: Vec<u32>,
     is_reviewing: bool,
+    is_in_menu: bool,
 }
 
 impl Host for Program {
@@ -42,6 +43,9 @@ impl Host for Program {
     }
     fn is_reviewing(&self) -> bool {
         self.is_reviewing
+    }
+    fn is_in_menu(&self) -> bool {
+        self.is_in_menu
     }
     fn sheets(&self, page: &Page) -> usize {
         page.blocks.len()
@@ -238,6 +242,13 @@ fn another_start_waits_until_this_one_is_driven() {
     let now = trainer.now;
     trainer.pass(&mut program, [].iter(), &now);
     assert!(!trainer.is_to_vary);
+    // As one begins, the reading may still show the end of the attempt before it.
+    is_at(&mut trainer, Stage::Over { left: 1 });
+    let now = trainer.now;
+    trainer.coming.push((1, Coming::Variant));
+    let made = [PracticeNote::Made(outcome(0, End::Done, 90), Beginning { lesson: 1, start: Start::NONE, is_variant: true })];
+    trainer.pass(&mut program, made.iter(), &now);
+    assert!(trainer.is_to_vary);
 }
 
 /// The button says what comes.
@@ -251,6 +262,24 @@ fn a_new_exercise_follows_the_review() {
     assert!(follows(Coming::Variant) == "Next attempt" && follows(Coming::Step { step: Step { at: 1, faster: 0.0 }, starts: Vec::new() }) == "Next exercise");
     let told = Told { name: String::from("newer"), message: None, made_for: MadeFor { car: (String::new(), 0), set: None }, plan: plan("next") };
     assert!(follows(Coming::Agent { told, starts: Vec::new(), is_next: true }) == "Start your coach's new exercise");
+    // Out of a pause in the middle of an attempt, that one goes on, whatever waits.
+    is_at(&mut trainer, Stage::Driving { ticks: 1 });
+    assert!(trainer.follows() == "Go on with this attempt" && !trainer.waits_in_review(&Program { is_reviewing: true, ..Program::default() }));
+}
+
+/// The one behind the review may have begun already.
+#[test]
+fn the_same_exercise_faster_is_no_next_one() {
+    for (at, says) in [(0, "Next attempt"), (1, "Next exercise")] {
+        let (mut trainer, mut program) = (trainer("stay"), Program::default());
+        trainer.reviewer.begin(&outcome(0, End::Done, 100), false);
+        drives(&mut trainer, &mut program, &[300]);
+        trainer.coming.push((4, Coming::Step { step: Step { at, faster: 1.0 }, starts: Vec::new() }));
+        let made = [PracticeNote::Made(outcome(0, End::Done, 90), Beginning { lesson: 4, start: Start::NONE, is_variant: false })];
+        let now = trainer.now;
+        trainer.pass(&mut program, made.iter(), &now);
+        assert!(trainer.follows() == says && trainer.is_review_past(), "{at}: {}", trainer.follows());
+    }
 }
 
 fn is_at(trainer: &mut Trainer, stage: Stage) {
@@ -292,11 +321,15 @@ fn a_page_waits_until_it_is_opened() {
     trainer.agent.take_plan(&mut program, String::from("one"), page(), &now);
     program.is_reviewing = true;
     trainer.agent.take_plan(&mut program, String::from("two"), page(), &now);
-    assert!(program.shown.len() == 1 && program.shown[0].contains("Look"), "{:?}", program.shown);
+    assert!(program.shown == ["New from your coach: Look. Pause to look at it."], "{:?}", program.shown);
+    // Whoever is in the pause already has the button there.
+    (program.is_reviewing, program.is_in_menu) = (false, true);
+    trainer.agent.take_plan(&mut program, String::from("three"), page(), &now);
+    assert!(program.shown[1..] == ["New from your coach: Look."], "{:?}", program.shown);
     let is_read = |trainer: &Trainer| trainer.shelf().unwrap().pages().map(|kept| kept.is_read).collect::<Vec<bool>>();
-    assert!(is_read(&trainer) == [false, false]);
+    assert!(is_read(&trainer) == [false; 3]);
     trainer.read_page(&mut program, 1);
-    assert!(is_read(&trainer) == [false, true]);
+    assert!(is_read(&trainer) == [false, false, true]);
     // The exercise goes on.
     assert!(trainer.agents_present().is_some());
     trainer.agent.is_on = false;

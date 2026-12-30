@@ -115,11 +115,11 @@ pub fn page(reader: &Reader, shelf: Option<&Shelf>, subtitle: String) -> Page {
         items.push(Item::button(FIRST + kept.number, &label).own(present == Some(kept.number)));
     }
     if newest(shelf).is_none() {
-        items.push(Item::text("There is none yet. Ask your agent for one, such as: show me where I lose time."));
+        items.push(Item::text("There is none yet. Ask your coach, which is your own AI agent, for one, such as: show me where I lose time."));
     } else if reader.has_room == Some(false) {
         items.push(Item::text("This window is too narrow for them. Make it wider."));
     } else {
-        items.push(Item::text("Your own AI agent made them. They stay until you close the game."));
+        items.push(Item::text("Your coach, which is your own AI agent, made them. They stay until you close the game."));
     }
     Page { subtitle, ..side("From your coach", items) }
 }

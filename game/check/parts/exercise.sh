@@ -10,7 +10,7 @@ start practice 60 --script practice --fast --track "$out/ring.track" --mute --da
 finish practice 70000
 track="$out/ring.track" replays practice 7
 said=$(sed -n 's/^Exercise: //p; s/^\(Lap\) of .* s, \(.*\)$/\1 \2/p; s/^\(\(ABS\|Traction control\) is .*\)$/\1/p; s/^The ghost drives attempt \([0-9]*\) .*/ghost \1/p' "$out/practice" | sed 's/ of [0-9.]* s//' | paste -sd ';')
-expected="Started;drive 0, Done;ghost 0;attempt 1, Done;review of attempt 1;ghost 1;attempt 2, Failed(OffTrack);review of attempt 2;attempt 3, Restarted;attempt 4, Done;review of attempt 4;drive 0, Done;ghost 0;Ended;ABS is off;Lap valid"
+expected="Started;drive 0, Done;ghost 0;attempt 1, Done;review of attempt 1;ghost 1;attempt 2, Failed(OffTrack);review of attempt 2;attempt 3, Restarted;attempt 4, Done;review of attempt 4, asked for;drive 0, Done;ghost 0;Ended;ABS is off;Lap valid"
 faster=$(sed -n 's/^The start is at \([0-9.]*\) m.*/\1/p' "$out/practice" | paste -sd ' ')
 awk -v speeds="$faster" 'BEGIN { split(speeds, at, " "); by = at[2] - at[1]; exit !(by > 0.9 && by < 1.9) }' ||
     fail "a start that is to be 5 km/h faster went from and to $faster m/s"

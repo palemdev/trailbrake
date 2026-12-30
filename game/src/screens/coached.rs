@@ -23,9 +23,17 @@ pub(super) fn page(reader: &Reader, game: &Game) -> Page {
     coach::page(reader, game.shelf(), game.title())
 }
 
-pub(super) fn answer(answer: &Answer, reader: &mut Reader, game: &Game) -> Step {
+pub(super) fn answer(answer: &Answer, reader: &mut Reader, game: &mut Game) -> Step {
+    close_review_below(answer, game);
     // As on other pages, the control of the pause leads on to the car.
     if *answer == Answer::Go { plain(answer) } else { coach::answer(reader, answer, game.shelf()).into() }
+}
+
+/// The control of the pause leads straight back to the car, past a review below this page.
+pub(super) fn close_review_below(answer: &Answer, game: &mut Game) {
+    if *answer == Answer::Go && game.is_reviewing {
+        game.close_review();
+    }
 }
 
 /// The page that the player looks at, in what the menu leaves free of the window.

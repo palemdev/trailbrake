@@ -3,7 +3,7 @@
 
     agent.py PROGRAM CONTENT DATA GO
 
-It says the exercise's name, and makes the files GO0 and GO1 when the player may go on from the first review and from the second. It begins as Claude Code 2.1 does, which asks in the new way first.
+It says the exercise's name, and makes the files GO0, GO1 and GO2 when the player may go on from each of the three reviews. It begins as Claude Code 2.1 does, which asks in the new way first.
 """
 import json
 import pathlib
@@ -68,6 +68,15 @@ for _ in range(16):
 # To get there is all that its goal asks for, and so the next exercise follows.
 expect("\n1, 1, done, " in results and "The goal was reached by attempt 1." in results, f"no attempt reached the goal: {results}")
 expect(third and 69 < float(third[0].split()[0]) < 81, f"the set didn't go on: {results}")
+# It has a range, so the attempt after its first one begins at another speed.
+call("results", exercise=name, review=True, wait=20)
+pathlib.Path(f"{go}2").touch()
+for _ in range(8):
+    results = call("results", exercise=name, wait=2)
+    another = results.split("\nStart 3 is at ")[1:]
+    if another:
+        break
+expect(another and another[0].split()[0] != third[0].split()[0], f"each attempt has the same start: {results}")
 both = call("results", exercise=name, attempt=1, other=0, every=20)
 rows = [line.split(", ") for line in both.split("other_offset\n")[1].splitlines()]
 # The computer's driver has the throttle down, and here nobody has. Both begin at 90 km/h.

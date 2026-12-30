@@ -52,6 +52,8 @@ pub trait Host {
     fn stretches(&self, attempt: u32, borders: &[f64]) -> Option<(Vec<Stretch>, Vec<Stretch>)>;
     /// The player looks at a review.
     fn is_reviewing(&self) -> bool;
+    /// A page of the menu is open, such as the pause or the start screen.
+    fn is_in_menu(&self) -> bool;
     /// How many sheets the display makes of a page.
     fn sheets(&self, page: &Page) -> usize;
     /// Looks for a piece of a kept lap in its recording. `None` without a track.
@@ -149,11 +151,13 @@ impl Trainer {
     /// Once per frame: what the session has said of exercises since the last time, and how the exercise stands.
     pub fn pass<'a>(&mut self, host: &mut impl Host, notes: impl Iterator<Item = &'a PracticeNote>, now: &PracticeNow) {
         self.now = *now;
+        let mut has_begun = false;
         let mut dropped = Vec::new();
         for note in notes {
             match note {
                 // `now` may still be the one before it.
                 PracticeNote::Made(first, now) => {
+                    has_begun = true;
                     self.reviewer.begin(first, now.is_variant);
                     self.begin(host, first, now);
                 }
@@ -174,7 +178,9 @@ impl Trainer {
         for number in dropped {
             self.hear_dropped(host, number);
         }
-        self.vary(host);
+        if !has_begun {
+            self.vary(host);
+        }
         self.take_next(host);
     }
 

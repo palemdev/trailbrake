@@ -23,6 +23,7 @@ impl Trainer {
         // The numbers rise, and one that was given earlier doesn't come any more.
         self.drop_coming(host, |number, _| number <= now.lesson, State::Replaced, "A newer one began.");
         let (mut is_news, mut is_other) = (false, false);
+        let begun_by_the_player = matches!(begun, None | Some(Coming::Found(_)));
         match begun {
             Some(Coming::Agent { told, starts, .. }) => {
                 self.agent.end(host, OTHER);
@@ -66,6 +67,9 @@ impl Trainer {
         if is_other {
             // Another exercise of the set, which the agent has only just gone on to.
             self.reviewer.them = Some(self.agent.driver());
+        }
+        if is_news || begun_by_the_player {
+            self.reviewer.is_other = true;
         }
         if is_news {
             self.introduce(host);

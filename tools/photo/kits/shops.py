@@ -23,7 +23,7 @@ from lib.solids import FOOT, Solids
 GLASS, HALF, SILL, LIGHT, TOP, HEAD = 0.88, 1.05, 0.68, 2.28, 2.55, 3.14
 OUT, HIGH = 0.30, LIGHT - SILL
 # Paint of the wood, by the names of colours.txt, and the colour of the letters on it. All names are made up.
-PAINTS = {"green": ("door_green", 1.25), "blue": ("door_blue", 1.35), "red": ("door_red", 1.45), "oak": ("door_brown", 1.25)}
+PAINTS = {"green": ("door_green", 1.25), "blue": ("door_blue", 1.35), "red": ("door_red", 1.45), "oak": ("varnish", 0.85)}
 GOLD, BONE = (0.44, 0.31, 0.12), (0.50, 0.46, 0.36)
 SHOPS = {
     "bakery": ("oak", "Bäckerei Krustmann", GOLD),
@@ -716,8 +716,9 @@ def second_sheet(k):
 class Fronts(Solids):
     def __init__(self, k):
         super().__init__(k)
-        # Joiner's work under many coats of paint is as smooth as painted steel, and wrought iron as dull as old rubber.
-        self.wood_, self.oak, self.steel, self.iron = k.surface("steel_painted"), k.surface("planks_painted"), k.surface("steel_painted"), k.surface("rubber_old")
+        # Joiner's work under many coats of old paint is as even as smooth plaster and as dull, and wrought iron as dull as old rubber.
+        # On painted steel, the edges mirrored the sky as bright lines.
+        self.wood_, self.oak, self.steel, self.iron = k.surface("plaster_smooth"), k.surface("planks_painted"), k.surface("steel_painted"), k.surface("rubber_old")
         self.glass, self.stone = k.surface("glass"), k.surface("stone_granite")
         self.things = {}
         pictures = np.zeros((SIDE, SIDE, 3), np.float32)
@@ -928,7 +929,7 @@ class Fronts(Solids):
     def sign(self, level, shop):
         """Seen from along the street. Its lower edge is at 0, and the bracket holds it from the wall."""
         iron, y, z, r = self.k.colour("iron", 1.3), -0.62, 0.35, 0.345
-        sides = (24, 12, 8)[level]
+        sides = (24, 18, 10)[level]
         q = np.arange(sides) / sides * 2 * np.pi + np.pi / sides
         out, (left, top, wide, high) = [], MOTIFS[shop]
         for side in (-1, 1):

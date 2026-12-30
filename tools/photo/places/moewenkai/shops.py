@@ -94,7 +94,7 @@ def block(house, parts, shops):
                 cm = max(fits, default=30)
                 house.put(f"pier_{paint}_{cm}", x + side * (HALF * LARGER + rest - cm / 200 * LARGER), size=LARGER)
         house.put(f"head_{paint}", x - 1.5 * LARGER, size=LARGER)
-        if not is_door or i % 4 == 3:
+        if not is_door:
             house.put(f"name_{shop}", x, size=LARGER)
         for one in parts[parts.kind == "awning"]:
             if abs(house.across(one) - x) < 0.5:

@@ -52,18 +52,20 @@ class Land:
         self.stands_on[self.cell_of(inside[self.past_walls(inside[:, :2])[0] > 3.0][:, :2])] = True
         self.built = np.zeros(self.shape, bool)
         self.sight = np.zeros(self.shape, bool)
-        for eye, to in self.looks():
+        for eye, to, *_ in self.looks():
             steps = np.linspace(0, 1, int(np.hypot(*(to - eye)[:2])) + 2)[:, None]
             self.sight[self.cell_of(eye[:2] * (1 - steps) + to[:2] * steps)] = True
         # How deep in the forest a place is, from its edge on. Below 0 there is none. `plan` of land.py says it.
         self.depth = np.full(self.shape, -99.0)
 
     def looks(self, step=4, more=40):
-        """From each camera beside the track to where cars are for it: the two ends of each line."""
+        """From each camera beside the track to where cars are for it: the two ends of each line, and there
+        the way to the left and how wide the asphalt is on both sides."""
         for number, (start, *eye) in enumerate(self.posts):
             end = self.posts[number + 1, 0] if number + 1 < len(self.posts) else self.length
             for d in np.arange(start, end + more, step):
-                yield np.array(eye), self.road[int(d) % len(self.road), 1:4]
+                there = self.road[int(d) % len(self.road)]
+                yield np.array(eye), there[1:4], there[6:8], there[8:10]
 
     # ---- Chance
 

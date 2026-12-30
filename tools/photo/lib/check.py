@@ -11,8 +11,9 @@ FLAT, OVERHEAD = 0.2, 4.5
 GRASS = 0.7
 # So far a shape may reach through a wall's face: one with leaves, which are never quite where one wants them, and a solid one.
 SPARE, SOLID = 0.3, 0.12
-# Beside a camera's way to a car, and over how many m of the lap a thing may hide the car.
-ASIDE, HIDES = 0.35, 8.0
+# So near to a camera's way to a car a thing hides some of it, and over so many m of the lap it may do so. The car may be so far
+# from the edge of the asphalt.
+ASIDE, HIDES, EDGE = 0.8, 8.0, 1.5
 STEP = 4.0  # m of the lap from one look of a camera to the next
 CAR = 0.6  # what is to be seen of a car, above the road
 KINDS = ("the road", "a kerb", "the grass before the wall", "gravel", "the run-off")
@@ -68,9 +69,14 @@ class Check:
         share = (np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count) + 0.5) / count[who]
         self.upright = faces
         self.faces = cKDTree(faces[who, :2] + (faces[who, 2:4] - faces[who, :2]) * share[:, None]) if len(who) else None
-        looks = [(number, *(eye + (to + (0, 0, CAR) - eye) * share)) for number, (eye, to) in enumerate(land.looks(STEP, 0))
-                 for share in np.arange(0.5, max(1.0, np.linalg.norm(to - eye)), 0.5) / max(1.0, np.linalg.norm(to - eye))]
-        self.looks = np.array(looks)
+        looks = []
+        for number, (eye, to, left, wide) in enumerate(land.looks(STEP, 0)):
+            # To cars in the middle and at both edges.
+            for across in (0, wide[0] - EDGE, EDGE - wide[1]):
+                way = to + (*(left * across), CAR) - eye
+                far = max(1.0, np.linalg.norm(way))
+                looks.append(np.column_stack([np.full(len(steps := np.arange(0.5, far, 0.5)), number), eye + way * steps[:, None] / far]))
+        self.looks = np.concatenate(looks)
         self.sight, self.sight_flat = cKDTree(self.looks[:, 1:]), cKDTree(self.looks[:, 1:3])
 
     def wrong(self, rows):
@@ -96,7 +102,9 @@ class Check:
             above, kind = p[:, 2] - under[:, 2], under[:, 3].astype(int)
             spare = self.spare[rows[part][whose, 0].astype(int)]
             is_wall = np.where(across > 0, land.road[at, 10], land.road[at, 11]) < 90
-            bad = (above < OVERHEAD) & np.where((kind == 2) | (behind > -spare), (above > GRASS) & (behind < -spare), above > FLAT)
+            # Grass may stand on grass, and nothing else before the walls.
+            most = np.where((kind == 2) & (spare == SPARE), GRASS, FLAT)
+            bad = (above < OVERHEAD) & (above > most) & (behind < -spare)
             for one in np.unique(whose[bad]):
                 mine = np.flatnonzero(bad & (whose == one))
                 worst = mine[behind[mine].argmin()]

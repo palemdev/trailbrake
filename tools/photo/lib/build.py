@@ -292,6 +292,14 @@ def script(path):
     return module
 
 
+def kinds_like(land, what, name):
+    """The numbers of the shapes that a constant of a group names, all that begin alike if it ends in *."""
+    kinds = [land.kind(name)] if name[-1] != "*" else [i for i, one in enumerate(land.names) if one.startswith(name[:-1])]
+    if not kinds:
+        raise Wrong(f"{what}: there is no shape {name}")
+    return kinds
+
+
 def rows_of(land, check, group, module):
     """What a group places, and what of it is wrong in words."""
     land.own_dice(group)
@@ -301,15 +309,17 @@ def rows_of(land, check, group, module):
     good = np.isfinite(rows).all(1) & (np.abs(rows[:, 1:5]) < 1e5).all(1) & (rows[:, 5] > 0) & (rows[:, 5] < 10) & (rows[:, 6] >= 0) & (rows[:, 6] < 4)
     if not good.all():
         raise Wrong(f"row {np.flatnonzero(~good)[0]} has an impossible number: {rows[~good][0]}")
+    # The game leaves these out behind their wall, and out of the shadows.
+    flat = getattr(module, "FLAT_ON_WALLS", ())
+    if not isinstance(flat, tuple):
+        raise Wrong('FLAT_ON_WALLS is a tuple of shapes, such as ("windows/*",)')
+    rows[:, 7] = np.isin(rows[:, 0], [kind for name in flat for kind in kinds_like(land, "FLAT_ON_WALLS", name)])
     # What stands in for the track's own may be before a wall, if the own one is right there.
     stands_in, may = {}, [*land.own, *(name for name in state["replaces"] if name not in BY_GROUP)]
     for name, own in getattr(module, "STANDS_IN", {}).items():
         if own not in may:
             raise Wrong(f"STANDS_IN: {name} can't stand in for {own}, only for {', '.join(may) or 'nothing on this track'}")
-        kinds = [land.kind(name)] if name[-1] != "*" else [i for i, one in enumerate(land.names) if one.startswith(name[:-1])]
-        if not kinds:
-            raise Wrong(f"STANDS_IN: there is no shape {name}")
-        stands_in |= dict.fromkeys(kinds, own)
+        stands_in |= dict.fromkeys(kinds_like(land, "STANDS_IN", name), own)
     brings = {own for kind, own in stands_in.items() if own in REPLACED and (rows[:, 0] == kind).any()}
     by_barriers = {kind: own for kind, own in stands_in.items() if own in land.own or own in BARRIERS}
     instead = {kind: own for kind, own in stands_in.items() if kind not in by_barriers}

@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 use tb_backend::{Backend, Config, Error};
 use tb_types::{ControlInput, Headset, Mesh, Plane, Road, Scene, Segment, Shape, Snapshot, DT};
-use view::{CarShapes, Placed, Viewer, World};
+use view::{CarShapes, Placed, Viewer, When, World};
 
 const REST: ControlInput = ControlInput::NONE;
 

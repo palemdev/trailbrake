@@ -166,6 +166,11 @@ impl Views {
         self.apart > 0.0
     }
 
+    /// How far any of the cameras is from `eye` at most, in m.
+    pub fn apart(&self) -> f64 {
+        self.apart
+    }
+
     /// Who looks at the world, and by how many m more than it says each sees to all sides.
     pub fn onlookers(&self) -> impl Iterator<Item = (Eye, Lens, f64)> {
         let sides = self.sides.into_iter().flatten().map(|(eye, lens)| (eye, lens, 0.0));

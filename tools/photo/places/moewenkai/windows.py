@@ -6,6 +6,7 @@ import numpy as np
 
 KITS = ("windows",)
 STANDS_IN = {"windows/*": "windows"}
+FLAT_ON_WALLS = ("windows/*",)  # nobody sees them from behind, and they throw no shadow
 
 # How wide and high the kit's windows are, and from one row to the next.
 SIZES = {"town": (1.00, 1.45, 3.0, 4), "side": (0.84, 1.25, 3.0, 4), "back": (0.92, 1.30, 3.0, 4), "city": (1.12, 2.15, 3.5, 4), "cityside": (1.00, 1.80, 3.5, 4), "slim": (0.66, 1.90, 3.5, 4),
@@ -14,6 +15,7 @@ SIZES = {"town": (1.00, 1.45, 3.0, 4), "side": (0.84, 1.25, 3.0, 4), "back": (0.
 PAINTS = {"green": (0.045, 0.110, 0.075), "red": (0.125, 0.040, 0.030), "blue": (0.030, 0.065, 0.125), "brown": (0.110, 0.066, 0.036)}
 DOORS = {"green": ("door_green", "door_old"), "red": ("door_red",), "blue": ("door_blue",), "brown": ("door_oak", "door_brown")}
 STRIP = 1.60  # m of a strip of glass in one shape
+NEAR = 3.4  # m from a window to its neighbour
 BEYOND = 0.25  # rows may differ by so many m from the kit's
 
 
@@ -51,12 +53,38 @@ def is_covered(houses, at, out, own):
     return bool(((houses["house"] != own) & (behind > 0) & (behind < deep) & (aside < wide / 2) & (at[2] < houses["foot"][:, 2] + high)).any())
 
 
+def ways(has, count):
+    """All ways to make a column of so many windows of the shapes that there are."""
+    return [()] if count == 0 else [(one, *rest) for one in has if one <= count for rest in ways(has, count - one)]
+
+
+def best_parts(has, feet, look, seen):
+    """The shapes for a column, from below: few, and no picture that a window beside it or below it has. `seen` has all pictures so far."""
+    cell = lambda foot: tuple(np.floor(foot / NEAR).astype(int))
+    near = [[one for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1) for one in seen.get((cell(foot)[0] + x, cell(foot)[1] + y, cell(foot)[2] + z), ())
+             if np.hypot(*(one[0] - foot)[:2]) < NEAR and abs(one[0][2] - foot[2]) < 1.5] for foot in feet]
+
+    def pictures(parts):
+        return [(*look, rows, i) for rows in parts for i in range(rows)]
+
+    def much(parts):
+        mine = pictures(parts)
+        return sum(one[1] == picture for picture, some in zip(mine, near) for one in some) + sum(a == b for a, b in zip(mine, mine[1:])) + len(parts)
+
+    # Villas do without single ones where they can: each shape is one of the few kinds that the game takes.
+    some = look[0].startswith("villa") and ways([one for one in has if one > 1], len(feet)) or ways(has, len(feet))
+    best = min(some, key=much)
+    for foot, picture in zip(feet, pictures(best)):
+        seen.setdefault(cell(foot), []).append((foot, picture))
+    return best
+
+
 def place(land):
     old, houses = land.old("windows"), land.old("houses")
     style = dict(zip(houses["house"].tolist(), houses["kind"].tolist()))
     rows = []
 
-    def put(name, foot, turn, size=1.0, bright=(0.95, 1.05)):
+    def put(name, foot, turn, size=1.0, bright=(0.90, 1.08)):
         rows.append((land.kind("windows/" + name), *foot, turn, size, land.rng.uniform(*bright), 0))
 
     columns, unknown = {}, 0
@@ -76,7 +104,7 @@ def place(land):
                 for j in range(up):
                     piece = foot + along * ((i + 0.5) / count - 0.5) * wide + (0, 0, j * high / up)
                     if not is_covered(houses, piece, out, house):
-                        put(f"{name}_iron_1_a", piece, turn, much)
+                        put(f"{name}_iron_1", piece, turn, much)
         elif kind == "window":
             name, much = size_of(wide, high)
             dressed = look_of(name, paint, style.get(int(house)), chance)
@@ -96,15 +124,18 @@ def place(land):
             unknown += 1
     if unknown:
         print(f"windows: {unknown} old ones of a kind that isn't known here")
-    for (_, _, name, look, *_, size), those in columns.items():
+    seen = {}
+    for (_, _, name, look, *_, size), those in sorted(columns.items(), key=lambda one: one[0][:2] + one[0][4:5]):
         those.sort(key=lambda one: one[0][2])
-        storey, most = SIZES[name][2] , SIZES[name][3]
+        storey = SIZES[name][2]
+        has = sorted(int(land.names[kind].rsplit("_", 1)[1]) for kind in land.kinds(f"windows/{name}_{look}_"))
         while those:
             count = 1
-            while count < min(most, len(those)) and abs(those[count][0][2] - those[0][0][2] - count * storey * size) < BEYOND:
+            while count < len(those) and abs(those[count][0][2] - those[0][0][2] - count * storey * size) < BEYOND:
                 count += 1
-            has = land.kinds(f"windows/{name}_{look}_{count}_")
-            foot, turn = those[0]
-            put(land.names[has[land.rng.integers(len(has))]].split("/")[1], foot, turn, size)
-            those = those[count:]
+            parts = best_parts(has, [foot for foot, _ in those[:count]], (name, look), seen)
+            for rows_in in parts:
+                foot, turn = those[0]
+                put(f"{name}_{look}_{rows_in}", foot, turn, size)
+                those = those[rows_in:]
     return np.array(rows)

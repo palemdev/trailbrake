@@ -133,12 +133,13 @@ holds() { # CONDITION WHAT, with b and w of before the jump, and a and v of afte
 }
 
 # Hands press keys and buttons at the times of the list `$out/NAME.hands`, and go through it from the top.
+# The game has LIMIT seconds, or 40.
 handed() { # NAME ARGS..
     local name=$1
     shift
     sort -n -s -o "$out/$name.hands" "$out/$name.hands"
     HANDS=$out/$name.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$CHECK_HANDS \
-        start "$name" 40 --data "$out/players/$name" "$@"
+        start "$name" "${LIMIT:-40}" --data "$out/players/$name" "$@"
 }
 # What `hands` adds to the command.
 options=()

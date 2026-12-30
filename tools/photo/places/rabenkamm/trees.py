@@ -7,6 +7,8 @@ KITS = ("trees", "slopes")
 
 # In m of the lap: where firs and pines stand, on top of the banks.
 CONIFERS = (3735, 4000)
+# And only so far behind the wall, in m: those at the edge throw the most shadows on the road, and nobody sees those behind the bank's top.
+ROWS = (4, 25)
 # How much room a crown takes, in m from its stem.
 ROOM = {"slopes/oak_a": 6.6, "slopes/oak_b": 5.4, "slopes/oak_c": 4.4, "slopes/oak_d": 5.0, "slopes/oak_e": 5.4, "slopes/birch_": 2.6, "slopes/young_": 1.7, "slopes/bramble_": 1.7, "trees/fir_": 2.5, "trees/pine_": 3.0}
 # By themselves, on the ridge and by the smithy: m of the lap, side, m behind the wall, and what stands there: a shape, m along the wall and away from it, its size.
@@ -71,6 +73,9 @@ def place(land):
     at = land.at[land.cell_of(old)]
     old, at = old[free(old, 4)], at[free(old, 4)]
     conifers = (at >= CONIFERS[0]) & (at < CONIFERS[1])
+    behind = land.past_walls(old)[0]
+    stays = ~conifers | (behind > ROWS[0]) & (behind < ROWS[1])
+    old, at, conifers = old[stays], at[stays], conifers[stays]
 
     # Stands of one kind, mixed where they meet. Whoever has too little room goes, or is a slender one.
     oaks, birches = ([name for name in land.names if name.startswith(word)] for word in ("slopes/oak_", "slopes/birch_"))
@@ -91,8 +96,8 @@ def place(land):
                 placed, rooms, names = np.vstack([placed, old[i]]), rooms + [room(name)], names + [name]
                 break
     # Conifers behind the first rows are flat, as in the first track's forest.
-    deep = land.depth[land.cell_of(placed)]
-    names = [name.replace("/", "/flat_") if name.startswith("trees/") and far > 4 else name for name, far in zip(names, deep)]
+    deep = land.past_walls(placed)[0]
+    names = [name.replace("/", "/flat_") if name.startswith("trees/") and far > 19 else name for name, far in zip(names, deep)]
     size = rng.uniform(0.80, 1.18, len(placed))
     trees = land.rows([land.kind(name) for name in names], placed, size, 0.12)
 

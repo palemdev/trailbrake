@@ -4,12 +4,13 @@
 usage:
   tools/simrun [--threads N] [--name LABEL] [--] COMMAND [ARG]...
   tools/simrun status
+  tools/simrun --test
 
 Keeps background simulations from overloading the PC or spoiling timing-sensitive checks:
   - Enforces a machine-wide thread budget across all worktrees (default: two-thirds of CPU cores, min 4; override via SIMRUN_BUDGET).
   - Pauses starting new queued jobs while timing-sensitive checks hold `~/.cache/trailbrake/timing-checks.lock`
-    (`ci.sh` `speed`/`stock-speed`, full `game/check.sh`) or while an `# Alone:` GPU check holds
-    `/tmp/trailbrake-gpu.lock` exclusively.
+    (`ci.sh` `speed`/`stock-speed`, full `game/check.sh`, or standalone `# Alone:` parts in `game/check/run.py`).
+    Non-timing `tools/offscreen` GPU runs do not pause CPU simulations.
   - Runs each job in `trailbrake-sim.slice` with `CPUWeight=5`, `IOWeight=10`, and `nice -n 19`, so builds, `ci.sh`,
     `game/check.sh`, and desktop work always win CPU/IO immediately.
   - Exports `SIMRUN_THREADS=N` to the child process. Locks release automatically if a process dies, and cancelling
@@ -22,12 +23,12 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 HOME = Path(os.environ.get("SIMRUN_HOME", str(Path.home() / ".cache/trailbrake/simrun")))
 TIMING_LOCK = Path(os.environ.get("SIMRUN_CHECKS_LOCK", str(Path.home() / ".cache/trailbrake/timing-checks.lock")))
-GPU_LOCK = Path(os.environ.get("SIMRUN_GPU_LOCK", "/tmp/trailbrake-gpu.lock"))
 DEFAULT_BUDGET = max(4, ((os.cpu_count() or 8) * 2) // 3)
 LIBC = ctypes.CDLL(None) if sys.platform.startswith("linux") else None
 
@@ -68,11 +69,11 @@ def try_lock(path, shared=False, create=True):
     return file
 
 
-def is_locked(path, exclusive_only=False):
-    """True if another process holds a flock on `path` (exclusive only if `exclusive_only`, else shared or exclusive).
+def is_locked(path):
+    """True if another process holds any flock (shared or exclusive) on `path`.
 
     Uses `/proc/locks` as a fast negative filter on Linux so unlocked files never
-    touch `flock()`, then confirms inode matches with a non-blocking probe
+    touch `flock()`, then confirms inode matches with a non-blocking exclusive probe
     (which handles Btrfs subvolumes where `st_dev` differs from `/proc/locks`).
     """
     try:
@@ -82,12 +83,11 @@ def is_locked(path, exclusive_only=False):
     proc_locks = Path("/proc/locks")
     if proc_locks.is_file():
         ino_suffix = f":{st.st_ino}"
-        wanted_modes = ("WRITE",) if exclusive_only else ("READ", "WRITE")
         try:
             inode_locked = False
             for line in proc_locks.read_text().splitlines():
                 parts = line.split()
-                if len(parts) >= 6 and parts[1] == "FLOCK" and parts[3] in wanted_modes and parts[5].endswith(ino_suffix):
+                if len(parts) >= 6 and parts[1] == "FLOCK" and parts[3] in ("READ", "WRITE") and parts[5].endswith(ino_suffix):
                     inode_locked = True
                     break
             if not inode_locked:
@@ -95,7 +95,7 @@ def is_locked(path, exclusive_only=False):
         except OSError:
             pass
     try:
-        probe = try_lock(path, shared=exclusive_only, create=False)
+        probe = try_lock(path, shared=False, create=False)
     except OSError:
         return False
     if probe is None:
@@ -105,11 +105,9 @@ def is_locked(path, exclusive_only=False):
 
 
 def checks_hold_floor():
-    """True if a timing-sensitive check or an exclusive `# Alone:` GPU check currently owns the machine."""
-    if is_locked(TIMING_LOCK, exclusive_only=False):
+    """True if a timing-sensitive check currently owns the machine."""
+    if is_locked(TIMING_LOCK):
         return "timing-checks"
-    if is_locked(GPU_LOCK, exclusive_only=True):
-        return "gpu-alone"
     return None
 
 
@@ -293,11 +291,58 @@ def parse_positive_int(raw, flag_name):
     return n
 
 
+def self_test():
+    """Unit tests for timing-check pause detection and GPU lock independence."""
+    global TIMING_LOCK
+    old_timing = TIMING_LOCK
+    with tempfile.TemporaryDirectory(prefix="simrun-test-") as tmp:
+        root = Path(tmp)
+        TIMING_LOCK = root / "timing-checks.lock"
+        gpu_lock = root / "gpu.lock"
+        try:
+            # Missing timing lock -> not paused.
+            assert checks_hold_floor() is None
+
+            # Exclusive non-timing GPU lock (pointed to by SIMRUN_GPU_LOCK in a fresh subprocess) must NOT pause simrun.
+            gf = try_lock(gpu_lock, shared=False, create=True)
+            assert gf is not None
+            try:
+                env = dict(os.environ, SIMRUN_HOME=str(root / "simrun"), SIMRUN_CHECKS_LOCK=str(TIMING_LOCK), SIMRUN_GPU_LOCK=str(gpu_lock))
+                status_out = subprocess.check_output([sys.executable, "-I", __file__, "status"], env=env, text=True)
+                assert "(paused for" not in status_out, f"simrun unexpectedly paused on GPU lock:\n{status_out}"
+            finally:
+                gf.close()
+
+            # Shared timing-checks.lock (held by ci.sh speed, whole game/check.sh, or run.py alone) MUST pause simrun.
+            tf = try_lock(TIMING_LOCK, shared=True, create=True)
+            assert tf is not None
+            try:
+                assert checks_hold_floor() == "timing-checks"
+            finally:
+                tf.close()
+            assert checks_hold_floor() is None
+
+            # Exclusive timing-checks.lock also pauses simrun.
+            tf = try_lock(TIMING_LOCK, shared=False, create=True)
+            assert tf is not None
+            try:
+                assert checks_hold_floor() == "timing-checks"
+            finally:
+                tf.close()
+            assert checks_hold_floor() is None
+        finally:
+            TIMING_LOCK = old_timing
+    print("simrun: self-tests ok")
+    return 0
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return 0 if args else 2
+    if args == ["--test"]:
+        return self_test()
     if args[0] == "status":
         show_status()
         return 0

@@ -187,6 +187,19 @@ pub fn fight(choice: &Choice, words: &[String]) -> Result<(), String> {
             hits(false, 5.0),
             hardest(false)
         );
+        let rammed = |least: f64| {
+            mean(&|race| {
+                let is_it = |it: &&crate::limits::Contact| it.ahead == 0 && it.speed > least;
+                race.1.contacts.iter().filter(is_it).count() as f64
+            })
+        };
+        println!(
+            "    of those a race by somebody behind the person {:.1}, above 1 m/s {:.1}, above 2 {:.1}, above 4 {:.1}",
+            rammed(0.0),
+            rammed(1.0),
+            rammed(2.0),
+            rammed(4.0)
+        );
         println!(
             "    a race: the person off the road {:.1} s, and loses the car {:.1} times | opponents off the road {:.1} s and slower \
              than 8 m/s {:.1} s, {:.1} put back, {:.1} out",

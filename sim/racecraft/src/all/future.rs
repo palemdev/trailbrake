@@ -180,6 +180,8 @@ fn along(there: &[f64; STEPS + 1], time: f64) -> (f64, f64) {
 
 /// Whoever is slower than this in m/s may be in trouble, and isn't fought.
 const FIGHTS: f64 = 8.0;
+/// Somebody whose middle is so many m further than one's own is ahead, and gets room at their rear wheel.
+pub(super) const LEADS: f64 = 0.8;
 /// Somebody brakes hard who gets slower by more than this in m/s^2 over the next `BRAKES_SOON` s.
 const BRAKES_HARD: f64 = 3.0;
 const BRAKES_SOON: f64 = 0.6;
@@ -372,7 +374,7 @@ impl Rival<'_> {
     }
 
     /// Whether this is a person who races: they drive, the right way round, and don't slide. Nobody gives way to them: an
-    /// opponent keeps to its own way as if they weren't there, and only brakes if it would run into their back. That goes for
+    /// opponent keeps to its own way as if they weren't there, and only heeds their back and their rear wheels. That goes for
     /// whoever stands on the brakes too. When it didn't, the ones behind took fright at each bend.
     pub(super) fn is_fought(&self) -> bool {
         self.future.is_guess && !self.stands && self.wide <= 0.0 && self.speed > FIGHTS

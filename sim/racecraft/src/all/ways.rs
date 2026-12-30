@@ -8,7 +8,7 @@ use math::{blend, clamp, divide_or, vec3, Vec3, FORWARD};
 use tb_types::DT;
 
 use super::circuit::{bend, Circuit, CORRIDORS, DIVE, TARGETS, WAYS};
-use super::future::{Future, Rival, CRAWLS, STEP, STEPS};
+use super::future::{Future, Rival, CRAWLS, LEADS, STEP, STEPS};
 use super::pilot::{close_guessed, is_near, is_wrong_way, TURNS_IN_GUESSED};
 use super::Form;
 
@@ -101,12 +101,19 @@ const DIVES_ACROSS: f64 = 9.0;
 const DIVES_OVER: f64 = 9.0;
 const DIVES_TOLD: f64 = 2.5;
 const DIVES_ON: f64 = 14.0;
+/// And once it brakes, so many: whoever isn't there by then comes too late.
+const DIVES_LATE: f64 = 5.0;
 /// For each m/s at the end.
 const SPEED_WORTH: f64 = 1.2;
 /// A way into the place of another car costs so much for each step, and more the earlier that is.
 const CLASH: f64 = 40.0;
 /// The same for a way into the side of a person who races.
 const LEANS: f64 = 3.0;
+/// And for one into their rear wheel.
+const TURNS_ROUND: f64 = 20.0;
+/// What is left there between the two, in m, and how long ahead it looks for that, in s.
+const QUARTER_GAP: f64 = 0.25;
+const QUARTER_SOON: f64 = 0.3;
 /// Where a stranger will be is only guessed. That counts in full up to the first of these times, in s, and no more from the
 /// second one on.
 const CLASH_GUESSED: (f64, f64) = (1.5, 4.0);
@@ -487,8 +494,21 @@ pub(super) fn sides(circuit: &Circuit, own: &Situation, way: &Way) -> (f64, f64)
     // Whoever has to get round somebody who stands, crawls or comes the wrong way needs the whole road.
     let is_open = own.rivals.iter().any(|rival| rival.gap > 0.0 && rival.speed < CRAWLS);
     for rival in own.rivals {
-        // Nobody makes room for a person who races, or waits with turning in until they are past.
-        if rival.waits_behind(length) || rival.is_fought() {
+        if rival.waits_behind(length) {
+            continue;
+        }
+        if rival.is_fought() {
+            // Nobody makes room for a person who races, or waits with turning in until they are past. But as long as they are
+            // the one ahead, nobody turns into their rear wheel. Whoever dives is on the inside already, and stays there.
+            let aside = rival.offset - own.offset;
+            if way.target != DIVE && rival.gap > LEADS && rival.gap < length + 0.5 && aside.abs() > 0.7 * width {
+                let its = rival.offset + rival.aside * QUARTER_SOON;
+                if aside > 0.0 {
+                    high = high.min((its - width - QUARTER_GAP).clamp(right, left));
+                } else {
+                    low = low.max((its + width + QUARTER_GAP).clamp(right, left));
+                }
+            }
             continue;
         }
         let is_racing_guess = rival.is_racing_guess();
@@ -629,7 +649,7 @@ fn dives(circuit: &Circuit, own: &Situation, way: &Way) -> bool {
     own.rivals.iter().any(|rival| {
         // At opponents only from close by: when all of a train dived, they held each other up in the bend.
         let over = if rival.is_fought() { DIVES_OVER } else { DIVES_TOLD };
-        let (least, most) = if is_on { (-length, length + DIVES_ON) } else { (0.2 * length, length + over) };
+        let (least, most) = if is_on { (-length, length + if room > 0.0 { DIVES_ON } else { DIVES_LATE }) } else { (0.2 * length, length + over) };
         if rival.laps || rival.stands || rival.speed < CRAWLS || rival.gap < least || rival.gap > most {
             return false;
         }
@@ -854,7 +874,7 @@ impl Desk {
                         wanted = wanted.min(most_behind(rival, gap, its_speed));
                     } else if gap.abs() < length {
                         // Into their side. They may give way, so that costs little, and less the later it is.
-                        cost += LEANS * (1.0 - time / (STEPS as f64 * STEP));
+                        cost += if gap > LEADS { TURNS_ROUND } else { LEANS } * (1.0 - time / (STEPS as f64 * STEP));
                     }
                     continue;
                 }

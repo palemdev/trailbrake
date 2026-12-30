@@ -331,13 +331,23 @@ Built on 2026-12-30 on the branch `racecraft-aggressive`, and not merged. The ow
 
 **What it breaks,** and nothing of that was loosened:
 
-- **14 of the 61 tests of `sim/racecraft`:** mostly those that want room for a person, braking for them early, the old way to defend, or races without a contact.
+- **15 of the 61 tests of `sim/racecraft`,** 14 in the first version: mostly those that want room for a person, braking for them early, the old way to defend, or races without a contact.
 - **`races limits`** on the GT3, in 2 races: 6.5 contacts a race after the first bend where 1 is allowed, up to 9.3 m/s where 5 are, and a stranger hit from behind 13 times where that may never happen.
 - **`races rude`:** whoever brakes for nothing is hit in all 8 trials, at up to 5.7 m/s. 1 of 8 before.
 - **`races strangers`:** 4.9 m/s for each trial with somebody who brakes early, and 0.5 are allowed.
 - **Points:** two strangers got 26 incident points in two races, and 6 before. One got 22, and 19 end a race with penalties.
 
 `starts`, `chase` and `check` pass. `pileup` and `lapping` fail in short runs, with the old drivers too. Not run: long races, most pairs of a car and a track, and the judge's trials.
+
+**The second version,** after the owner's drive on 2026-12-30: "way, way better in that direction", especially in front, but maybe too aggressive from behind. Seven of their starts were looked at. Of the 12 hits, 6 came from cars beside them but 1 to 4 m further back, which touched their rear quarter. None was straight into their tail. In the other 6 the opponent was level or ahead.
+
+- **Whoever is beside a person but behind them leaves them room** at the rear wheel, and lifts if it is the one that closes in (`LEADS`, `QUARTER_GAP`). A dive is exempt: it is on the inside already.
+- **No more pushing** (`EASES`), 0.4 m instead of 0.15 m to the bumper, and 0.90 instead of 0.93 of the brakes counted on.
+- **A dive that isn't beside them soon after the brakes is given up** (`DIVES_LATE`).
+
+In `races fight`, 14 races a kind on fresh seeds, first version / second: hits above 2 m/s by somebody behind the person 2.0 / 0.9 a race for the slower car, 1.4 / 0.6 and 0.9 / 0.9 on the two recorded ways. Opponents get past the slower car 1.3 / 0.9 times. The owner's place after 60 s stays 10.9 and 11.4.
+
+Tried and dropped: reckoning that a person on the brakes goes on with that for 0.8 to 1.5 s, also with cars on their way past left out. It cost nearly all attacks. So whoever brakes hard or early for no reason still gets hit: in `rude` 4 of 8 trials instead of 8, but at up to 7.9 m/s, and `strangers` stays at 5.2 m/s. `limits` breaks the same three limits, with 6 contacts a race, up to 7.2 m/s and 11 hits from behind.
 
 ### What the inside costs
 

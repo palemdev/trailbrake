@@ -29,6 +29,7 @@ GOODS = {
     "herring": (6.5, 5.0, ((0.20, 0.23, 0.25), (0.15, 0.18, 0.21), (0.26, 0.28, 0.28))), "plaice": (15.0, 1.7, ((0.17, 0.125, 0.08), (0.35, 0.17, 0.12), (0.21, 0.20, 0.17))),
 }
 POSTERS_AT, POSTER = 544, (146, 206)  # six of them in a row, and below them slate, wicker and ice
+PRICE = (0, 962, 150, 1022)
 SLATE, WICKER, ICE, WATER = (0, 756, 150, 956), (160, 760, 416, 1016), (426, 760, 682, 1016), (692, 760, 948, 1016)
 # On the second sheet: bunches of flowers in squares of 256, and a strip of pennants that repeats.
 FLOWERS = {"roses": (0.36, 0.10, 0.10), "asters": (0.21, 0.12, 0.30), "marigolds": (0.46, 0.25, 0.03), "daisies": (0.50, 0.49, 0.44), "pinks": (0.42, 0.20, 0.25), "greens": None}
@@ -232,6 +233,8 @@ def slate_wicker_ice(p):
     chalk = (0.36, 0.36, 0.34)
     for i, (words, high) in enumerate((("HEUTE", 17), ("FISCHSUPPE", 11), ("MATJES", 11), ("PFLAUMENKUCHEN", 9), ("KAFFEE", 11))):
         p.write(words, (x0 + x1) / 2, y0 + 38 + 34 * i, high, chalk, x1 - x0 - 24)
+    p.rect(*PRICE, (0.035, 0.037, 0.038))
+    p.write("2,50", 75, 1008, 30, chalk, 120)
     x0, y0, x1, y1 = WICKER
     y, x = np.mgrid[y0:y1, x0:x1].astype(float)
     over = np.sin(x * np.pi / 8) * np.where(((y - y0) // 8).astype(int) % 2 == 0, 1, -1)
@@ -379,9 +382,11 @@ class Squares(Solids):
         return parts
 
     def ball(self, at, r, colour):
-        """Eight sides are enough for an apple."""
-        way = np.array([[1, 0, 0], [0, 1, 0], [-1, 0, 0], [0, -1, 0], [0, 0, 1]], float)
-        return [shape(np.asarray(at) + way * r * (1, 1, 0.9), np.full((5, 2), 0.5), way, 0.85, np.minimum(colour, 5), self.k.surface("plastic_worn"), 1, [[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]])]
+        """Its upper part, with six sides, for an apple."""
+        q = np.arange(6) * np.pi / 3
+        way = np.concatenate([np.column_stack([c * np.cos(q + t), c * np.sin(q + t), np.full(6, h)]) for c, h, t in ((0.95, -0.30, 0.0), (0.75, 0.66, 0.5))] + [[[0, 0, 1.0]]])
+        t = [w for i in range(6) for j in [(i + 1) % 6] for w in ([i, j, 6 + i], [j, 6 + j, 6 + i], [6 + i, 6 + j, 12])]
+        return [shape(np.asarray(at) + way * r, np.full((13, 2), 0.5), unit(way), 0.65 + 0.25 * way[:, 2:3], np.minimum(colour, 5), self.k.surface("plastic_worn"), 1, t)]
 
     def crate(self, x, y, z, high, level, tilt=0.0):
         """Without its bottom, which nobody sees. From near it has gaps between its boards."""
@@ -419,7 +424,7 @@ class Squares(Solids):
         out = []
         for x in (-w, w):
             for y in (-d, d):
-                out += self.beam((x, y, -0.45), (x, y, eaves), 0.065, self.old_wood, pole) if level < 2 else self.rod((x, y, -0.45), (x, y, eaves), 0.085, pole, self.old_wood)
+                out += self.beam((x, y, -0.45), (x, y, eaves - 0.07), 0.065, self.old_wood, pole) if level < 2 else self.rod((x, y, -0.45), (x, y, eaves - 0.07), 0.085, pole, self.old_wood)
         # The roof: its cloth sags between the poles, and hangs down at the front and at the back.
         wide = w + 0.22
         steps = np.linspace(-wide, wide, (5, 3, 2)[level])
@@ -432,7 +437,7 @@ class Squares(Solids):
                 for t0, t1 in ((0, 0.5), (0.5, 1)) if level < 1 else ((0, 1),):
                     top = [at(a, t0), at(b, t0), at(b, t1), at(a, t1)]
                     out.append(self.cloth(top, band, (a, b), top=1 - t1, foot=1 - t0))
-                    out.append(self.cloth([(x, y, z - 0.012) for x, y, z in (top[1], top[0], top[3], top[2])], band, (b, a), 0.42, (0.62, 0.60, 0.56), 1 - t1, 1 - t0))
+                    out.append(self.cloth([(x, y, z - 0.012) for x, y, z in (top[1], top[0], top[3], top[2])], band, (b, a), 0.60, (0.85, 0.82, 0.76), 1 - t1, 1 - t0))
             # What hangs down there ends in points, one for each stripe.
             half = STRIPE_M / PERIODS / 2
             if level == 0:
@@ -450,7 +455,7 @@ class Squares(Solids):
                     uv = np.column_stack([c[:, 0] / STRIPE_M + 1, (row * BAND + BAND - 6 + (c[:, 2] - z) * 60) / SIDE])
                     for back in (0, 1):
                         t = [[0, 1, 4], [1, 3, 4], [1, 2, 3]]
-                        out.append(shape(c + (0, back * -sign * 0.004, 0), uv, (0, -sign if back else sign, 0), 0.5 if back else 0.85, (0.93, 0.93, 0.93), self.things, 1, [i[::-1] for i in t] if back else t))
+                        out.append(shape(c + (0, back * -sign * 0.004, 0), uv, (0, -sign if back else sign, 0), 0.7 if back else 0.85, (0.93, 0.93, 0.93), self.things, 1, [i[::-1] for i in t] if back else t))
                 else:
                     out.append(self.cloth([(a, y0, z - 0.17), (b, y0, z - 0.17), (b, y0, z), (a, y0, z)], band, (a, b), 0.85, (0.93, 0.93, 0.93), 0.4, 0.9))
         # Both gables are closed by a piece of cloth.
@@ -461,12 +466,13 @@ class Squares(Solids):
                 c = np.array(tri if (sign > 0) != inner else [tri[1], tri[0], tri[2]], float)
                 row = list(STRIPES).index(band)
                 uv = np.column_stack([c[:, 1] / STRIPE_M + 1, np.full(3, (row + 0.5) * BAND / SIDE)])
-                out.append(shape(c, uv, (-sign if inner else sign, 0, 0), 0.45 if inner else 0.8, (0.55,) * 3 if inner else (0.92,) * 3, self.things, 1, [[0, 1, 2]]))
+                out.append(shape(c, uv, (-sign if inner else sign, 0, 0), 0.60 if inner else 0.8, (0.80,) * 3 if inner else (0.92,) * 3, self.things, 1, [[0, 1, 2]]))
         if level == 0:
             for y in (-d, 0, d):
-                out += self.beam((-w, y, ridge - 0.05 if y == 0 else eaves), (w, y, ridge - 0.05 if y == 0 else eaves), 0.05, self.old_wood, pole)
+                z = (ridge if y == 0 else eaves) - 0.11
+                out += self.beam((-w, y, z), (w, y, z), 0.05, self.old_wood, pole)
             for x in (-w, w):
-                out += self.beam((x, -d, eaves), (x, d, eaves), 0.05, self.old_wood, pole)
+                out += self.beam((x, -d, eaves - 0.11), (x, d, eaves - 0.11), 0.05, self.old_wood, pole)
         # The table: lower at the front, with cloth down to the ground, which is a little creased.
         front, back, z0, z1 = -d + 0.08, 0.32, 0.74, 0.92
         skirt = np.array(STRIPES[band]) * 0.55 + np.array(CREAM) * 0.12
@@ -485,7 +491,7 @@ class Squares(Solids):
         if sells == "flowers":
             return together(out + self.flower_table(level, front, z0, w))
         if sells == "fish":
-            box = self.picture([(-w + 0.08, front + 0.02, z0 + 0.05), (w - 0.08, front + 0.02, z0 + 0.05), (w - 0.08, back, z1 + 0.10), (-w + 0.08, back, z1 + 0.10)], ICE, sees=0.75)
+            box = self.picture([(-w + 0.08, front + 0.02, z0 + 0.05), (w - 0.08, front + 0.02, z0 + 0.05), (w - 0.08, back, z1 + 0.05), (-w + 0.08, back, z1 + 0.05)], ICE, sees=0.75)
             out.append(box)
             sells = ["herring", "plaice", "herring", "plaice", "herring", "herring", "plaice", "herring", "plaice", "plaice"]
         columns = len(sells) // 2
@@ -504,7 +510,7 @@ class Squares(Solids):
             if level == 0 and i < columns:
                 # The price, on a slate.
                 m = (x[0] + x[1]) / 2
-                out.append(self.picture([(m - 0.07, y[0] - 0.02, z + 0.02), (m + 0.07, y[0] - 0.02, z + 0.02), (m + 0.07, y[0] + 0.005, z + 0.12), (m - 0.07, y[0] + 0.005, z + 0.12)], (20, 790, 130, 860), sees=0.8))
+                out.append(self.picture([(m - 0.07, y[0] - 0.02, z + 0.04), (m + 0.07, y[0] - 0.02, z + 0.04), (m + 0.07, y[0] + 0.005, z + 0.10), (m - 0.07, y[0] + 0.005, z + 0.10)], PRICE, sees=0.8))
         if level < 2:
             # Behind the table more crates, and a scale and a roll of bags on it.
             out += self.box((-1.45, -0.55), (0.55, 0.92), (-0.3, 0.32), self.wood, self.k.colour("planks_raw", 0.9), 1.2)
@@ -541,16 +547,16 @@ class Squares(Solids):
             for tri in ([a, m, tip], [m, b, tip]) if level == 0 else ([a, b, tip],):
                 out.append(self.face(tri, cloth, tone, 1.1, sees=0.97))
                 if level < 2:
-                    out.append(self.face([p - (0, 0, 0.012) for p in tri[::-1]], cloth, tone * 0.62, 1.1, sees=0.42))
+                    out.append(self.face([p - (0, 0, 0.012) for p in tri[::-1]], cloth, tone * 0.85, 1.1, sees=0.62))
             c = [a - (0, 0, 0.17), b - (0, 0, 0.17), b, a]
             out.append(self.face(c, cloth, tone * 0.93, 1.1, sees=0.85))
             if level < 2:
-                out.append(self.face([c[1], c[0], c[3], c[2]], cloth, tone * 0.55, 1.1, sees=0.45))
+                out.append(self.face([c[1], c[0], c[3], c[2]], cloth, tone * 0.82, 1.1, sees=0.65))
             if level == 0:
                 out += self.rod((0, 0, high - 0.62), (a + tip) / 2 - (0, 0, 0.03), 0.018, self.k.colour("planks_raw"), self.wood)
         if level == 2:
             c = ring[[7, 5, 3, 1]] - (0, 0, 0.02)
-            out.append(self.face(c, cloth, colour * 0.5, 1.1, sees=0.4, normal=(0, 0, -1)))
+            out.append(self.face(c, cloth, colour * 0.75, 1.1, sees=0.6, normal=(0, 0, -1)))
         pole = self.k.colour("planks_raw", 1.1)
         out += self.round([(0.026, 0), (0.024, high + 0.07)], 6, self.wood, pole) if level < 2 else self.rod((0, 0, 0), (0, 0, high), 0.06, pole, self.wood)
         if base and level < 2:

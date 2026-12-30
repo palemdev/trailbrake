@@ -6,6 +6,7 @@ day:game/day
 photo:game/photo
 effects:game/effects
 view:game/view
+sights:game/sights
 scenery:game/scenery
 canvas:game/canvas
 curtain:game/curtain

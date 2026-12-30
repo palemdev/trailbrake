@@ -1155,8 +1155,9 @@ class People:
         return self.colours(spec, **paint), top
 
     def blocks(self):
-        # Nobody but a camera is so near to a stand that it shows its near shape. The game shows the thin one from some 12 m on.
-        crowd, thin, out = self.crowd(220), self.crowd(60), {}
+        # Nobody but a camera is so near to a stand that it shows its near shape. The game shows the thin one from some 12 m on, and the upper
+        # rows are always further away.
+        crowd, thin, thinnest, out = self.crowd(220), self.crowd(60), self.crowd(32), {}
         names = list(crowd)
         far = np.zeros((SIDE, SIDE, 4), np.float32)
         # Twelve pictures of eight people beside each other, for whoever is far away.
@@ -1187,7 +1188,7 @@ class People:
                     y, z = (r + 0.55) * tread, r * rise
                     # The same people in both.
                     before = self.k.rng.bit_generator.state
-                    for whom, into in ((thin, middle), (crowd, near)):
+                    for whom, into in ((thin if r < rows / 2 else thinnest, middle), (crowd, near)):
                         self.k.rng.bit_generator.state = before
                         row, _ = self.row(whom, names, None, wide)
                         into += [shape(p + (0, y, z), uv, n, s * open_, c, self.sheet, 1, t) for p, uv, n, s, c, t in row]
@@ -1197,7 +1198,7 @@ class People:
                     v = (top + high / SIDE - 0.004, top)
                     half = wide / 2
                     place = [(-half, y - 0.15, z), (half, y - 0.15, z), (half, y - 0.05, z + high_m), (-half, y - 0.05, z + high_m)]
-                    cards.append(shape(place, [(u[0], v[0]), (u[1], v[0]), (u[1], v[1]), (u[0], v[1])], unit(np.array((0, -0.75, 0.66))), open_, np.ones(3), picture, 1, [[0, 1, 2], [0, 2, 3]]))
+                    cards.append(shape(place, [(u[0], v[0]), (u[1], v[0]), (u[1], v[1]), (u[0], v[1])], unit(np.array((0, -0.94, 0.34))), open_, np.ones(3), picture, 1, [[0, 1, 2], [0, 2, 3]]))
                 out[f"crowd_{kind}_{'abc'[number]}"] = [together(near), together(middle), together(cards)]
         return out
 

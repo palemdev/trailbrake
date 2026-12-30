@@ -30,6 +30,8 @@ SHARED = Path(os.environ.get("PHOTO_SURFACES", Path.home() / ".cache/trailbrake/
 SCANS_OF_GROUND = ("leafy_grass", "forest_floor", "gravel_floor", "asphalt_track")
 # Of each kit and each track so many results stay, and none that somebody used in the last hour.
 KEPT = 6
+# What the kits may bring in place of the track's own, and its number in plants.places. The group of the same name brings it.
+REPLACED = {"people": 1, "barriers": 2, "stands": 4}
 begun = time.time()
 
 
@@ -152,6 +154,20 @@ def surfaces(work, programs, scans):
 
 # ---- Kits
 
+def budgets():
+    """How many sheets of its own each kit may have, from the table in README.md, and how many one may that isn't in it."""
+    rows = [[cell.strip() for cell in line.strip("| ").split("|")] for line in (HERE / "README.md").read_text().splitlines() if line.startswith("|")]
+    begin = rows.index(["Kits", "Sheets"]) if ["Kits", "Sheets"] in rows else len(rows)
+    found = {}
+    for row in rows[begin + 2 :]:
+        if len(row) != 2 or not row[1].isdigit():
+            break
+        found |= {name.strip("` "): int(row[1]) for name in row[0].split(",")}
+    if "any other" not in found:
+        raise Wrong("README.md has no table of Kits and Sheets with a row for any other")
+    return found, found.pop("any other")
+
+
 def is_fresh(folder, scans):
     """Whether all that a kit was made from is still the same."""
     try:
@@ -246,6 +262,8 @@ def main():
     words.add_argument("work", type=Path)
     words.add_argument("out", type=Path)
     words.add_argument("--only", default="")
+    # TODO: goes as soon as the game reads surfaces.images.
+    words.add_argument("--surfaces-inside", action="store_true")
     given = words.parse_args()
     os.nice(5)
     track = Path(str(given.track).removesuffix(".track")).resolve()
@@ -261,6 +279,11 @@ def main():
     chosen = only or list(every)
     plan = files.constants(folder / "land.py")
     has_surfaces = plan.get("SURFACES", True)
+    replaces = plan.get("REPLACES", ())
+    if not isinstance(replaces, tuple) or not set(replaces) <= set(REPLACED):
+        raise Wrong(f"{track.name}/land.py: REPLACES is a tuple of {', '.join(REPLACED)}, such as (\"people\",)")
+    # A thing of the track only goes if the group that brings the new one is there and is built.
+    replaces = [name for name in REPLACED if name in replaces and name in chosen]
     wanted = {}
     for group in chosen:
         for name in files.constants(every[group]).get("KITS", ()):
@@ -297,6 +320,9 @@ def main():
             module.clear(land)
     script(folder / "land.py").plan(land)
     say("the land is planned")
+    # Also if their group isn't built now, so that people on the new seats aren't refused.
+    if "stands" in plan.get("REPLACES", ()):
+        land.without_stands()
     land.check = Check(land, shapes.values())
     state.update(land=land, check=land.check, groups=groups, where=where)
     # Not one process for each group from the start: some have next to nothing to do.
@@ -310,17 +336,19 @@ def main():
             bad += [f"{group}: {len(result[1])} of its {len(result[0])} places are refused", *told_wrong(land, names, *result)]
     if bad:
         raise Wrong("\n".join(bad))
-    write(out, land, kits, shapes, {group: result[0] for group, (result, _) in results.items()}, programs, floor, shared, has_surfaces)
+    write(out, land, kits, shapes, {group: result[0] for group, (result, _) in results.items()}, programs, floor, shared, has_surfaces, replaces, given.surfaces_inside)
 
 
-def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces):
+def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces, replaces, are_inside):
     """Numbers what is really used, joins it, and tells what each group has."""
+    replaces = [name for name in replaces if len(placed[name])]
     names, first = land.names, OWN if has_surfaces else GROUND
     every = np.concatenate([np.zeros((0, 8)), *placed.values()])
     used = np.unique(every[:, 0]).astype(int)
     kinds, moved, layers, at = [], {}, [f"{floor}:{','.join(map(str, range(GROUND)))}"], first
-    if shared:
+    if shared and are_inside:
         layers.append(f"{shared}:{','.join(map(str, range(OWN - GROUND)))}")
+    (most, other), over = budgets(), []
     sheets_of = {i: set(np.unique(np.concatenate([one[1] for one in shapes[names[i]] if one]))) for i in used}
     for name, one in kits.items():
         mine = [i for i in used if names[i].startswith(name + "/")]
@@ -328,6 +356,9 @@ def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces
         if not has_surfaces and any(GROUND <= sheet < OWN for sheet in needs):
             raise Wrong(f"kits/{name}.py uses shared surfaces, so the track's land.py has to say SURFACES = True")
         own = [sheet for sheet in needs if sheet >= OWN]
+        if has_surfaces and len(own) > most.get(name, other):
+            users = [group for group, rows in placed.items() if np.isin(rows[:, 0], mine).any()]
+            over.append(f"kits/{name}.py: {len(own)} sheets of its own are used by {', '.join(users)}, and its budget is {most.get(name, other)}: see README.md")
         table = np.arange(256)
         table[own] = np.arange(at, at + len(own))
         at += len(own)
@@ -335,6 +366,8 @@ def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces
         if own:
             layers.append(f"{one.folder / 'kit.images'}:{','.join(str(sheet - OWN) for sheet in own)}")
         kinds += [(name, i) for i in mine]
+    if over:
+        raise Wrong("\n".join(over))
     triangles = {i: [one[2].size // 3 if one else 0 for one in shapes[names[i]]] for i in used}
     lines = [f"{'group':<14}{'places':>8}{'shapes':>8}{'sheets':>8}{'triangles of its shapes, near, middle, far':>46}{'all places, near':>18}"]
     for group, rows in placed.items():
@@ -344,6 +377,8 @@ def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces
         three = "".join(f"{sum(triangles[i][far] for i in mine):>10,}" for far in range(3))
         lines.append(f"{group:<14}{len(rows):>8,}{len(mine):>8}{len(sheets):>8}{three:>46}{sum(triangles[i][0] * n for i, n in zip(mine, count)):>18,}")
     lines.append(f"together: {len(every):,} of {files.MOST_PLACES:,} places, {len(kinds)} of {files.MOST_KINDS} shapes, {at} of {files.MOST_SHEETS} sheets")
+    if has_surfaces:
+        lines.append("in place of the track's own: " + (", ".join(replaces) or "nothing"))
     if len(every) > files.MOST_PLACES or len(kinds) > files.MOST_KINDS or at > files.MOST_SHEETS:
         raise Wrong("this is more than the game takes:\n" + "\n".join(lines))
     if not len(every):
@@ -353,11 +388,17 @@ def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces
     every[:, 0] = number[every[:, 0].astype(int)]
     data = files.shapes_file([(name, shapes[names[i]]) for name, i in kinds], moved)
     out.mkdir(parents=True, exist_ok=True)
-    # The first row: the track's length, that no tree of the other qualities stays, and whether 12 to 59 are the shared surfaces.
-    head = [(-1, land.length, 1, int(has_surfaces), 0, 0, 0, 0)]
+    # The first row: the track's length, that no tree of the other qualities stays, and whether 12 to 59 are the shared surfaces,
+    # and what the kits bring in place of the track's own.
+    head = [(-1, land.length, 1, int(has_surfaces), sum(REPLACED[name] for name in replaces), 0, 0, 0)]
     run([programs / "join", out / "new.images", *layers])
     (out / "new.shapes").write_bytes(data)
     np.concatenate([head, every]).astype("<f4").tofile(out / "new.places")
+    if shared and not are_inside:
+        shutil.copyfile(shared, out / "new.surfaces")
+        (out / "new.surfaces").replace(out / "surfaces.images")
+    else:
+        (out / "surfaces.images").unlink(missing_ok=True)
     for ending in ("images", "shapes", "places"):
         (out / f"new.{ending}").replace(out / f"plants.{ending}")
     (out / "kinds.txt").write_text("".join(names[i] + "\n" for _, i in kinds))

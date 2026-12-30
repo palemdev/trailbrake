@@ -69,11 +69,11 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 
 ## The description
 
-The page has had this text since the release `892679b4` of 2026-12-29. Changing it needs the owner's go-ahead.
+This is the text for the release after `892679b4`. The page still has the one of that release, of 2026-12-29, until the owner agrees to the change: it says "on a wet track" in place of "in the rain", and nothing of the quality "Photo".
 
 > **Trailbrake is an early test version of a sim racing game.** Three cars, from an open roadster to a GT3, and three tracks: the fast Falkenbruchring, with its forest and its stadium, the hilly Rabenkamm, and the Möwenkai, a street circuit through a harbour town. A physics engine of its own calculates each car a thousand times a second.
 >
-> Drive alone against your own ghost, in the dry or on a wet track, or race up to 11 computer opponents, also as a race weekend with practice and qualifying. Choose the time of day, from morning to night. Or, as an experiment, drive with others on a server that anybody can run. What I'd like to know is how the cars feel, and whether the game runs on your computer.
+> Drive alone against your own ghost, in the dry or in the rain, or race up to 11 computer opponents, also as a race weekend with practice and qualifying. Choose the time of day, from morning to night. Or, as an experiment, drive with others on a server that anybody can run. What I'd like to know is how the cars feel, and whether the game runs on your computer.
 >
 > [trailbrake.gg](https://trailbrake.gg) shows more of the game, and there you can [drive a lap in your browser](https://trailbrake.gg/drive.html) without a download.
 >
@@ -91,6 +91,8 @@ The page has had this text since the release `892679b4` of 2026-12-29. Changing 
 > - VR is in beta, and was tested on Windows and Linux.
 >
 > **Controls:** the start screen shows the main ones until you have driven once, then the pause does, and the settings list them all and let you change them. Start or Escape opens the pause. F11 changes between fullscreen and a window.
+>
+> **Strong graphics card?** Choose the quality "Photo" in the settings, under "Display". It makes the Falkenbruchring look almost like a photo, best on a dry afternoon.
 >
 > **Too slow?** Choose the low quality in the settings, under "Display". It has simpler trees and shadows, and draws the world at 70% of the resolution, unless you have set that yourself.
 >

@@ -90,7 +90,7 @@ def place(land):
             name, much = size_of(wide, high)
             dressed = look_of(name, paint, style.get(int(house)), chance)
             across = float(foot[:2] @ (-out[1], out[0]))
-            columns.setdefault((int(house), int(side), name, dressed, round(across / 0.2), round(much, 2)), []).append((foot, float(turn)))
+            columns.setdefault((int(house), int(side), name, dressed, round(across / 0.2), round(float(foot[:2] @ out[:2]) / 0.03), round(much, 2)), []).append((foot, float(turn)))
         elif kind == "door":
             if wide > 1.3:
                 put("portal_green" if paint in ("green", "blue") else "portal_brown", foot, turn, wide / 1.60)

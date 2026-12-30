@@ -376,6 +376,7 @@ PAINTED = 1 / 0.42  # a corner's paint times this looks like the paint
 # ---- Shapes
 
 NEAR, MIDDLE, FAR = 0, 1, 2
+GLASS_OUT = 0.055  # m before the wall: some have a plinth of 4 cm, and the track's own stood 5 cm out
 # By name: which sheet, how wide and high the glass with its frame is, from one row to the next, up to how many rows, and which cells
 # a column may have.
 SIZES = {
@@ -478,7 +479,7 @@ class Windows(Solids):
             lean = k.rng.uniform(0.0, 0.05) if level == NEAR else 0.02
             part = (0.0, 0.0, 0.5, 1.0) if side < 0 else (0.5, 0.0, 1.0, 1.0)
             tone = colour * k.rng.uniform(0.92, 1.06)
-            (x0, y0), (x1, y1) = ((-far, 0.045 + lean), (-near, 0.045)) if side < 0 else ((near, 0.045), (far, 0.045 + lean))
+            (x0, y0), (x1, y1) = ((-far, 0.06 + lean), (-near, 0.06)) if side < 0 else ((near, 0.06), (far, 0.06 + lean))
             u, v = wood.uv(kind, [part[0], part[2], part[2], part[0]], [0, 0, 1, 1])
             made.append(self.quad([(x0, -y0, z), (x1, -y1, z), (x1, -y1, z + h), (x0, -y0, z + h)], np.column_stack([u, v]), wood.number, tone, 0.88))
             if level < FAR:
@@ -493,7 +494,7 @@ class Windows(Solids):
                         made.append(self.quad(row if up else row[::-1], np.column_stack([u, v]), wood.number, tone * 0.9, sees))
         return made
 
-    def window(self, sheet, cell, w, h, z, level, glass=0.02):
+    def window(self, sheet, cell, w, h, z, level, glass=GLASS_OUT):
         """What is inside the ring: the picture, and from near its wood as real bars."""
         made = [self.card(sheet, cell, -w / 2, w / 2, z, z + h, glass)]
         if level != NEAR:
@@ -522,29 +523,29 @@ class Windows(Solids):
             tone, wide = {"timber": (beam, 0.09), "wood": (paint("planks_painted", "wood_white"), 0.09), "sea": (paint("planks_painted", "wood_white"), 0.09), "cornice": (stone, 0.20),
                           "bare": (plaster, 0.05), "iron": (paint("steel_painted", "steel_graphite"), 0.07), "plaster": (plaster, 0.11), "brick": (paint("brick_dark", "brick_brown", 0.8), 0.10)}.get(look, (stone, 0.12))
             x0, x1, z0, z1 = -w / 2 - wide, w / 2 + wide, z - 0.13, z + h + (0.34 if look == "cornice" else wide)
-            made.append(self.face([(x0, -0.03, z0), (x1, -0.03, z0), (x1, -0.03, z1), (x0, -0.03, z1)], *tone, sees=0.8))
-            made.append(self.card(sheet, cell, -w / 2, w / 2, z, z + h, 0.055))
+            made.append(self.face([(x0, -0.05, z0), (x1, -0.05, z0), (x1, -0.05, z1), (x0, -0.05, z1)], *tone, sees=0.8))
+            made.append(self.card(sheet, cell, -w / 2, w / 2, z, z + h, 0.075))
             if look in SHUTTERS:
                 made += self.shutters(w, h, z, SHUTTERS[look], 4, level)
             return made
         made += self.window(sheet, cell, w, h, z, level)
         if look == "timber":
-            made += self.ring(inner, 0.085, 0.062, *beam, level)
+            made += self.ring(inner, 0.085, 0.095, *beam, level)
         elif look == "bare":
-            made += self.ring(inner, 0.05, 0.05, *plaster, MIDDLE) + self.slab(-w / 2 - 0.08, w / 2 + 0.08, z - 0.09, z, 0.09, *stone, level)
+            made += self.ring(inner, 0.05, 0.08, *plaster, MIDDLE) + self.slab(-w / 2 - 0.08, w / 2 + 0.08, z - 0.09, z, 0.09, *stone, level)
         elif look == "iron":
-            made += self.ring(inner, 0.07, 0.075, *paint("steel_painted", "steel_graphite"), level)
+            made += self.ring(inner, 0.07, 0.105, *paint("steel_painted", "steel_graphite"), level)
         elif look == "brick":
-            made += self.ring(inner, 0.10, 0.055, *paint("brick_dark", "brick_brown", 0.8), level, False) + self.slab(-w / 2 - 0.12, w / 2 + 0.12, z - 0.10, z, 0.10, *stone, level)
+            made += self.ring(inner, 0.10, 0.085, *paint("brick_dark", "brick_brown", 0.8), level, False) + self.slab(-w / 2 - 0.12, w / 2 + 0.12, z - 0.10, z, 0.10, *stone, level)
         elif look in ("wood", "sea"):
             white = paint("planks_painted", "wood_white")
-            made += self.ring(inner, 0.09, 0.06, *white, level, False) + self.slab(-w / 2 - 0.12, w / 2 + 0.12, z - 0.07, z, 0.11, *white, level)
+            made += self.ring(inner, 0.09, 0.09, *white, level, False) + self.slab(-w / 2 - 0.12, w / 2 + 0.12, z - 0.07, z, 0.11, *white, level)
         elif look == "cornice":
-            made += self.ring(inner, 0.17, 0.075, *stone, level, False) + self.slab(-w / 2 - 0.22, w / 2 + 0.22, z - 0.13, z, 0.13, *stone, level)
+            made += self.ring(inner, 0.17, 0.105, *stone, level, False) + self.slab(-w / 2 - 0.22, w / 2 + 0.22, z - 0.13, z, 0.13, *stone, level)
             made += self.slab(-w / 2 - 0.26, w / 2 + 0.26, z + h + 0.26, z + h + 0.38, 0.17, *stone, level)
-            made.append(self.face([(-w / 2 - 0.17, -0.055, z + h + 0.16), (w / 2 + 0.17, -0.055, z + h + 0.16), (w / 2 + 0.17, -0.055, z + h + 0.27), (-w / 2 - 0.17, -0.055, z + h + 0.27)], *stone, sees=0.6))
+            made.append(self.face([(-w / 2 - 0.17, -0.085, z + h + 0.16), (w / 2 + 0.17, -0.085, z + h + 0.16), (w / 2 + 0.17, -0.085, z + h + 0.27), (-w / 2 - 0.17, -0.085, z + h + 0.27)], *stone, sees=0.6))
         else:
-            made += self.ring(inner, 0.045 if look in SHUTTERS else 0.11, 0.055, *(plaster if look == "plaster" else stone), level, False)
+            made += self.ring(inner, 0.045 if look in SHUTTERS else 0.11, 0.085, *(plaster if look == "plaster" else stone), level, False)
             made += self.slab(-w / 2 - 0.12, w / 2 + 0.12, z - 0.11, z, 0.12, *stone, level)
         if look in SHUTTERS:
             made += self.shutters(w, h, z, SHUTTERS[look], 4, level)
@@ -567,18 +568,18 @@ class Windows(Solids):
             top = h + (light + 0.06 if light else 0)
             wide = 0.10 if w > 4 else 0.16
             across = 2 if w > 4 else 1
-            back = 0.03 if level < FAR else 0.055
+            back = 0.055 if level < FAR else 0.075
             for i in range(across):
                 x0, x1 = -w / 2 + w * i / across, -w / 2 + w * (i + 1) / across
                 made.append(self.card(wood, cell, x0, x1, 0, h, back, tone, sees=0.75))
             if light:
                 made.append(self.card(town, 12, -w / 2, w / 2, h + 0.06, top, back, part=(0.05, 0.55, 0.95, 0.80), sees=0.7))
             if level == FAR:
-                made.insert(0, self.face([(-w / 2 - wide, -0.03, 0), (w / 2 + wide, -0.03, 0), (w / 2 + wide, -0.03, top + wide), (-w / 2 - wide, -0.03, top + wide)], *stone, sees=0.75))
+                made.insert(0, self.face([(-w / 2 - wide, -0.05, 0), (w / 2 + wide, -0.05, 0), (w / 2 + wide, -0.05, top + wide), (-w / 2 - wide, -0.05, top + wide)], *stone, sees=0.75))
             else:
-                made += self.ring((-w / 2, 0, w / 2, top), wide, 0.09, *stone, level, False)
+                made += self.ring((-w / 2, 0, w / 2, top), wide, 0.11, *stone, level, False)
                 if light:
-                    made += self.slab(-w / 2, w / 2, h - 0.01, h + 0.07, 0.075, *stone, MIDDLE)
+                    made += self.slab(-w / 2, w / 2, h - 0.01, h + 0.07, 0.095, *stone, MIDDLE)
                 if w < 4 and cell != 6:
                     # A worn step. It goes down into the pavement.
                     made += self.slab(-w / 2 - 0.2, w / 2 + 0.2, -0.5, 0.03, 0.30, *step, level)

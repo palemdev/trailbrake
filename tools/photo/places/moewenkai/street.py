@@ -5,7 +5,7 @@ What is higher than the track's walls stands neither on the outside before a cor
 import numpy as np
 
 KITS = ("street",)
-BEHIND = 2.7  # m from the wall's face to a lamp, as in game/scenery/src/all/harbour.rs
+STANDS_IN = {"street/lamp_*": "street"}
 # The port and the quay have plain lamps, and the town and the promenade old ones: from, to.
 PLAIN = [(1765, 2195), (3290, 3493), (0, 115)]
 
@@ -85,19 +85,16 @@ def front_of_house(land, d, side):
 
 
 def lamps(land):
-    """Each row of the scene has them so many m apart, from its beginning on."""
-    out = []
-    for row in land.scene["lamps"]:
-        for i in range(int((row["to"] - row["from"]) % land.length // row["step"]) + 1):
-            d = (row["from"] + row["step"] * i) % land.length
-            name = "lamp_new" if any(a <= d <= b for a, b in PLAIN) else "lamp_old"
-            out.append((d, int(row["side"]), BEHIND, 0, name))
-    return out
+    """In place of the game's own: their feet, how they are turned, and which one."""
+    old = land.old("street")
+    old = old[old.kind == "street lamp"]
+    _, d, _ = land.past_walls(old.foot[:, :2])
+    return old.foot, old.turn, ["lamp_new" if any(a <= one <= b for a, b in PLAIN) else "lamp_old" for one in d]
 
 
 def things(land):
-    """All of them as in FREE."""
-    out = lamps(land) + FREE
+    """All but the lamps, as in FREE."""
+    out = list(FREE)
     for d, side, name in AT_HOUSES:
         front = front_of_house(land, d, side)
         if front > 9:
@@ -108,10 +105,13 @@ def things(land):
 
 
 def place(land):
+    foot, turn, names = lamps(land)
+    kinds = lambda names: [land.kind("street/" + name) for name in names]
+    out = [land.rows(kinds(names), foot[:, :2], 1.0, 0.0, turn, (0.96, 1.03))]
     every, xy, turns = things(land), [], []
-    for d, side, back, turn, name in every:
-        foot, along, _ = at(land, d, side, back)
-        xy.append(foot)
-        # By hand nothing stands quite straight, but lamps do.
-        turns.append(np.arctan2(along[1], along[0]) + np.radians(turn + (0 if name.startswith("lamp") else land.rng.uniform(-2.5, 2.5))))
-    return land.rows([land.kind("street/" + one[4]) for one in every], xy, 1.0, 0.0, np.array(turns), (0.93, 1.05))
+    for d, side, back, turn, _ in every:
+        place_, along, _ = at(land, d, side, back)
+        xy.append(place_)
+        # By hand nothing stands quite straight.
+        turns.append(np.arctan2(along[1], along[0]) + np.radians(turn + land.rng.uniform(-2.5, 2.5)))
+    return out + [land.rows(kinds([one[4] for one in every]), xy, 1.0, 0.0, np.array(turns), (0.93, 1.05))]

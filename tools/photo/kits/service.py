@@ -623,10 +623,12 @@ class Vehicle:
         """Both wheels of an axle, whose outer sides are at `half`. `box` has the picture of their face on the sheet of `sheet`, a Paint."""
         face = self.number(sheet.but(uv=wheel_uv(box, (x, radius), rim * 1.02)))
         if self.far == 2:
-            q = np.arange(8) * np.pi / 4
-            for view in ("right", "left"):
-                for r, lift, paint in ((radius, 0.02, "tyre"), (rim, 0.03, face)):
-                    self.add(self.skin.patch(view, np.column_stack([x + r * np.cos(q), radius + r * np.sin(q)]), 0, lift), paint if isinstance(paint, str) else self.paints[paint])
+            # Before the body, since no arch is cut into it.
+            for y in (-1, 1):
+                r, parts = radius, [turned([(rim, 0.0), (radius, 0.0)], 10, self.number("tyre")), turned([(radius, 0.0), (radius, wide)], 10, self.number("tread")), turned([(0, 0.0), (rim, 0.0)], 10, face)]
+                t, p = np.concatenate([one[0] for one in parts]), np.concatenate([one[1] for one in parts])
+                self.corners.append((t if y < 0 else (t * (1, -1, 1))[:, ::-1]) + (x, y * (half + 0.045), radius))
+                self.which.append(p)
             return
         for y in (-half, half):
             t, p = wheel(x, y, radius, wide, rim, (28, 11)[self.far], (self.number("tyre"), self.number("tread"), face), dish=dish, spin=0.3 * x + y)
@@ -637,7 +639,9 @@ class Vehicle:
                 self.corners.append((t if y < 0 else (t * (1, -1, 1))[:, ::-1]) + (x, y - np.sign(y) * (wide + 0.03), radius))
                 self.which.append(p)
 
-    def done(self, smooth=38):
+    def done(self):
+        # Fewer faces, with larger angles between them.
+        smooth = 52 if self.far == 2 else 38
         return finished(np.concatenate(self.corners), np.concatenate(self.which), self.paints, self.dust, smooth)
 
 
@@ -928,7 +932,7 @@ class Fleet:
         def uv(place, normal):
             u0, v0, u1, v1 = np.array(box, float) / SIDE
             return np.stack([u0 + (u1 - u0) * np.clip((place[..., 1] + half) / (2 * half), 0.01, 0.99), v1 + (v0 - v1) * np.clip((place[..., 2] - z) / high, 0.03, 0.97)], -1)
-        body = v.box((x - deep / 2, x + deep / 2), (-half, half), (z + 0.01, z + high), 0.045, 3)
+        body = v.box((x - deep / 2, x + deep / 2), (-half, half), (z + (0.01 if v.far < 2 else -0.06), z + high), 0.045, 3)
         v.add(body, self.paint_of(v, "parts", uv=uv, dust=0.1))
 
     @staticmethod
@@ -948,7 +952,7 @@ class Fleet:
         x, top = nose - 1.42, 2.72 + 0.5 * s
         side = [(x + 1.02, 1.72), (x + 0.86, top), (x + 0.02, top), (x + 0.02, 1.72)]
         windows = [("front", [(-half + 0.17, 1.76), (half - 0.17, 1.76), (half - 0.22, 2.92 + 0.7 * s), (-half + 0.22, 2.92 + 0.7 * s)], 0.10), ("right", side, 0.07), ("left", side, 0.07)]
-        v.shell(tower(finer(levels, z), (4, 2, 1)[v.far], 0.09), "body", [(x, 0.62, 0.52, half)], windows)
+        v.shell(tower(finer(levels, z), (4, 2, 2)[v.far], 0.09), "body", [(x, 0.62, 0.52, half)], windows)
         # The passengers' seats, dimly seen, and the wheel.
         for y in (-0.62, 0.62):
             v.patch("front", [(y - 0.24, 1.80), (y + 0.24, 1.80), (y + 0.20, 2.42), (y - 0.20, 2.42)], "seat", 0.10, -0.018, most=0)
@@ -1094,6 +1098,12 @@ class Fleet:
         for y, faces in ((0, front), (0.012, [f[::-1] for f in front])):
             v.add((valance + (0, y, 0), faces), "body")
         if v.far == 2:
+            # The open side as a picture, and the posts.
+            v.patch("right", [(a, low + 0.1), (b, low + 0.1), (b, high - 0.28), (a, high - 0.28)], self.paint_of(v, "inside", colour=self.k.colour("steel_graphite", 0.8)), 0, 0.002)
+            for x0, x1, z0, z1, name in ((a + 0.4, a + 1.9, floor, floor + 0.9, "drawers"), (a + 2.1, b - 2.4, floor, floor + 0.85, "drawers"), (a + 0.4, a + 1.9, floor + 1.1, floor + 2.0, "shelves"), (b - 2.1, b - 0.4, floor, floor + 2.0, "shelves")):
+                v.picture("right", x0, x1, (z0, z1), PARTS[name], dark, 0.016)
+            for px in np.linspace(x[0] + 0.05, x[-1] - 0.05, 4):
+                v.add(tube([(px, -half - out + 0.05, FOOT), (px, -half - out + 0.05, edge)], 0.04, 3), "steel")
             return
         for px in np.linspace(x[0] + 0.05, x[-1] - 0.05, 4):
             v.add(tube([(px, -half - out + 0.05, FOOT), (px, -half - out + 0.05, edge - 0.02)], 0.032, 8 if not v.far else 4), "steel")
@@ -1149,13 +1159,13 @@ class Fleet:
                   (1.24, -3.0, 2.48, 0.995, 0.07, 0.32), (1.33, -3.0, 2.12, 0.985, 0.07, 0.24), (1.75, -2.99, 1.72, 0.965, 0.07, 0.20), (2.15, -2.98, 1.33, 0.94, 0.08, 0.20), (2.42, -2.97, 0.98, 0.915, 0.09, 0.22),
                   (2.60, -2.93, 0.45, 0.86, 0.12, 0.26), (2.70, -2.84, -0.05, 0.76, 0.16, 0.28), (2.74, -2.62, -0.60, 0.55, 0.16, 0.26)]
         z = {0: np.concatenate([[0.28, 0.34, 0.42, 0.56, 0.75, 0.92, 1.02, 1.12, 1.18, 1.24, 1.29, 1.33, 1.45], np.linspace(1.62, 2.42, 6), [2.52, 2.60, 2.66, 2.70, 2.73, 2.74]]),
-             1: [0.28, 0.42, 0.75, 1.02, 1.18, 1.33, 1.75, 2.15, 2.42, 2.60, 2.70, 2.74], 2: [0.28, 0.75, 1.10, 1.33, 2.30, 2.62, 2.74]}[far]
+             1: [0.28, 0.42, 0.75, 1.02, 1.18, 1.33, 1.75, 2.15, 2.42, 2.60, 2.70, 2.74], 2: [0.28, 0.75, 1.10, 1.33, 1.75, 2.15, 2.42, 2.62, 2.74]}[far]
         front, rear = 2.02, -1.62
         side = [(1.80, 1.40), (1.20, 2.14), (0.66, 2.14), (0.66, 1.40)]
         low_ = [(0.40, 1.46), (0.40, 2.10), (-0.72, 2.10), (-0.72, 1.46)]
         windows = [("front", [(-0.80, 1.40), (0.80, 1.40), (0.70, 2.30), (-0.70, 2.30)], 0.10), ("right", side, 0.06), ("left", side, 0.06), ("right", low_, 0.06),
                    ("back", [(-0.73, 1.50), (-0.07, 1.50), (-0.07, 2.20), (-0.70, 2.20)], 0.06), ("back", [(0.07, 1.50), (0.73, 1.50), (0.70, 2.20), (0.07, 2.20)], 0.06)]
-        v.shell(tower(finer(levels, z), (5, 2, 1)[far], 0.10), "body", [(front, 0.43, 0.38, 1.0), (rear, 0.43, 0.38, 1.0)], windows)
+        v.shell(tower(finer(levels, z), (5, 2, 2)[far], 0.10), "body", [(front, 0.43, 0.38, 1.0), (rear, 0.43, 0.38, 1.0)], windows)
         v.wheels(front, 0.985, 0.355, 0.23, 0.22, PARTS["van_wheel"], self.paint_of(v, "parts"), 0.02)
         v.wheels(rear, 0.985, 0.355, 0.23, 0.22, PARTS["van_wheel"], self.paint_of(v, "parts"), 0.02)
         for y in (-0.42, 0.42):
@@ -1246,7 +1256,7 @@ class Fleet:
         first = [(front + 1.08, 1.50), (front + 0.98, 2.50), (front + 0.10, 2.50), (front + 0.10, 1.50)]
         second = [(1.92, 1.50), (1.92, 2.50), (1.04, 2.50), (1.04, 1.50)]
         windows = [("front", [(-1.08, 1.50), (1.08, 1.50), (1.04, 2.62), (-1.04, 2.62)], 0.10)] + [(view, one, 0.07) for view in ("right", "left") for one in (first, second)]
-        v.shell(tower(finer(levels, z), (4, 2, 1)[far], 0.09), "body", [(front, 0.62, 0.52, 1.25)], windows)
+        v.shell(tower(finer(levels, z), (4, 2, 2)[far], 0.09), "body", [(front, 0.62, 0.52, 1.25)], windows)
         v.wheels(front, 1.22, 0.50, 0.30, 0.30, PARTS["truck_front"], self.paint_of(v, "parts"), -0.02)
         for y in (-0.60, 0.60):
             v.patch("front", [(y - 0.24, 1.54), (y + 0.24, 1.54), (y + 0.20, 2.10), (y - 0.20, 2.10)], "seat", 0.10, -0.018, most=0)
@@ -1293,7 +1303,7 @@ class Fleet:
         z = {0: [0.42, 0.47, 0.55, 0.75, 0.95, 1.18, 1.42, 1.65, 1.9, 2.14, 2.36, 2.47, 2.56, 2.62, 2.66, 2.68, 2.69], 1: [0.42, 0.55, 0.95, 1.42, 1.9, 2.36, 2.56, 2.66, 2.69], 2: [0.42, 0.95, 1.42, 2.36, 2.60, 2.69]}[far]
         side = [(x + 0.95, 1.46), (x + 0.78, 2.28), (x - 0.10, 2.28), (x - 0.10, 1.46)]
         windows = [("front", [(-0.98, 1.48), (0.98, 1.48), (0.93, 2.38), (-0.93, 2.38)], 0.10), ("right", side, 0.07), ("left", side, 0.07)]
-        v.shell(tower(finer(levels, z), (4, 2, 1)[far], 0.09), "body", [(x, 0.54, 0.45, half)], windows)
+        v.shell(tower(finer(levels, z), (4, 2, 2)[far], 0.09), "body", [(x, 0.54, 0.45, half)], windows)
         for y in (-0.55, 0.55):
             v.patch("front", [(y - 0.22, 1.52), (y + 0.22, 1.52), (y + 0.19, 2.0), (y - 0.19, 2.0)], "seat", 0.08, -0.018, most=0)
             v.seam("front", [(y - 0.40, 1.50), (y + 0.30, 1.60)], "rubber", 0, wide=0.022, lift=0.012)

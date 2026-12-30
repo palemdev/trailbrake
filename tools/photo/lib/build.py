@@ -253,7 +253,9 @@ def rows_of(land, check, group, module):
             raise Wrong(f"STANDS_IN: there is no shape {name}")
         stands_in |= dict.fromkeys(kinds, own)
     brings = {own for kind, own in stands_in.items() if own in REPLACED and (rows[:, 0] == kind).any()}
-    return rows, check.wrong(rows, {kind: own for kind, own in stands_in.items() if own in land.own or own in BARRIERS}), brings | ({group} & set(BY_GROUP) if len(rows) else set())
+    by_barriers = {kind: own for kind, own in stands_in.items() if own in land.own or own in BARRIERS}
+    instead = {kind: own for kind, own in stands_in.items() if kind not in by_barriers}
+    return rows, check.wrong(rows, by_barriers, instead), brings | ({group} & set(BY_GROUP) if len(rows) else set())
 
 
 # A process for each group, which has all of the land and the kits from the one that started it.

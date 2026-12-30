@@ -751,8 +751,8 @@ class Things(Solids):
         paint, black = np.array(k.colour(*paint)), k.colour("rubber")
         for y in (-0.64, 0.62):
             for side in (-1, 1):
-                out += self.wheel((side * 0.012, y, 0.215), 0.215, 0.095, side, "star", max(level, 1))
-        t = lambda points, r, sheet=self.metal, colour=paint, sides=10, flat=1.0, sees=0.75: self.tube(points, r, sheet, colour, sides, sees, flat=flat, level=level)
+                out += self.wheel((side * 0.012, y, 0.215), 0.215, 0.095, side, "star", level + 1)
+        t = lambda points, r, sheet=self.metal, colour=paint, sides=10 - 2 * level, flat=1.0, sees=0.75: self.tube(points, r, sheet, colour, sides, sees, flat=flat, level=level)
         # The shield before the knees, the floor, and the body below the seat.
         out += t([(0, -0.42, 0.26), (0, -0.46, 0.42), (0, -0.44, 0.62), (0, -0.39, 0.80), (0, -0.36, 0.93)], [0.045, 0.060, 0.060, 0.052, 0.030], flat=3.6)
         out += t([(0, -0.45, 0.27), (0, -0.20, 0.26), (0, 0.08, 0.27)], [0.14, 0.155, 0.13], self.plastic, black, flat=0.3)
@@ -785,13 +785,15 @@ class Things(Solids):
         edge = 1 + 0.10 * np.sin(3 * q + 1) + 0.07 * np.sin(7 * q) + 0.05 * np.sin(13 * q + 2)
         place = np.concatenate([np.column_stack([6.5 * r * edge * np.cos(q), 4.0 * r * edge * np.sin(q), np.full(40, z)]) for r, z in rings])
         t = [w for k in range(3) for i in range(40) for a, b in [(k * 40 + i, k * 40 + (i + 1) % 40)] for w in ([a, a + 40, b + 40], [a, b + 40, b])]
-        return shape(place, (place[:, :2] + 9) / 3.0, (0, 0, 1), 0.85, (0.66, 0.60, 0.40), GRAVEL, 1, t)
+        return shape(place, (place[:, :2] + 9) / 3.0, (0, 0, 1), 0.85, (0.56, 0.52, 0.34), GRAVEL, 1, t)
 
 
     # ---- Vehicles
 
     def vehicle(self, level, name, paint, plate=0):
-        return together(Body(self, CARS[name], level, self.k.colour(*paint), plate).parts())
+        # Years in the sun and the dust of the road: a seventh of each paint is a dull white.
+        faded = 0.86 * np.array(self.k.colour(*paint)) + 0.14 * np.array(self.k.colour("canvas_white", 0.55))
+        return together(Body(self, CARS[name], level, faded, plate).parts())
 
 
 class Body:
@@ -889,7 +891,8 @@ class Body:
         # Out is away from the middle of the car.
         sign = np.sign((way * (place - np.array([0, 0, 0.7]))).sum(-1).mean()) or 1.0
         way = way * sign
-        place = place + way * lift
+        # The pieces below are coarser from afar, so that their ridges stand out further.
+        place = place + way * lift * (1, 3.5, 6)[self.level]
         if area is None:
             uv = np.full((*place.shape[:2], 2), PLAIN[0]) if (sheet or self.s.car) == self.s.car else np.stack([place[..., 1] + 3 + place[..., 0], 4 - place[..., 2]], -1) / 3
         else:

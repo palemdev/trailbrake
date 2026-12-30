@@ -9,7 +9,7 @@ KITS = ("trees", "slopes")
 CONIFERS = (3735, 4000)
 # How much room a crown takes, in m from its stem.
 ROOM = {"slopes/oak_a": 6.6, "slopes/oak_b": 5.4, "slopes/oak_c": 4.4, "slopes/oak_d": 5.0, "slopes/oak_e": 5.4, "slopes/birch_": 2.6, "slopes/young_": 1.7, "slopes/bramble_": 1.7, "trees/fir_": 2.5, "trees/pine_": 3.0}
-# On the ridge: m of the lap, side, m behind the wall, and what stands there: a shape, m along the wall and away from it, its size.
+# By themselves, on the ridge and by the smithy: m of the lap, side, m behind the wall, and what stands there: a shape, m along the wall and away from it, its size.
 # Never two of the same distance from the wall one after the other, or else they'd look like an avenue.
 RIDGE = (
     (885, 1, 30, (("oak_b", 0, 0, 1.0),)),
@@ -37,6 +37,11 @@ RIDGE = (
     (1474, 1, 41, (("oak_a", 0, 0, 1.0), ("young_a", 9, -5, 0.9), ("trunk_a", -3, -8, 1.0))),
     (1535, 1, 19, (("birch_d", 0, 0, 0.9), ("bramble_a", -4, -2, 1.1), ("pile_a", 5, -7, 1.0), ("pile_b", 8.4, -6.8, 1.0))),
     (1604, 1, 52, (("oak_d", 0, 0, 0.95), ("bramble_a", 4, 1, 1.1))),
+    # Behind the smithy and to both sides of it, and none before it.
+    (2662, -1, 27, (("oak_d", 0, 0, 0.85), ("bramble_b", 4, -3, 1.3), ("young_b", -6, 3, 1.1))),
+    (2675, -1, 52, (("birch_d", 0, 0, 0.9), ("oak_c", -8, 5, 0.85))),
+    (2690, -1, 50, (("oak_a", 0, 0, 0.9), ("bramble_a", -4, -3, 1.4), ("young_a", 6, -2, 1.1), ("oak_b", 11, 6, 0.9))),
+    (2716, -1, 33, (("oak_e", 0, 0, 0.8), ("young_b", -6, 4, 1.2), ("bramble_a", 5, -2, 1.2))),
 )
 # In m of the world, and the size: behind the waterfall's rock, by the chapel, and near the viaduct's halt and mound.
 ALONE = (("oak_c", 58, 300, 0.9), ("birch_a", 66, 312, 0.95), ("oak_e", 74, 328, 0.9), ("birch_d", 56, 276, 0.9), ("oak_b", 24, 366, 1.0), ("birch_c", 38, 361, 0.8), ("young_a", 8, 362, 1.1),
@@ -97,11 +102,12 @@ def place(land):
     for name, d, side, into, turn in (*LYING, *PILES):
         back = front_of(land, placed, d, side)
         if back is not None:
-            first[name, d] = land.put("slopes/" + name, d, side, max(back + into, 3.0), turn, reach=0.8)
+            first[name, d] = land.fitting(land.put("slopes/" + name, d, side, max(back + into, 3.0), turn, reach=0.8))
     out += first.values()
+    # How they are turned is chance, so fitting drops one that would stand badly.
     for d, side, back, parts in RIDGE:
-        out += [land.put("slopes/" + name, d, side, back + away, rng.uniform(-6, 6) if name.startswith("pile") else rng.uniform(0, 360), size, along, 0.12, bright=(0.9, 1.1)) for name, along, away, size in parts]
-    out += [land.rows(land.kind("slopes/" + name), [(x, y)], size, 0.12) for name, x, y, size in ALONE]
+        out += [land.fitting(land.put("slopes/" + name, d, side, back + away, rng.uniform(-6, 6) if name.startswith("pile") else rng.uniform(0, 360), size, along, 0.12, bright=(0.9, 1.1))) for name, along, away, size in parts]
+    out += [land.fitting(land.rows(land.kind("slopes/" + name), [(x, y)], size, 0.12)) for name, x, y, size in ALONE]
     out.append(land.fitting(feet(land)))
     return out
 
@@ -129,7 +135,7 @@ def feet(land):
                         spots.append(LINE + WAY * (s + rng.normal(0, 1.4)) + left * side * away)
                         tops.append(np.interp(away, out, earth))
                         names.append(rng.choice(list(sizes), p=(0.36, 0.34, 0.14, 0.16)))
-                s += rng.uniform(2.5, 5.5) + (rng.uniform(4, 9) if rng.random() < 0.2 else 0)
+                s += rng.uniform(2.5, 5.5) + (rng.uniform(2, 5) if rng.random() < 0.2 else 0)
     size = [rng.uniform(*sizes[name]) for name in names]
     rows = land.rows([land.kind("slopes/" + name) for name in names], spots, size, 0.12)
     # Those a little up the side stand on the embankment, which isn't part of the land.

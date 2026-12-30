@@ -8,14 +8,16 @@ import numpy as np
 from kits import valley
 from lib.files import Wrong
 
-KITS = ("valley", "trees")
+KITS = ("valley", "trees", "slopes")
 # Trees of the village and the stream: x, y, and how high they are as a share of a grown one.
 GARDENS = ((-232, 432, 0.62), (-212, 428, 0.5), (-190, 424, 0.72), (-170, 431, 0.45), (-150, 436, 0.6), (-131, 436, 0.42), (-112, 432, 0.55), (-84, 430, 0.66), (-64, 432, 0.45), (-45, 430, 0.6),
            (-174, 474, 0.42), (-140, 484, 0.55), (-128, 498, 0.62), (-88, 492, 0.5), (-60, 494, 0.4), (-86, 526, 0.75), (-122, 526, 0.7), (-162, 516, 0.4), (-204, 494, 0.6), (-203, 514, 0.75), (-198, 536, 0.8),
            (-178, 545, 0.5), (-137, 555, 0.7), (-118, 562, 0.62), (-80, 566, 0.7), (-56, 562, 0.6), (-54, 530, 0.45), (-6, 484, 0.5), (-215, 556, 0.55), (-186, 578, 0.6),
            (-240, 456, 0.7), (-236, 492, 0.6))
-# On the spur, from its edge back to where it ends.
-WOOD = ((-46, 318, 0.75), (-42, 296, 0.62), (-34, 325, 0.9), (-30, 288, 0.8), (-26, 311, 0.7), (-18, 330, 0.65), (-14, 299, 0.95), (-8, 317, 0.85), (2, 289, 0.7), (6, 306, 0.8), (16, 320, 0.7), (22, 296, 0.75), (-52, 332, 0.45), (-50, 284, 0.4))
+# The wood on the spur and around it, from kits/slopes.py: how much room a crown of full size takes, in m from its stem.
+WOOD = {"oak_a": 6.6, "oak_b": 5.4, "oak_c": 4.4, "oak_d": 5.0, "oak_e": 5.4, "birch_a": 2.6, "birch_b": 2.6, "birch_d": 3.0}
+# In y: no shrub stands before the rock there, where the fall and its pool are.
+OPEN = (289, 325)
 
 
 def heights(land):
@@ -82,8 +84,60 @@ def place(land):
     broad = land.kinds("trees/broad_")
     spots = np.array([*GARDENS, *along_stream(land)])
     out.append(land.rows(land.rng.choice(broad, len(spots)), spots[:, :2], spots[:, 2] * land.rng.uniform(0.9, 1.1, len(spots)), 0.1))
-    # On the spur they stand on its own ground.
-    wood = np.array(WOOD)
-    rows = land.rows(land.rng.choice(broad, len(wood)), wood[:, :2], wood[:, 2] * land.rng.uniform(0.9, 1.1, len(wood)))
-    rows[:, 3] = valley.top_of(wood[:, 0], wood[:, 1]) - 0.15
-    return [*out, rows]
+    return [*out, land.fitting(wood(land))]
+
+
+def wood(land):
+    """Binds the rock into the land: a close wood on its top, a loose fringe down its flanks and behind it that ends in the meadow, and
+    shrubs along its foot."""
+    rng, rows = land.rng, []
+
+    def put(name, xy, size, sunk=0.15):
+        # On the spur they stand on its own ground, on the lowest near their stem.
+        xy = np.asarray(xy, float).reshape(-1, 2)
+        z = np.min([np.maximum(valley.top_of(xy[:, 0] + a, xy[:, 1] + b), land.height(xy + (a, b)) - 0.3) for a, b in ((0, 0), (0.8, 0), (-0.8, 0), (0, 0.8), (0, -0.8))], 0)
+        row = land.rows(land.kind("slopes/" + name), xy, size)
+        row[:, 3] = z - sunk
+        rows.append(row)
+
+    spots = np.column_stack([rng.uniform(-70, 85, 6000), rng.uniform(245, 372, 6000)])
+    back = spots[:, 0] - valley.foot(spots[:, 1]) - 3.5
+    high = valley.top_of(*spots.T) - valley.land(*spots.T)
+    is_brook = (np.abs(spots[:, 1] - valley.FALL) < 3.0) & (back < 45)
+    # 1 on the top, and down to 0 some 25 m out in the meadow.
+    away = np.hypot(np.maximum(spots[:, 0] - 40, 0), np.maximum(np.abs(spots[:, 1] - 305) - 38, 0))
+    thick = np.where(high > 4.0, 1.0, np.clip(0.10 + 0.17 * high, 0, 1) * np.clip(1 - away / 28, 0, 1))
+    free = (back > 2.5) & ~is_brook & (valley.from_stream(spots) > 5) & (np.hypot(*(spots - valley.BRIDGE).T) > 12)
+    stems, rooms = np.zeros((0, 2)), np.zeros(0)
+    for i in np.flatnonzero(free & (back > 5.5)):
+        if rng.random() > thick[i] ** 1.5:
+            continue
+        name = rng.choice(list(WOOD), p=(0.13, 0.17, 0.14, 0.15, 0.17, 0.09, 0.08, 0.07))
+        # Lower at the rock's edge, where the wind is, and at the wood's.
+        size = rng.uniform(0.62, 0.88) * (0.82 if back[i] < 10 or thick[i] < 0.6 else 1.0)
+        room = WOOD[name] * size
+        if len(stems) and (np.hypot(*(stems - spots[i]).T) < (0.72 if thick[i] > 0.9 else 1.15) * (rooms + room)).any():
+            continue
+        stems, rooms = np.vstack([stems, spots[i]]), np.append(rooms, room)
+        put(name, spots[i], size)
+    # What grows below them and fills the gaps under their crowns, above all at the edge that one sees from the track.
+    low = np.zeros((0, 2))
+    for i in np.flatnonzero(free):
+        chance = 0.85 * thick[i] if back[i] < 14 else 0.45 * thick[i]
+        apart = 2.4 if back[i] < 14 and high[i] > 3 else 3.6
+        if rng.random() > chance or (len(low) and np.hypot(*(low - spots[i]).T).min() < apart) or (len(stems) and np.hypot(*(stems - spots[i]).T).min() < 1.0):
+            continue
+        low = np.vstack([low, spots[i]])
+        name = rng.choice(("bramble_a", "bramble_b", "young_a", "young_b", "fern_a"), p=(0.30, 0.24, 0.16, 0.24, 0.06) if back[i] > 4 else (0.4, 0.4, 0, 0.1, 0.1))
+        put(name, spots[i], rng.uniform(0.55, 0.95) if name.startswith("young") else rng.uniform(0.9, 1.6), 0.12)
+    # Along the foot, in groups.
+    y = valley.FACE[0] - 6
+    while y < valley.FACE[1] + 4:
+        for _ in range(rng.integers(1, 4)):
+            at = y + rng.normal(0, 1.2)
+            spot = np.array([float(valley.foot(at)) - rng.uniform(0.9, 3.0), at])
+            if not OPEN[0] < at < OPEN[1] and np.hypot(*(spot - valley.BRIDGE)) > 9 and valley.from_stream(spot[None])[0] > 2.4:
+                name = rng.choice(("bramble_a", "bramble_b", "fern_a", "fern_b", "young_b"), p=(0.3, 0.35, 0.12, 0.11, 0.12))
+                put(name, spot, rng.uniform(0.35, 0.6) if name == "young_b" else rng.uniform(0.7, 1.4), 0.1)
+        y += rng.uniform(2.5, 6.0)
+    return np.concatenate(rows)

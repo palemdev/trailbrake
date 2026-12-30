@@ -23,6 +23,7 @@ from lib.files import AS_IT_IS, SIDE
 from lib.shapes import coded, shape, together, unit
 
 THREADS = 2
+WARMER = np.array((1.08, 1.03, 0.98))  # what the cards of a crowd lack of the light that the people themselves throw on each other
 SEATS, BLOCK = 8, 4.45  # of a block of the game's stands, and about how long it is in m
 FRONT, STAIR, BLOCKS = 1.2, 1.3, 4  # the lowest row above the ground, how wide a stair is, and how many blocks are between two
 # Rows, how deep and how high each is, how long a block is at its front, and how many different ones there are, as `seats` in
@@ -1157,7 +1158,7 @@ class People:
     def blocks(self):
         # Nobody but a camera is so near to a stand that it shows its near shape. The game shows the thin one from some 12 m on, and the upper
         # rows are always further away.
-        crowd, thin, thinnest, out = self.crowd(220), self.crowd(60), self.crowd(32), {}
+        crowd, thin, thinnest, out = self.crowd(145), self.crowd(34), self.crowd(20), {}
         names = list(crowd)
         far = np.zeros((SIDE, SIDE, 4), np.float32)
         # Twelve pictures of eight people beside each other, for whoever is far away.
@@ -1198,7 +1199,7 @@ class People:
                     v = (top + high / SIDE - 0.004, top)
                     half = wide / 2
                     place = [(-half, y - 0.15, z), (half, y - 0.15, z), (half, y - 0.05, z + high_m), (-half, y - 0.05, z + high_m)]
-                    cards.append(shape(place, [(u[0], v[0]), (u[1], v[0]), (u[1], v[1]), (u[0], v[1])], unit(np.array((0, -0.94, 0.34))), open_, np.ones(3), picture, 1, [[0, 1, 2], [0, 2, 3]]))
+                    cards.append(shape(place, [(u[0], v[0]), (u[1], v[0]), (u[1], v[1]), (u[0], v[1])], unit(np.array((0, -0.99, 0.12))), open_, WARMER, picture, 1, [[0, 1, 2], [0, 2, 3]]))
                 out[f"crowd_{kind}_{'abc'[number]}"] = [together(near), together(middle), together(cards)]
         return out
 
@@ -1225,8 +1226,8 @@ class People:
     def everything(self):
         out = {}
         for name in self.specs:
-            # The last one is what is really seen from the car: the game changes by height, so for a person from 8 m on.
-            out[name] = [self.figure(name, 4200), self.figure(name, 2000), self.figure(name, 900)]
+            # The game shows them from 0, 6 and 23 m on, so the last one is what is mostly seen from the car.
+            out[name] = [self.figure(name, 4200), self.figure(name, 1000), self.figure(name, 650)]
         out.update(self.blocks())
         return out
 
@@ -1348,11 +1349,21 @@ def one_by_one(land, places):
     return [stand(land, *one) for one in places]
 
 
-def clear_of(rows, places, near=0.95):
-    """Without those who would stand in one of these places."""
-    from scipy.spatial import cKDTree
-
-    return rows[cKDTree(places).query(rows[:, 1:3])[0] > near]
+def clear_of(land, rows, places, radii):
+    """Whoever stands inside one of these things steps out of it, straight away from its middle. Who has no room there either, or would
+    stand in somebody else then, isn't there."""
+    rows, places, radii = rows.copy(), np.asarray(places, float), np.asarray(radii, float)
+    inside = lambda: np.hypot(*(rows[:, None, 1:3] - places).transpose(2, 0, 1)) - radii
+    moved = np.zeros(len(rows), bool)
+    for number in np.flatnonzero(inside().min(1) < 0):
+        one = inside()[number].argmin()
+        way = rows[number, 1:3] - places[one]
+        way = way / np.hypot(*way) if np.hypot(*way) > 0.05 else np.array((1.0, 0.0))
+        rows[number, 1:3] = places[one] + way * (radii[one] + 0.1)
+        rows[number, 3] = land.height(rows[number, 1:3])[0] - 0.01
+        moved[number] = True
+    apart = np.hypot(*(rows[:, None, 1:3] - rows[None, :, 1:3]).transpose(2, 0, 1)) + 9 * np.eye(len(rows))
+    return land.fitting(rows[(inside().min(1) >= 0) & ~(moved & (apart.min(1) < 0.55))])
 
 
 # Who sits down on a bench. They sit 0.42 m high, with room for a back 0.19 m behind their middle.
@@ -1379,5 +1390,25 @@ def on_benches(land, benches, share):
             # A little lower than the seat, so that the feet are still on the ground.
             row = land.rows(land.kind(f"people/{deck.pop()}"), [at], turn=turn + np.radians(rng.uniform(-6, 6)), bright=(0.95, 1.05))
             row[:, 3] = land.height(np.asarray(xy))[0] + high - 0.42 - 0.012
+            out.append(row)
+    return np.concatenate(out)
+
+
+def at_tables(land, tables, seats, share, seat=0.46):
+    """Two or three together at some of the tables, until this share of all seats is taken. `tables` are their middles, and `seats` have x, y,
+    z and turn of each chair, whose back begins 0.2 m behind its middle."""
+    rng, out, deck = land.rng, [], []
+    whose = np.hypot(*(seats[:, None, :2] - np.asarray(tables)).transpose(2, 0, 1)).argmin(1)
+    left = round(share * len(seats))
+    for table in rng.permutation(len(tables)):
+        chairs = np.flatnonzero(whose == table)
+        many = min(left, len(chairs), int(rng.choice((2, 2, 3))))
+        if many < 2:
+            continue
+        left -= many
+        for x, y, z, turn in seats[rng.choice(chairs, many, replace=False)]:
+            deck = deck or list(rng.permutation(ON_BENCHES))
+            row = land.rows(land.kind(f"people/{deck.pop()}"), [(x, y)], turn=turn, bright=(0.95, 1.05))
+            row[:, 3] = z + seat - 0.42 - 0.005
             out.append(row)
     return np.concatenate(out)

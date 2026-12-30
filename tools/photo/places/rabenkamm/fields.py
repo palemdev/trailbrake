@@ -4,6 +4,9 @@
 all else on the borders of the same fields. Inside the lap and around the valley, meadows lie between lines of the same height, as
 a farmer would mow them. On the level land outside are strips of crops, cut in two again and again on a grid that is bent smoothly.
 """
+import runpy
+from pathlib import Path
+
 import numpy as np
 from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates
 from scipy.spatial import cKDTree
@@ -16,7 +19,7 @@ MIDDLE = np.array([100.0, 520.0])
 # What a field is, meadow to lane, and its colour in linear light, by colours.txt. The ground's scans give the structure.
 MEADOW, MOWN, DRY, STUBBLE, PLOUGHED, GREEN, RIPE, WOOD, LANE_KIND = range(9)
 COLOURS = np.array([(0.116, 0.115, 0.038), (0.110, 0.118, 0.037), (0.136, 0.124, 0.049), (0.300, 0.230, 0.118), (0.135, 0.098, 0.062),
-                    (0.078, 0.110, 0.032), (0.300, 0.232, 0.108), (0.040, 0.046, 0.018), (0.215, 0.170, 0.108)])
+                    (0.094, 0.114, 0.031), (0.300, 0.232, 0.108), (0.040, 0.046, 0.018), (0.215, 0.170, 0.108)])
 # The ground that each is painted with.
 SHEETS = ("meadow", "meadow", "meadow", "straw", "ploughed", "crop", "straw", "meadow", "ploughed")
 OUTSIDE = np.array([0.40, 0.17, 0.12, 0.10, 0.025, 0.10, 0.075, 0.01])
@@ -39,7 +42,7 @@ ORCHARDS = [((60, 480), 45, 34, 20), ((-300, 560), 30, 40, 65), ((330, 520), 42,
 # What particular fields are, by a place in them. On the slope that one sees from the ridge: raked hay, bales, and one yellow field.
 CHOSEN = [((290, 560), MOWN), ((420, 640), MEADOW), ((560, 660), RIPE), ((180, 420), MOWN), ((60, 660), MOWN), ((230, 720), MEADOW),
           # In sight of 1300, 1900 and 2000 m: one yellow, one dark and one fresh green each, and nothing pale behind the boards at 2000 m.
-          ((85, 980), GREEN), ((125, 920), PLOUGHED), ((95, 1100), RIPE), ((-290, 995), RIPE), ((-215, 675), GREEN), ((-175, 589), PLOUGHED),
+          ((85, 980), GREEN), ((125, 920), PLOUGHED), ((95, 1100), RIPE), ((-290, 995), RIPE), ((-97, 660), GREEN), ((-175, 589), PLOUGHED),
           ((605, 926), GREEN), ((713, 925), PLOUGHED), ((724, 1018), RIPE)]
 HAY = [(290, 560), (-420, 700)]  # the meadows with raked hay
 # Stretches of the track, by its side, that others hold up to so far behind the wall: the farm, and the viaduct.
@@ -343,6 +346,7 @@ class Free:
     def __init__(self, land, fields):
         self.land, self.fields = land, fields
         self.taken = land.away_from((land.built & ~kept_clear[land.track] | land.stands_on) & (land.behind > 0))
+        self.woods = land.away_from(woods_of(land))
         vines = [row[:, :2] for row in land.vine_rows()]
         self.vines = cKDTree(np.concatenate(vines)) if vines else None
         n = np.linspace(0, 1, 40)[:, None]
@@ -354,7 +358,7 @@ class Free:
         back, at, left = self.land.past_walls(xy, False)
         good = back > behind + reach * 0.5
         near = self.land.on_grid(xy)
-        good &= ~near | (self.taken[self.land.cell_of(xy)] > reach + 2)
+        good &= ~near | (self.taken[self.land.cell_of(xy)] > reach + 2) & (self.woods[self.land.cell_of(xy)] > reach + 3)
         for x0, x1, y0, y1 in KEPT:
             good &= ~((xy[:, 0] > x0 - reach) & (xy[:, 0] < x1 + reach) & (xy[:, 1] > y0 - reach) & (xy[:, 1] < y1 + reach))
         good &= self.stream.query(xy)[0] > 8 + reach
@@ -608,8 +612,19 @@ def fields_of(land):
     return made[land.track]
 
 
+def woods_of(land):
+    """Where on the grid the track's own trees stand, which are those of places/rabenkamm/trees.py too."""
+    out, at = np.zeros(land.shape, bool), land.cell_of(land.trees[:, 1:3])
+    out[at] = True
+    # As in land.py, whose plan comes after `clear`: on the ridge most of them go.
+    plan = runpy.run_path(str(Path(__file__).with_name("land.py")))
+    (a, b), (c, d) = plan["RIDGE"], plan["INFIELD"]
+    return out & ~((land.at >= a) & (land.at < b) | (land.at >= c) & (land.at < d) & (land.side == 1))
+
+
 def clear(land):
-    mine = fields_of(land).without_grass() & ~land.built
+    # The track's own woods stay whole, also where they are in one of our fields.
+    mine = fields_of(land).without_grass() & ~land.built & (land.away_from(woods_of(land)) > 9)
     kept_clear[land.track] = mine
     land.built |= mine
 

@@ -2,7 +2,8 @@
 # The files of the quality "photo" are too large for the repository. This keeps them on this PC under their hashes, and packs
 # those that tools/photo/files.txt names, so that a release has exactly what was tried.
 #
-# There is sky.images for all tracks, and TRACK/plants.images, .places and .shapes for any number of them: see FORMATS.md.
+# There is sky.images for all tracks, TRACK/plants.images, .places and .shapes for any number of them, and surfaces.images if one
+# of them uses the shared surfaces: see FORMATS.md.
 #
 #   tools/photo/files --take FOLDER   keeps the files of FOLDER, and writes their hashes and paths to tools/photo/files.txt
 #   tools/photo/files --check         fails if one of files.txt is missing or damaged
@@ -15,34 +16,44 @@ kept=${XDG_CACHE_HOME:-$HOME/.cache}/trailbrake/photo-files
 hash_of() { # The sha256sum of macOS can't check by itself.
     sha256sum < "$1" | cut -d ' ' -f 1
 }
-# Whether paths, one in each line, are all that a folder needs: the sky, and three files for each track.
+# Whether a file plants.places says that its track uses the shared surfaces: the fourth number of its first row is 1.
+has_surfaces() {
+    [ "$(od -An -v -tx1 -j12 -N4 "$1" | tr -d ' ')" = 0000803f ]
+}
+# Whether paths, one in each line, are all that a folder needs: the sky, three files for each track, and the shared surfaces if
+# the second word isn't empty.
 are_whole() {
-    local paths track wanted=sky.images
+    local paths track wanted=sky.images${2:+$'\n'surfaces.images}
     paths=$(LC_ALL=C sort)
     for track in $(sed -n 's,^\([a-z0-9][a-z0-9-]*\)/plants\.[a-z]*$,\1,p' <<< "$paths" | LC_ALL=C sort -u); do
         wanted+=$'\n'$track/plants.images$'\n'$track/plants.places$'\n'$track/plants.shapes
     done
     wanted=$(LC_ALL=C sort <<< "$wanted")
     [ "$paths" = "$wanted" ] || {
-        echo "photo/files: $1 needs sky.images and for each track all three of plants.images, plants.places and plants.shapes:" >&2
+        echo "photo/files: $1 needs sky.images, for each track all three of plants.images, plants.places and plants.shapes, and surfaces.images if and only if a track uses it:" >&2
         diff <(echo "$wanted") <(echo "$paths") | sed -n 's/^< /  missing: /p; s/^> /  not expected: /p' >&2
         return 1
     }
 }
 are_there() {
-    local hash name
+    local hash name shared=
     ! grep -qvE '^[0-9a-f]{64} [a-z0-9./-]+$' "$list" || { echo "photo/files: $list has a line that isn't a hash and a path" >&2; return 1; }
-    cut -d ' ' -f 2 "$list" | are_whole "$list" || return 1
     while read -r hash name; do
         [ -f "$kept/$hash" ] || { echo "photo/files: $name isn't on this PC, in $kept" >&2; return 1; }
         [ "$(hash_of "$kept/$hash")" = "$hash" ] || { echo "photo/files: $name is damaged: $kept/$hash" >&2; return 1; }
+        [[ $name != */plants.places ]] || ! has_surfaces "$kept/$hash" || shared=1
     done < "$list"
+    cut -d ' ' -f 2 "$list" | are_whole "$list" "$shared"
 }
 
 case "$#${1:-}" in
     2--take)
         names=$(cd "$2" && find -L . -type f | sed 's,^\./,,' | LC_ALL=C sort)
-        are_whole "$2" <<< "$names"
+        shared=
+        for places in "$2"/*/plants.places; do
+            [ ! -f "$places" ] || ! has_surfaces "$places" || shared=1
+        done
+        are_whole "$2" "$shared" <<< "$names"
         mkdir -p "$kept"
         new=$(mktemp "$kept/new-XXXXXX")
         trap 'rm -f "$new"' EXIT

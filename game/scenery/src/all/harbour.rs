@@ -1,7 +1,7 @@
 //! What makes a harbour: a lighthouse, cranes, ships and containers. Each one stands at a place of the map and not beside
 //! the road, since ships lie on the water. And the lamps along a street.
 
-use super::Piece;
+use super::{Part, Piece};
 use super::build::{Builder, chance};
 use super::country;
 use super::furniture::axes;
@@ -162,11 +162,11 @@ pub(super) fn landmarks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
         match sort {
             Sort::Lighthouse => lighthouse(&site, &mut builder),
             Sort::Crane => crane(&site, &mut builder),
-            Sort::Sailer => sailer(&site, &dice, &mut builder),
+            Sort::Sailer => builder.as_part(Part::BOATS, |builder| sailer(&site, &dice, builder)),
             Sort::Freighter => freighter(&site, &dice, &mut builder),
             Sort::Tower => tower(&site, &mut builder),
-            Sort::Containers => containers(&site, 3, 3, &dice, 0.0, &mut builder),
-            Sort::Boat => boat(&site, &dice, &mut builder),
+            Sort::Containers => builder.as_part(Part::CONTAINERS, |builder| containers(&site, 3, 3, &dice, 0.0, builder)),
+            Sort::Boat => builder.as_part(Part::BOATS, |builder| boat(&site, &dice, builder)),
             Sort::Castle => sights::castle(&site, &mut builder),
             Sort::TownHall => sights::town_hall(&site, &mut builder),
             Sort::CustomsHouse => sights::customs_house(&site, &mut builder),
@@ -254,6 +254,7 @@ fn crane(site: &Site, builder: &mut Builder) {
 fn sailer(site: &Site, dice: &impl Fn(u64) -> f64, builder: &mut Builder) {
     let paint = [Finish::new(Material::Plastic, [0.030, 0.036, 0.045]), Finish::new(Material::Plastic, [0.055, 0.150, 0.100]), Finish::new(Material::Plastic, [0.66, 0.65, 0.60])];
     let above = paint[((dice(0) * 3.0) as usize).min(2)];
+    builder.note((Part::BOATS, "sailing ship"), site.foot, site.ahead, [6.4, 21.0, 25.0].map(|long| long * site.size), Some(above.colour));
     let frames = [(-12.0, 1.9, 2.3), (-8.0, 2.9, 1.9), (-1.0, 3.2, 1.7), (6.0, 2.8, 1.9), (10.0, 1.5, 2.4), (12.8, 0.05, 2.9)];
     site.hull(builder, &frames, 0.45, RED.times(0.5), above);
     for pair in frames.windows(2) {
@@ -327,6 +328,8 @@ pub(super) fn containers(site: &Site, wide: usize, high: usize, dice: &impl Fn(u
             let finish = Finish::new(Material::Steel, colour);
             let up = 2.6 * level as f64;
             site.block(builder, [0.0, left, up], 12.1, 2.42, 2.55, finish);
+            // Its long side is its front, as in the rows along a street.
+            builder.note((Part::CONTAINERS, "container"), site.at(0.0, left + 1.21, up), site.left, [12.1, 2.55, 2.42].map(|long| long * site.size), Some(colour));
             // Doors at the ends.
             for end in [-1.0, 1.0] {
                 site.block(builder, [end * 6.06, left, up + 0.15], 0.06, 0.06, 2.2, finish.times(0.4));
@@ -337,6 +340,7 @@ pub(super) fn containers(site: &Site, wide: usize, high: usize, dice: &impl Fn(u
 
 fn boat(site: &Site, dice: &impl Fn(u64) -> f64, builder: &mut Builder) {
     let colour = BOXES[((dice(0) * 4.0) as usize).min(3)];
+    builder.note((Part::BOATS, "fishing boat"), site.foot, site.ahead, [3.1, 5.2, 9.2].map(|long| long * site.size), Some(colour));
     let frames = [(-4.4, 1.2, 1.0), (-1.0, 1.55, 0.9), (2.4, 1.3, 1.1), (4.8, 0.03, 1.7)];
     site.hull(builder, &frames, 0.25, DARK, Finish::new(Material::Plastic, colour));
     site.block(builder, [0.9, 0.0, 0.9], 2.0, 1.7, 1.9, WHITE);
@@ -415,10 +419,13 @@ pub(super) fn lamps(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
     for row in &scene.lamps {
         let mut builder = Builder::new();
         for (i, site) in lamp_sites(track, scene, row) {
-            site.round(&mut builder, [0.0, 0.0], 8, &[(-0.3, 0.17, DARK), (0.9, 0.14, DARK), (1.0, 0.075, DARK), (LAMP - 0.7, 0.05, DARK), (LAMP - 0.65, 0.13, DARK)]);
-            let glass = builder.vertices();
-            site.round(&mut builder, [0.0, 0.0], 6, &[(LAMP - 0.65, 0.15, SHINING), (LAMP - 0.1, 0.24, DARK), (LAMP + 0.18, 0.05, DARK), (LAMP + 0.3, 0.02, DARK)]);
-            builder.kindle(glass, [1.5, 1.0]);
+            builder.as_part(Part::LAMPS, |builder| {
+                builder.note((Part::LAMPS, "street lamp"), site.foot, site.left * -SIGNS[row.side], [0.48, LAMP + 0.3, 0.48], None);
+                site.round(builder, [0.0, 0.0], 8, &[(-0.3, 0.17, DARK), (0.9, 0.14, DARK), (1.0, 0.075, DARK), (LAMP - 0.7, 0.05, DARK), (LAMP - 0.65, 0.13, DARK)]);
+                let glass = builder.vertices();
+                site.round(builder, [0.0, 0.0], 6, &[(LAMP - 0.65, 0.15, SHINING), (LAMP - 0.1, 0.24, DARK), (LAMP + 0.18, 0.05, DARK), (LAMP + 0.3, 0.02, DARK)]);
+                builder.kindle(glass, [1.5, 1.0]);
+            });
             if (i + 1) % TOGETHER == 0 {
                 std::mem::replace(&mut builder, Builder::new()).finish(pieces);
             }

@@ -43,6 +43,14 @@ def look_of(name, paint, style, chance):
     return {"back": "bare", "city": "cornice", "cityside": "stone", "store": "brick", "villaside": "wood", "loft": "iron"}[name]
 
 
+def is_covered(houses, at, out, own):
+    """Whether another house stands right against a wall there."""
+    away = at[:2] + 0.5 * out[:2] - houses["foot"][:, :2]
+    ahead, (wide, high, deep) = houses["out"][:, :2], houses["size"].T
+    behind, aside = -(away * ahead).sum(1), np.abs(away[:, 0] * ahead[:, 1] - away[:, 1] * ahead[:, 0])
+    return bool(((houses["house"] != own) & (behind > 0) & (behind < deep) & (aside < wide / 2) & (at[2] < houses["foot"][:, 2] + high)).any())
+
+
 def place(land):
     old, houses = land.old("windows"), land.old("houses")
     style = dict(zip(houses["house"].tolist(), houses["kind"].tolist()))
@@ -66,7 +74,9 @@ def place(land):
             along = np.array([-out[1], out[0], 0.0])
             for i in range(count):
                 for j in range(up):
-                    put(f"{name}_iron_1_a", foot + along * ((i + 0.5) / count - 0.5) * wide + (0, 0, j * high / up), turn, much)
+                    piece = foot + along * ((i + 0.5) / count - 0.5) * wide + (0, 0, j * high / up)
+                    if not is_covered(houses, piece, out, house):
+                        put(f"{name}_iron_1_a", piece, turn, much)
         elif kind == "window":
             name, much = size_of(wide, high)
             dressed = look_of(name, paint, style.get(int(house)), chance)

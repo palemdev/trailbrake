@@ -551,7 +551,8 @@ class Squares(Solids):
             c = [a - (0, 0, 0.17), b - (0, 0, 0.17), b, a]
             out.append(self.face(c, cloth, tone * 0.93, 1.1, sees=0.85))
             if level < 2:
-                out.append(self.face([c[1], c[0], c[3], c[2]], cloth, tone * 0.82, 1.1, sees=0.65))
+                # 7 mm further in, or the two sides would flicker through each other.
+                out.append(self.face([c[i] * (0.995, 0.995, 1) for i in (1, 0, 3, 2)], cloth, tone * 0.82, 1.1, sees=0.65))
             if level == 0:
                 out += self.rod((0, 0, high - 0.62), (a + tip) / 2 - (0, 0, 0.03), 0.018, self.k.colour("planks_raw"), self.wood)
         if level == 2:

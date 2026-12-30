@@ -268,6 +268,9 @@ class Port(Solids):
         if not is_top and look < 3:
             # What is dark between two of them.
             f.box((x0 + 0.2, x1 - 0.2), (y0 + 0.12, y1 - 0.12), (z1 - 0.03, up + PITCH + 0.03), self.steel, (0.10, 0.10, 0.10), 0.15, front + "lr")
+        if level < 0:
+            # One alone brings the dark between it and the one below.
+            f.box((x0 + 0.2, x1 - 0.2), (y0 + 0.12, y1 - 0.12), (up - (PITCH - HIGH) - 0.03, up + 0.03), self.steel, (0.10, 0.10, 0.10), 0.15, front + "lr")
         if look < 2:
             iron = np.array(self.k.colour("iron", 1.5)) * 0.7 + self.brown * 0.2
             for x in ((x0 - 0.004, x0 + 0.174), (x1 - 0.174, x1 + 0.004)):

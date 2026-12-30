@@ -13,13 +13,13 @@ use super::pilot::{close_guessed, is_near, is_wrong_way, TURNS_IN_GUESSED};
 use super::Form;
 
 /// Between two cars that are beside each other, between their sides in m, while neither moves across and while one does.
-const APART: f64 = 0.5;
-const APART_MOVING: f64 = 0.65;
+const APART: f64 = 0.38;
+const APART_MOVING: f64 = 0.52;
 /// Cars that are beside each other, or will be so soon in s, each keep to their side of a line between them, with so much
 /// from it to a car's side in m, and more beside somebody who doesn't say what they are up to. They do so for so long
 /// ahead, and are free again bit by bit over the next seconds.
 const SOON: f64 = 0.8;
-const SIDE_GAP: f64 = 0.3;
+const SIDE_GAP: f64 = 0.25;
 /// The same to a stranger, and to one who is ahead: they may weave, and don't see it coming.
 const SIDE_GAP_GUESSED: f64 = 0.6;
 const SIDE_GAP_AHEAD: f64 = 1.5;
@@ -298,7 +298,16 @@ impl Way {
             None
         };
         let unwinds = unwound_rival.is_some();
-        let ramp = ((0.75 * speed / spacing) as usize).max(1);
+        // Scale ramp time by lateral shift so high-speed side-by-side clamping never introduces a tight curvature kink
+        // that triggers phantom braking on flat straights.
+        let shift = [
+            if low != f64::MIN && low > own.offset { low - own.offset } else { 0.0 },
+            if high != f64::MAX && high < own.offset { own.offset - high } else { 0.0 },
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        let ramp_time = (5.8 * shift / (MOVE_PUSH * circuit.form.vigour)).sqrt().clamp(0.75, MOVE_TIMES.1);
+        let ramp = ((ramp_time * speed / spacing) as usize).max(1);
         room.offsets.clear();
         room.rooms.clear();
         for k in 0..all {
@@ -362,7 +371,14 @@ impl Way {
         let near = circuit.station(own.distance);
         let speed = own.speed.max(8.0);
         let (until, free) = ((SIDE_TIME * speed / spacing) as usize, (FREE_TIME * speed / spacing) as usize + 1);
-        let ramp = ((0.75 * speed / spacing) as usize).max(1);
+        let shift = [
+            if low != f64::MIN && low > own.offset { low - own.offset } else { 0.0 },
+            if high != f64::MAX && high < own.offset { own.offset - high } else { 0.0 },
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max);
+        let ramp_time = (5.8 * shift / (MOVE_PUSH * circuit.form.vigour)).sqrt().clamp(0.75, MOVE_TIMES.1);
+        let ramp = ((ramp_time * speed / spacing) as usize).max(1);
         let unwound_rival = own.rivals.iter().find(|rival| {
             rival.is_racing_guess()
                 && rival.gap < -0.5
@@ -431,7 +447,7 @@ pub(super) fn sides(circuit: &Circuit, own: &Situation, way: &Way) -> (f64, f64)
         let is_racing_guess = rival.is_racing_guess();
         let half = 0.5 * width
             + match rival.future.is_guess {
-                true if is_racing_guess => 0.35,
+                true if is_racing_guess => 0.30,
                 true if rival.gap > 0.0 => SIDE_GAP_AHEAD,
                 true => SIDE_GAP_GUESSED,
                 false => SIDE_GAP,
@@ -1024,8 +1040,10 @@ pub(super) struct Prices {
     guarded: Option<usize>,
     /// Of any change.
     price: f64,
-    /// Lower price when returning to `way 0` right after clearing a rival.
+    /// Lower price when returning to `way 0` once clear of a side-by-side fight.
     return_price: f64,
+    /// Whether returning to `way 0` right after passing a racing person skips the `SWERVE` back-penalty.
+    skip_swerve_to_line: bool,
     before: Option<(usize, u64)>,
 }
 
@@ -1043,11 +1061,27 @@ impl Prices {
         // may leave that lane again: with a high price they kept a much quicker car behind them for a whole lap.
         let is_usual = own.rivals.is_empty() || blue > 0.0 || way.guard.is_some() || is_blocked(circuit, own);
         let price = if is_usual { change } else { CHANGE_NEAR * change };
-        let cleared_rival = way.target != 0
+        let passed_racing = way.target != 0
             && blue == 0.0
             && own.rivals.iter().any(|rival| rival.is_racing_guess() && rival.gap < -1.0 && rival.gap > -10.0);
-        let return_price = if cleared_rival { 0.5 * circuit.form.vigour * CHANGE } else { price };
-        Prices { guarded: way.guard.map(|(lane, _)| lane), price, return_price, before: way.before }
+        let free_to_line = way.target != 0
+            && blue == 0.0
+            && way.left <= 0.0
+            && !own.rivals.iter().any(|rival| rival.gap.abs() < circuit.form.length + 1.0);
+        let return_price = if passed_racing {
+            0.5 * circuit.form.vigour * CHANGE
+        } else if free_to_line {
+            change
+        } else {
+            price
+        };
+        Prices {
+            guarded: way.guard.map(|(lane, _)| lane),
+            price,
+            return_price,
+            skip_swerve_to_line: passed_racing,
+            before: way.before,
+        }
     }
 
     fn worth(&self, circuit: &Circuit, own: &Situation, target: usize) -> f64 {
@@ -1063,7 +1097,7 @@ impl Prices {
     pub(super) fn change(&self, circuit: &Circuit, own: &Situation, target: usize) -> f64 {
         let since = |tick: u64| own.tick.saturating_sub(tick) as f64 * DT / SWERVE_TIME;
         let back = match self.before {
-            Some((before, tick)) if before == target && !(target == 0 && self.return_price < self.price) => {
+            Some((before, tick)) if before == target && !(target == 0 && self.skip_swerve_to_line) => {
                 SWERVE * circuit.form.vigour * (1.0 - since(tick)).max(0.0)
             }
             _ => 0.0,

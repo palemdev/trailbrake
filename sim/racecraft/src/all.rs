@@ -81,8 +81,8 @@ const FOLLOW_QUICK: f64 = 0.25;
 const QUICK: (f64, f64) = (5.0, 15.0);
 
 /// Of `Form::follow_told`: what is left between two cars in m, what else in s, and the share of the brakes that it counts on.
-const TOLD_GAP: f64 = 1.0;
-const TOLD_TIME: f64 = 0.15;
+const TOLD_GAP: f64 = 0.7;
+const TOLD_TIME: f64 = 0.09;
 const TOLD_BRAKES: f64 = 0.85;
 /// Bends and slopes leave it at least so much of them, in m/s^2.
 const LEAST_BRAKES: f64 = 3.0;
@@ -142,8 +142,17 @@ impl Form {
         let brakes = (TOLD_BRAKES * (1.0 - lost.0) * full - lost.1).max(LEAST_BRAKES);
         let usual = self.length + TOLD_GAP + TOLD_TIME * own;
         let (gap, its) = after(0.0);
-        // Too near already, it gets slower than the other one bit by bit, and only what would touch makes it brake harder.
-        let mut most = if gap < usual { (its + FOLLOW_TOLD.1 * (gap - usual)).max(0.0) } else { f64::MAX };
+        // Too near already, ease back smoothly—but never brake below our own speed if the car ahead is already
+        // pulling away cleanly (`its > own + 0.3 && gap > length + 0.8`).
+        let mut most = if gap < usual {
+            if its > own + 0.3 && gap > self.length + 0.8 {
+                its
+            } else {
+                (its + FOLLOW_TOLD.1 * (gap - usual)).max(0.0)
+            }
+        } else {
+            f64::MAX
+        };
         let keeps = usual.min(gap.max(self.length + 0.3));
         for step in 1..TOLD_STEPS.0 + 1 {
             let time = step as f64 * TOLD_STEPS.1;

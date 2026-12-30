@@ -16,9 +16,10 @@ pub(super) const TARGETS: usize = 6;
 /// Where the lanes sit on straights, by the half of the width that a car's middle has.
 const LANES: [f64; TARGETS - 1] = [-1.0, -0.5, 0.0, 0.5, 1.0];
 /// Each target's share of the usable width from right to left. The outer corridors stay strictly apart so two cars
-/// side by side never share the same space, and defending on 1 or 5 always covers the inside.
+/// side by side never share the same space, and defending on 1 or 5 always covers the inside; the middle corridors
+/// stay wide so off-line cars don't lift through fast sweepers.
 pub(super) const CORRIDORS: [(f64, f64); TARGETS] =
-    [(0.0, 1.0), (0.0, 0.38), (0.10, 0.55), (0.20, 0.80), (0.45, 0.90), (0.62, 1.0)];
+    [(0.0, 1.0), (0.0, 0.38), (0.05, 0.62), (0.15, 0.85), (0.38, 0.95), (0.62, 1.0)];
 /// From the edge of the asphalt to a car's side in m.
 const MARGIN: f64 = 0.38;
 /// Of `Circuit::brakes_lose`. With all that the bend takes, they braked too early for each other.
@@ -130,13 +131,16 @@ impl Circuit {
         self.edges[station]
     }
 
-    /// The share of the grip that there is beside the line. Straight-line braking off the line keeps the practised
-    /// grip; inside actual bends, cap off-line grip safely below full practised grip so bumpy corners never run wide.
+    /// The share of the grip that there is beside the line. Straights and fast sweepers keep most of the practised
+    /// grip so off-line cars don't lift through flat-out bends; tighter bends cap off-line grip safely below full
+    /// practised grip so bumpy corners never run wide.
     pub(super) fn grip(&self, station: usize, offset: f64, share: f64) -> f64 {
         let learned = self.line.grips[station];
         let away = clamp((offset - self.line.offsets[station]).abs(), 0.0, 1.0);
-        let in_bend = clamp((self.bends[station] - 0.003) / 0.007, 0.0, 1.0);
-        let off = math::blend(learned, learned.min(1.06), in_bend);
+        let fast_bend = clamp((self.bends[station] - 0.005) / 0.007, 0.0, 1.0);
+        let tight_bend = clamp((self.bends[station] - 0.012) / 0.010, 0.0, 1.0);
+        let cap = math::blend(1.14, 1.08, tight_bend);
+        let off = math::blend(learned, learned.min(cap), fast_bend);
         share * math::blend(learned, off, away)
     }
 

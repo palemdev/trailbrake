@@ -1,0 +1,391 @@
+"""What tools/photo/build does: see there and in README.md."""
+import argparse
+import contextlib
+import fcntl
+import importlib.util
+import json
+import multiprocessing
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+ROOT = HERE.parent.parent
+sys.path.insert(0, str(HERE))
+sys.dont_write_bytecode = True
+
+import numpy as np
+
+from lib import files
+from lib.files import GROUND, OWN, SIDE, Wrong
+
+SHARED = Path(os.environ.get("PHOTO_SURFACES", Path.home() / ".cache/trailbrake/photo-tracks/surfaces"))
+# What a track's land.py may say, if it says nothing else.
+SCANS_OF_GROUND = ("leafy_grass", "forest_floor", "gravel_floor", "asphalt_track")
+# Of each kit and each track so many results stay, and none that somebody used in the last hour.
+KEPT = 6
+begun = time.time()
+
+
+def say(*words):
+    print(f"{time.time() - begun:5.1f} s ", *words, flush=True)
+
+
+def run(words, log=None, **more):
+    """Fails with the last lines of what the program said."""
+    done = subprocess.run([str(word) for word in words], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", cwd=ROOT, **more)
+    if log:
+        log.write_text(done.stdout)
+    if done.returncode:
+        raise Wrong(f"{Path(str(words[0])).name} failed:\n" + "\n".join(done.stdout.splitlines()[-15:]))
+    return done.stdout
+
+
+# ---- What is made once and kept in WORK, which any number of builds may share
+
+@contextlib.contextmanager
+def alone(path):
+    """Of several builds that want the same, one makes it and the others wait."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def old_away(folder):
+    """Removes what nobody has used for long."""
+    every = sorted((one for one in folder.iterdir() if one.is_dir()), key=lambda one: one.stat().st_mtime, reverse=True)
+    for one in every[KEPT:]:
+        if time.time() - one.stat().st_mtime > 3600:
+            shutil.rmtree(one, ignore_errors=True)
+
+
+def kept(folder, name, make):
+    """The folder of that name, which `make` fills if it isn't there yet."""
+    with alone(folder / "lock"):
+        found = folder / name
+        if not found.exists():
+            new = Path(tempfile.mkdtemp(prefix="new-", dir=folder))
+            try:
+                make(new)
+                new.rename(found)
+            finally:
+                shutil.rmtree(new, ignore_errors=True)
+            old_away(folder)
+        os.utime(found)
+        return found
+
+
+def tools(work):
+    parts = [ROOT / part for part in ("sim/elementary/src", "sim/math/src", "types/src", "text/src", "sim/track/src", "game/scenery/src", "tools/images/pack.rs")]
+    return kept(work / "tools", files.told(*parts, HERE / "export.rs", HERE / "join.rs", HERE / "compile"), lambda new: run([HERE / "compile", new]))
+
+
+def export(work, programs, track):
+    paths = [track.with_name(track.name + ending) for ending in (".track", ".scene", ".roadster.line")]
+    for path in paths:
+        if not path.exists():
+            raise Wrong(f"there is no {path}")
+    return kept(work / "export" / track.name, files.told(*paths) + programs.name[:8], lambda new: run([programs / "export", track, new]))
+
+
+def pack(programs, folder, out):
+    """All raw sheets of a folder as the game wants them, four at a time, since each takes half a second. The raw ones are removed."""
+    raw = sorted(folder.glob("??.raw"))
+    if not raw:
+        return
+    parts = [part for part in (raw[i::4] for i in range(4)) if part]
+    paths = [folder / f"part{i}.images" for i in range(len(parts))]
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda one: run(["nice", programs / "pack", "plants", SIDE, one[0], *(f"{SIDE}:{path}" for path in one[1])]), zip(paths, parts)))
+    run([programs / "join", out, *(f"{paths[i % 4]}:{i // 4}" for i in range(len(raw)))])
+    for path in raw + paths:
+        path.unlink()
+
+
+def ground(work, programs, scans, names):
+    marks = [files.mark(scans.file(name, part)) for name in names for part in ("Diffuse.jpg", "Displacement.jpg")]
+    name = files.told(HERE / "ground.py")[:8] + files.name_of([names, marks])
+
+    def make(new):
+        run([sys.executable, "-I", HERE / "ground.py", ":".join(map(str, scans.folders)), new, *names])
+        pack(programs, new, new / "ground.images")
+
+    return kept(work / "ground", name, make) / "ground.images"
+
+
+def surfaces(work, programs, scans):
+    """The shared ones, 12 to 59, packed. The raw ones stay in SHARED, since kits need them for pictures from afar."""
+    code = files.told(HERE / "surfaces.py", HERE / "surfaces.txt", HERE / "sources.txt")
+    # surfaces.py takes one folder, and fetches into it what is missing there. New scans go to the last one.
+    folder = scans.folders[-1]
+    marks = lambda: [files.mark(path) if (path := folder / row[0]).exists() else None for row in files.table("sources.txt")]
+    stamp = SHARED / "made.json"
+    with alone(work / "surfaces" / "raw.lock"):
+        paths = [SHARED / f"{number:02}.raw" for number in range(GROUND, OWN)]
+        known = json.loads(stamp.read_text()) if stamp.exists() else {}
+        if known.get("code") != code or known.get("scans") != marks() or not all(path.exists() for path in paths[: len(files.surfaces())]):
+            say("making the shared surfaces")
+            SHARED.mkdir(parents=True, exist_ok=True)
+            stamp.unlink(missing_ok=True)
+            run([ROOT / "tools/simrun", "--threads", 4, "--name", "photo-surfaces", "--", sys.executable, "-I", HERE / "surfaces.py", folder, SHARED])
+            stamp.write_text(json.dumps({"code": code, "scans": marks()}))
+
+    def make(new):
+        for path in paths:
+            if path.exists():
+                os.symlink(path, new / path.name)
+            else:
+                grey = np.full((SIDE, SIDE, 4), round(files.GREY * 255), np.uint8)
+                grey[..., 3] = 128
+                grey.tofile(new / path.name)
+        pack(programs, new, new / "surfaces.images")
+
+    return kept(work / "surfaces", files.name_of([files.mark(path) if path.exists() else None for path in paths]), make) / "surfaces.images"
+
+
+# ---- Kits
+
+def is_fresh(folder, scans):
+    """Whether all that a kit was made from is still the same."""
+    try:
+        made = json.loads((folder / "made.json").read_text())
+    except (OSError, ValueError):
+        return False
+    here = lambda name: SHARED / name.split("/")[1] if name.startswith("surfaces/") else scans.find(name)
+    return (all((HERE / name).exists() and files.told(HERE / name) == told for name, told in made["code"].items())
+            and all((files.mark(path) if (path := here(name)) and path.exists() else None) == mark for name, mark in made["scans"].items()))
+
+
+def kit(work, programs, scans, name):
+    script, folder = HERE / "kits" / f"{name}.py", work / "kits" / name
+    threads = files.constants(script).get("THREADS", 2)
+    with alone(folder / "lock"):
+        for one in folder.iterdir():
+            if one.is_dir() and is_fresh(one, scans):
+                os.utime(one)
+                return files.Kit(name, one)
+        started = time.time()
+        new = Path(tempfile.mkdtemp(prefix="new-", dir=folder))
+        try:
+            run([ROOT / "tools/simrun", "--threads", threads, "--name", f"photo-{name}", "--", "blender", "-b", "--factory-startup", "--disable-autoexec",
+                 "-P", HERE / "lib/make.py", "--", script, ":".join(map(str, scans.folders)), SHARED, new], folder / "log.txt")
+            log = (folder / "log.txt").read_text()
+            if "KIT done" not in log:
+                raise Wrong(f"kits/{name}.py: " + (log.split("KIT WRONG", 1)[1].split("\nBlender ")[0].strip() if "KIT WRONG" in log else f"see {folder}/log.txt"))
+            pack(programs, new, new / "kit.images")
+            made = folder / files.told(new / "made.json", new / "kit.npz")
+            shutil.rmtree(made, ignore_errors=True)
+            new.rename(made)
+        finally:
+            shutil.rmtree(new, ignore_errors=True)
+        old_away(folder)
+        say(f"made the kit {name} in {time.time() - started:.0f} s")
+        return files.Kit(name, made)
+
+
+# ---- Places
+
+def script(path):
+    place = importlib.util.spec_from_file_location("places_" + path.stem, path)
+    module = importlib.util.module_from_spec(place)
+    place.loader.exec_module(module)
+    return module
+
+
+def rows_of(land, check, group, module):
+    """What a group places, and what of it is wrong in words."""
+    land.own_dice(group)
+    given = module.place(land)
+    given = [given] if isinstance(given, np.ndarray) else list(given)
+    rows = np.concatenate([np.asarray(one, float).reshape(-1, 8) for one in given]) if given else np.zeros((0, 8))
+    good = np.isfinite(rows).all(1) & (np.abs(rows[:, 1:5]) < 1e5).all(1) & (rows[:, 5] > 0) & (rows[:, 5] < 10) & (rows[:, 6] >= 0) & (rows[:, 6] < 4)
+    if not good.all():
+        raise Wrong(f"row {np.flatnonzero(~good)[0]} has an impossible number: {rows[~good][0]}")
+    return rows, check.wrong(rows)
+
+
+# A process for each group, which has all of the land and the kits from the one that started it.
+state = {}
+
+
+def in_own_process(group):
+    try:
+        return rows_of(state["land"], state["check"], group, state["groups"][group]), None
+    except Wrong as error:
+        return None, str(error)
+    except Exception:
+        return None, traceback.format_exc()
+
+
+def told_wrong(land, names, rows, wrong, most=6):
+    """The worst few of each shape, so that one mistake doesn't hide another."""
+    out, seen = [], {}
+    for number, _, why in sorted(wrong, key=lambda one: -one[1]):
+        name = names[int(rows[number, 0])]
+        seen[name] = seen.get(name, 0) + 1
+        if seen[name] <= 2 and len(out) < most:
+            out.append(f"    {name} {state['where'](land, rows[number, 1:3])}: {why}")
+    if len(wrong) > len(out):
+        out.append(f"    and {len(wrong) - len(out)} more")
+    return out
+
+
+# ---- All of it
+
+def main():
+    words = argparse.ArgumentParser(prog="tools/photo/build", add_help=False)
+    words.add_argument("track", type=Path)
+    words.add_argument("scans")
+    words.add_argument("work", type=Path)
+    words.add_argument("out", type=Path)
+    words.add_argument("--only", default="")
+    given = words.parse_args()
+    os.nice(5)
+    track = Path(str(given.track).removesuffix(".track")).resolve()
+    work, out, scans = given.work.resolve(), given.out.resolve(), files.Scans(given.scans)
+    folder = HERE / "places" / track.name
+    if not (folder / "land.py").exists():
+        raise Wrong(f"{track.name} has no plan: there is no {folder}/land.py")
+    every = {path.stem: path for path in sorted(folder.glob("*.py")) if path.stem != "land"}
+    only = [name for name in given.only.split(",") if name]
+    for name in only:
+        if name not in every:
+            raise Wrong(f"{track.name} has no group {name}, only {', '.join(every)}")
+    chosen = only or list(every)
+    plan = files.constants(folder / "land.py")
+    has_surfaces = plan.get("SURFACES", True)
+    wanted = {}
+    for group in chosen:
+        for name in files.constants(every[group]).get("KITS", ()):
+            if not (HERE / "kits" / f"{name}.py").exists():
+                raise Wrong(f"{group}: there is no tools/photo/kits/{name}.py")
+            wanted.setdefault(name, []).append(group)
+
+    from lib.check import Check, where
+    from lib.land import Land
+
+    programs = tools(work)
+    shared = surfaces(work, programs, scans) if has_surfaces else None
+    with ThreadPoolExecutor(12) as pool:
+        exported = pool.submit(export, work, programs, track)
+        floor = pool.submit(ground, work, programs, scans, plan.get("GROUND", SCANS_OF_GROUND))
+        made = {name: pool.submit(kit, work, programs, scans, name) for name in sorted(wanted)}
+        land = Land(exported.result(), track.with_name(track.name + ".scene"), track.name)
+        floor = floor.result()
+        kits, bad = {}, []
+        for name, one in made.items():
+            try:
+                kits[name] = one.result()
+            except Wrong as error:
+                bad.append(str(error))
+    if bad:
+        raise Wrong("\n".join(bad))
+    say("the kits are there")
+    shapes = {name: three for one in kits.values() for name, three in one.shapes.items()}
+    land.names = names = list(shapes)
+    # The land is that of the whole track, also if only one group is built.
+    groups = {name: script(path) for name, path in every.items()}
+    for module in groups.values():
+        if hasattr(module, "clear"):
+            module.clear(land)
+    script(folder / "land.py").plan(land)
+    say("the land is planned")
+    land.check = Check(land, shapes.values())
+    state.update(land=land, check=land.check, groups=groups, where=where)
+    # Not one process for each group from the start: some have next to nothing to do.
+    with multiprocessing.get_context("fork").Pool(min(4, len(chosen))) as pool:
+        results = dict(zip(chosen, pool.imap(in_own_process, chosen, chunksize=1)))
+    say("all is placed and checked")
+    for group, (result, error) in results.items():
+        if error:
+            bad.append(f"places/{track.name}/{group}.py: {error}")
+        elif result[1]:
+            bad += [f"{group}: {len(result[1])} of its {len(result[0])} places are refused", *told_wrong(land, names, *result)]
+    if bad:
+        raise Wrong("\n".join(bad))
+    write(out, land, kits, shapes, {group: result[0] for group, (result, _) in results.items()}, programs, floor, shared, has_surfaces)
+
+
+def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces):
+    """Numbers what is really used, joins it, and tells what each group has."""
+    names, first = land.names, OWN if has_surfaces else GROUND
+    every = np.concatenate([np.zeros((0, 8)), *placed.values()])
+    used = np.unique(every[:, 0]).astype(int)
+    kinds, moved, layers, at = [], {}, [f"{floor}:{','.join(map(str, range(GROUND)))}"], first
+    if shared:
+        layers.append(f"{shared}:{','.join(map(str, range(OWN - GROUND)))}")
+    sheets_of = {i: set(np.unique(np.concatenate([one[1] for one in shapes[names[i]] if one]))) for i in used}
+    for name, one in kits.items():
+        mine = [i for i in used if names[i].startswith(name + "/")]
+        needs = sorted(set().union(*(sheets_of[i] for i in mine)))
+        if not has_surfaces and any(GROUND <= sheet < OWN for sheet in needs):
+            raise Wrong(f"kits/{name}.py uses shared surfaces, so the track's land.py has to say SURFACES = True")
+        own = [sheet for sheet in needs if sheet >= OWN]
+        table = np.arange(256)
+        table[own] = np.arange(at, at + len(own))
+        at += len(own)
+        moved[name] = table
+        if own:
+            layers.append(f"{one.folder / 'kit.images'}:{','.join(str(sheet - OWN) for sheet in own)}")
+        kinds += [(name, i) for i in mine]
+    triangles = {i: [one[2].size // 3 if one else 0 for one in shapes[names[i]]] for i in used}
+    lines = [f"{'group':<14}{'places':>8}{'shapes':>8}{'sheets':>8}{'triangles of its shapes, near, middle, far':>46}{'all places, near':>18}"]
+    for group, rows in placed.items():
+        mine, count = np.unique(rows[:, 0].astype(int), return_counts=True)
+        # One that two groups use counts for both.
+        sheets = {(names[i].split("/")[0], sheet) for i in mine for sheet in sheets_of[i] if sheet >= OWN}
+        three = "".join(f"{sum(triangles[i][far] for i in mine):>10,}" for far in range(3))
+        lines.append(f"{group:<14}{len(rows):>8,}{len(mine):>8}{len(sheets):>8}{three:>46}{sum(triangles[i][0] * n for i, n in zip(mine, count)):>18,}")
+    lines.append(f"together: {len(every):,} of {files.MOST_PLACES:,} places, {len(kinds)} of {files.MOST_KINDS} shapes, {at} of {files.MOST_SHEETS} sheets")
+    if len(every) > files.MOST_PLACES or len(kinds) > files.MOST_KINDS or at > files.MOST_SHEETS:
+        raise Wrong("this is more than the game takes:\n" + "\n".join(lines))
+    if not len(every):
+        raise Wrong("nothing is placed")
+    number = np.zeros(len(names), int)
+    number[[i for _, i in kinds]] = np.arange(len(kinds))
+    every[:, 0] = number[every[:, 0].astype(int)]
+    data = files.shapes_file([(name, shapes[names[i]]) for name, i in kinds], moved)
+    out.mkdir(parents=True, exist_ok=True)
+    # The first row: the track's length, that no tree of the other qualities stays, and whether 12 to 59 are the shared surfaces.
+    head = [(-1, land.length, 1, int(has_surfaces), 0, 0, 0, 0)]
+    run([programs / "join", out / "new.images", *layers])
+    (out / "new.shapes").write_bytes(data)
+    np.concatenate([head, every]).astype("<f4").tofile(out / "new.places")
+    for ending in ("images", "shapes", "places"):
+        (out / f"new.{ending}").replace(out / f"plants.{ending}")
+    (out / "kinds.txt").write_text("".join(names[i] + "\n" for _, i in kinds))
+    (out / "report.txt").write_text("\n".join(lines) + "\n")
+    seen_from_above(land, placed, out / "map.png")
+    print("\n".join(lines))
+    say(f"written to {out}: " + ", ".join(f"{(out / f'plants.{ending}').stat().st_size / 1e6:.1f} MB of {ending}" for ending in ("images", "shapes", "places")))
+
+
+def seen_from_above(land, placed, path):
+    """A map to look at: roads, what the scene has, where cameras look, and each group in a colour of its own."""
+    import colorsys
+
+    from PIL import Image
+
+    seen = np.full((*land.shape, 3), 235, np.uint8)
+    seen[land.depth > 0] = (150, 190, 140)
+    seen[land.sight] = (250, 240, 170)
+    seen[land.stands_on] = (120, 120, 120)
+    seen[land.cell_of(land.middle)] = (40, 40, 40)
+    for number, (_, rows) in enumerate(sorted(placed.items(), key=lambda one: -len(one[1]))):
+        inside = rows[land.on_grid(rows[:, 1:3])]
+        seen[land.cell_of(inside[:, 1:3])] = np.array(colorsys.hsv_to_rgb(number * 0.381966 % 1, 0.85, 0.75)) * 255
+    Image.fromarray(seen.transpose(1, 0, 2)[::-1]).save(path)
+
+
+try:
+    main()
+except Wrong as error:
+    print(f"photo/build: {error}", file=sys.stderr)
+    sys.exit(1)

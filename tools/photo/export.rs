@@ -1,17 +1,23 @@
-//! export TRACK OUT: writes a track and what stands beside it as plain numbers, for tools/photo/places.py. TRACK is without `.track`.
+//! export TRACK OUT: writes a track and what stands beside it as plain numbers, for tools/photo/build. TRACK is without `.track`.
 //!
 //! ground.bin    for each m along the lap, and each half m from 60 m to the right to 60 m to the left, four f32: x, y, z and the
 //!               kind of surface as in `SurfaceKind`
 //! road.txt      for each m its number, the middle's x, y, z, the ways forward and left, the asphalt's width to both sides, and how
 //!               far away the walls are, 99 without one
-//! land.bin      the corners of the ground's mesh, three f32 each
-//! things.bin    those of all that stands on it
+//! land.bin      the corners of the ground's mesh, three f32 each, and land_triangles.bin which three make a triangle, as u32.
+//!               land_kinds.bin has a byte for each corner: which of OF_GROUND it is
+//! things.bin    the corners of all that stands on it
+//! upright.bin   its upright triangles, such as walls of houses, from above: two ends of a line, how low and how high it is, and
+//!               the way that it looks. Eight f32 each. Leaves and nets of wire aren't among them.
 //! trees.txt     the trees of the other qualities: kind, x, y, z, turn, size
 //! posts.txt     cameras beside the track: from where on, x, y, z
 //! groove.txt    the lap's length, and then where most cars drive, all the way round
 use std::error::Error;
 use std::fmt::Write;
-use tb_types::{Material, SurfaceKind, TrackPoint};
+use tb_types::{Material, SurfaceKind, TrackPoint, Vertex};
+
+/// In the order of KINDS in tools/photo/lib/land.py.
+const OF_GROUND: [Material; 8] = [Material::Asphalt, Material::Line, Material::Kerb, Material::Gravel, Material::Grass, Material::Dirt, Material::Paving, Material::Water];
 
 fn main() -> Result<(), Box<dyn Error>> {
     let words: Vec<String> = std::env::args().skip(1).collect();
@@ -29,11 +35,33 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect();
     let scene = scenery::read_scene(&read(".scene")?, length).map_err(|error| error.to_string())?.with_groove(groove.clone());
-    let (mut land, mut things) = (Vec::new(), Vec::new());
-    let of_ground = [Material::Asphalt, Material::Line, Material::Kerb, Material::Gravel, Material::Grass, Material::Dirt, Material::Paving, Material::Water];
+    let (mut land, mut things, mut triangles, mut kinds, mut upright) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let kind = |vertex: &Vertex| OF_GROUND.iter().position(|material| vertex.surface & 0xFF == *material as u32);
+    let is_ground = |vertex: &Vertex| kind(vertex).is_some();
+    let is_thin = |vertex: &Vertex| [Material::Leaves, Material::Net].iter().any(|material| vertex.surface & 0xFF == *material as u32);
     for piece in scenery::pieces(&track, &scene) {
+        let origin = [piece.origin.x, piece.origin.y, piece.origin.z];
+        // Where each corner is in land.bin.
+        let mut next = land.len() / 12;
+        let mut at = Vec::new();
         for vertex in &piece.shape.vertices {
-            let is_ground = of_ground.iter().any(|material| vertex.surface & 0xFF == *material as u32);
+            at.push(next as u32);
+            kinds.extend(kind(vertex).map(|number| number as u8));
+            next += is_ground(vertex) as usize;
+        }
+        for three in piece.shape.indices.chunks_exact(3) {
+            let corners = [0, 1, 2].map(|i| &piece.shape.vertices[three[i] as usize]);
+            if corners.iter().all(|vertex| is_ground(vertex)) {
+                triangles.extend(three.iter().flat_map(|&i| at[i as usize].to_le_bytes()));
+            } else if !corners.iter().any(|vertex| is_ground(vertex) || is_thin(vertex)) {
+                let places = corners.map(|vertex| [0, 1, 2].map(|axis| origin[axis] + vertex.position[axis] as f64));
+                for number in seen_from_above(places).into_iter().flatten() {
+                    upright.extend((number as f32).to_le_bytes());
+                }
+            }
+        }
+        for vertex in &piece.shape.vertices {
+            let is_ground = is_ground(vertex);
             let list = if is_ground { &mut land } else { &mut things };
             for (axis, origin) in [piece.origin.x, piece.origin.y, piece.origin.z].into_iter().enumerate() {
                 list.extend(((origin + vertex.position[axis] as f64) as f32).to_le_bytes());
@@ -73,10 +101,28 @@ fn main() -> Result<(), Box<dyn Error>> {
         writeln!(line, "{offset}")?;
     }
     let files = [("road.txt", road.as_bytes()), ("ground.bin", &ground), ("land.bin", &land), ("things.bin", &things),
+                 ("land_triangles.bin", &triangles), ("land_kinds.bin", &kinds), ("upright.bin", &upright),
                  ("trees.txt", trees.as_bytes()), ("posts.txt", posts.as_bytes()), ("groove.txt", line.as_bytes())];
     for (name, bytes) in files {
         std::fs::write(format!("{out}/{name}"), bytes)?;
     }
     println!("{length} m, {} corners of ground, {} of things", land.len() / 12, things.len() / 12);
     Ok(())
+}
+
+/// A triangle as upright.bin has it. `None` for one that isn't upright, or is smaller than what could hide something.
+fn seen_from_above([a, b, c]: [[f64; 3]; 3]) -> Option<[f64; 8]> {
+    let (p, q) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+    let way = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    let level = way[0].hypot(way[1]);
+    let ends = [(a, b), (b, c), (c, a)].into_iter().max_by(|x, y| wide(*x).total_cmp(&wide(*y)))?;
+    let (low, high) = (a[2].min(b[2]).min(c[2]), a[2].max(b[2]).max(c[2]));
+    if level < 1e-9 || way[2].abs() > 0.35 * level || wide(ends) < 0.4 || high - low < 0.5 {
+        return None;
+    }
+    Some([ends.0[0], ends.0[1], ends.1[0], ends.1[1], low, high, way[0] / level, way[1] / level])
+}
+
+fn wide((a, b): ([f64; 3], [f64; 3])) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
 }

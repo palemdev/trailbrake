@@ -1,0 +1,75 @@
+# How to add things to the quality "Photo"
+
+For the groups of [PHOTO-TRACKS.md](../../docs/PHOTO-TRACKS.md). [FORMATS.md](FORMATS.md) has the files and numbers. A group writes one **kit**, which makes shapes, and for each track one file of **places**. It edits nobody else's files, and never `lib/`: if something is missing there, tell the coordinating thread.
+
+## Try it
+
+[kits/example.py](kits/example.py) makes a bench. Save this as `tools/photo/places/moewenkai/example.py`, and don't commit it:
+
+```python
+KITS = ("example",)            # the kits that it takes shapes from
+
+def place(land):
+    return [land.put("example/bench", d, 1, back=1.5) for d in range(1000, 1040, 5)]
+```
+
+```bash
+C=~/.cache/trailbrake
+tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/scans $C/photo-tracks/work \
+    $C/photo-tracks/work/out/moewenkai-example $C/photo-track/venv/bin/python --only example
+```
+
+- **`--only` builds just your groups,** in 3 to 5 s. Other groups' places are missing then, but the land is the same. `--only example,grass` adds the lawn.
+- **WORK (the third) is shared by all agents,** and OUT (the fourth) is your own. A kit is made anew only if its script, the parts of `lib` that it uses, or its scans have changed. So nobody makes the trees again, which take a minute.
+- **OUT** gets the three files for the game, `report.txt` with your triangles, sheets and places, and `map.png`, on which each group has a colour.
+- **To see it,** copy a game's `content` folder to one of your own, put OUT's three `plants.*` files into its `photo/TRACK` and draw with `tools/offscreen --beside GAME --content FOLDER ...` and `SDL_AUDIO_DRIVER=dummy`. The coordinating thread says which game. `game --help` has the options.
+
+## A kit
+
+`make(k)` returns shapes by name, each as three: from near, from further away, and from afar. The last ones may be `None`, and then nothing is drawn there. `whole`, `low` and `same` of `lib/solids.py` do that for you.
+
+- **In m, front to -y,** which is where the track is. x goes along it, z up. The foot is at 0, and walls go down to `FOOT`, since land is never level.
+- **`Solids(k)`** has `face`, `box`, `beam`, `log`, `mound`, `gable`, `window` and `model`, which takes an object of a scan and thins it to so many triangles. Corners of a face go counterclockwise as seen from outside, and only that side is drawn.
+- **`Growing(k)`** in `lib/growing.py` has trees, low plants and cards of grass. Write `THREADS = 4` at the top of a kit that makes pictures of trees.
+- **Chance** is `k.rng`, after `k.dice(NUMBER)`. Never take other chance or the time, or a build differs from the last one.
+- **`fine`:** the middle shape should have a quarter of the triangles or fewer. Only something as simple as the bench can't save that much.
+
+**Shared surfaces first.** `k.surface("rust")` is one of [surfaces.txt](surfaces.txt), and costs no sheet. `~/.cache/trailbrake/photo-tracks/surfaces/overview.jpg` shows them all. Its size on a wall is right by itself. Its colour is `k.colour("rust")`, or a paint of [colours.txt](colours.txt), to which all keep: `k.colour("NAME", 0.8)` is a fifth darker. The track's `land.py` needs `SURFACES = True`, as the two new ones have.
+
+**Sheets of your own,** 3 at most: `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `k.scan(...)` for what a model of Poly Haven has on it, or `k.add_sheet(pixels, alpha)`. There the colour `(1, 1, 1)` leaves the scan as it is. New scans go to `~/.cache/trailbrake/photo-tracks/scans/NAME`, and each file with its address and SHA-256 into your list of sources.
+
+## Places
+
+`place(land)` returns rows. `d` is in m along the track, `side` is 1 for left and -1 for right, and `back` is how far behind the wall.
+
+| Call | Gives |
+|---|---|
+| `land.put(name, d, side, back, turn=0, size=1, along=0, reach=0)` | One thing with its front to the track, turned by degrees. |
+| `land.rows(kind, xy, size, sunk, turn, bright, reach)` | Many at once, at places of the world. `turn` is in rad, and by chance if left out. |
+| `land.kind("trees/fir_a")`, `land.kinds("trees/fir_")` | The number of a shape, or of all that begin so |
+| `land.beside(d, side, back)` | A place, the way along the wall, and the way from it |
+| `land.scattered(step)` | A place by chance in each square of so many m |
+| `land.height(xy)`, `lowest(xy, reach)`, `slope(xy)` | Exact heights, on banks too |
+| `land.is_made_of(xy, "grass", "paving")` | What the ground is there |
+| `land.behind`, `depth`, `stands_on`, `sight` | Grids of 2 m, read with `land.cell_of(xy)`: m behind the wall, m into the forest, what the scene has, where cameras look |
+| `land.vine_rows()`, `land.scene["lamps"]` | The feet of the vines, and any section of the `.scene` file |
+| `land.fitting(rows)` | Leaves out what the build would refuse. Only for plants by chance. |
+
+- **On a slope** things stay upright. Give `reach`, half their width, and the foot is on the lowest land below. Make long things of short pieces.
+- **`clear(land)`,** if your file has it, keeps plants of the land's plan away: `land.keep_free(xy, reach)`.
+- **Forest, lawn and the like** are in `lib/planting.py`. `places/falkenbruch/sites.py` shows places with many things.
+
+## What the build refuses
+
+It names the group, the shape and the place. Move the thing, and never work around it.
+
+- **Before a wall:** anything more than 20 cm high, up to 4.5 m, where a car may get to. Grass on grass may be 70 cm high. Leaves may reach 30 cm through a wall's face, and solid things 12 cm.
+- **Inside a building** of the track's own scene. It doesn't know the houses that kits make.
+- **Before a camera beside the track:** what hides cars from it over more than 8 m of the lap.
+- **Too much for the game:** 128 sheets, 512 shapes, 200,000 places, 60 MB of shapes, or 33,000 triangles in one shape.
+
+It doesn't see things inside each other, or in the air. Look at pictures.
+
+## Keep to your budget
+
+Your ms are in the plan, and only measuring tells them. Until then look at `report.txt`: the whole first track has 97,000 places, 63 sheets and 179,000 triangles in its near and middle shapes. Many small places cost the processor most: better one shape with ten tufts than ten places.

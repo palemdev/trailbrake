@@ -6,7 +6,7 @@ the tyres is the track's own too.
 
 A place can only turn a shape, and not tilt it. So each piece of a tyre wall is there for several slopes, and `lay` puts straight
 pieces of 4, 2 or 1 stacks along the wall's face, each as long as the bend and the slope allow. What no track uses isn't in its
-files. A shape as high as a wall changes to its last one some 5 m from the eye, so the last one is what one sees nearly always.
+files. A shape changes to its last one some 23 m from the eye, so the last one is what one sees nearly always.
 """
 import numpy as np
 
@@ -336,13 +336,14 @@ def painted(k):
 
 # ---- Where they stand, for places/TRACK/barriers.py. It runs without Blender.
 
-def lay(land, doors=()):
+def lay(land, doors=(), boards=()):
     """Tyres and plates where the track's own scene has tyres and rails. `doors` has places (d, side) in the fences: 2 m after a
-    multiple of 4 is in the middle between two posts."""
+    multiple of 4 is in the middle between two posts. `boards` is where a corner's braking boards are, from the first to the last:
+    nothing is painted where a driver sees it behind them."""
     out = []
     for side in (1, -1):
         for line in stretches(land, side, 2):
-            out += tyre_wall(land, line)
+            out += tyre_wall(land, line, boards)
         for line in stretches(land, side, 1):
             # One plate at each end, a hand's width from it.
             for a, b, way in ((line[0], *point_after(line, 0.17)), (line[-1], *point_after(line[::-1], 0.17))):
@@ -464,14 +465,16 @@ def row(land, name, xy, z, way, size=1.0, bright=1.0):
     return np.array([[land.kind("barriers/" + name), *xy, z, np.arctan2(way[1], way[0]), size, bright, 0.0]])
 
 
-def tyre_wall(land, line):
+def tyre_wall(land, line, boards):
     """Belts where cars hit it hardest, in its middle, and paint every now and then on both sides of that."""
     out = []
     parts = spread(land, line, STACKS, 2 * RADIUS, 0.015, 0.018)
     for i, (count, number, x, y, z, a, b, scale, off) in enumerate(parts):
         share = (i + 0.5) / len(parts)
         # A belt doesn't go round a corner.
-        dressed = "belt" if 0.3 < share < 0.72 and off < 0.03 else "painted" if count == 4 and i % 4 == 1 else "bare"
+        d = land.fine_line.query([x, y])[1] / 10
+        seen = any((d - first + 20) % land.length < last - first + 120 for first, last in boards)
+        dressed = "belt" if 0.3 < share < 0.72 and off < 0.03 else "painted" if count == 4 and i % 4 == 1 and not seen else "bare"
         way, middle = np.array([a, b]), np.array([x, y])
         if scale < 0.95:
             # No room for a whole stack: the track's own wall ends before that too.

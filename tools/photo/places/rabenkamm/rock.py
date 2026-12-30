@@ -19,6 +19,7 @@ SPARE = 0.15  # m of land above that for which a piece was made: rock is at leas
 MOST = 1.15  # between the highest and the lowest place of the land in a piece. More would show the bank, or a hollow at an end.
 # The net hangs where the bank on the right is high and people stand on the other side.
 NET = (3896, 3921, -1)
+FLAT_ON_WALLS = ("rock/net_*",)
 SCREE = ((3771, 1, "a"), (3806, 1, "c"), (3843, 1, "a"), (3752, -1, "a"), (3786, -1, "c"), (3829, -1, "a"), (3872, -1, "c"), (3934, -1, "a"), (3966, -1, "c"))
 # Shape, m along the track, side, m behind the wall, turned by degrees, size.
 LOOSE = (("boulder_a", 3749, 1, 3.4, 20, 1.0), ("boulder_d", 3750.5, 1, 2.3, 80, 1.0), ("boulder_a", 3899, 1, 3.0, 200, 0.7), ("boulder_c", 3902, 1, 5.5, 130, 0.8),

@@ -196,8 +196,23 @@ void main() {
     vec3 light;
     if (material == TB_MATERIAL_SKY) {
         light = clouded(sky(direction) + stars(direction, pixel_round), direction, 5) + sun_disc(direction);
+#ifdef PHOTO
+        if (has_photo() && frame.place.w > 0.0) {
+            // The photograph has a meadow below its horizon, which would be a yellow line behind the sea.
+            light = mix(photographed(normalize(vec3(direction.xy, 0.12)), 0.6), light, smoothstep(0.0, 0.012, direction.z));
+        }
+#endif
     } else if (material == TB_MATERIAL_GLOW) {
         light = far > LAND ? mix(own * frame.land.rgb, hazy(direction), frame.wet.y) : own;
+#ifdef PHOTO
+        if (far > LAND && has_photo() && frame.place.w > 0.0) {
+            // Forests pale as the ground around them does. The hills behind them stand above the thickest haze, and what light
+            // there is before them is bluer than the haze near the ground. It is blurred as before the sea.
+            float high = smoothstep(7000.0, 12000.0, far);
+            vec3 haze = mix(hazy(direction), photographed(normalize(vec3(direction.xy, 0.12)), 0.6) * vec3(0.72, 0.83, 0.96), high);
+            light = mix(haze, light, exp(-far * frame.sun.w * mix(1.0, 0.45, high)));
+        }
+#endif
 #ifdef PHOTO
     } else if (KIND == 0 && material == TB_MATERIAL_WATER) {
         // The edge of a cloud in the haze would be a line down the whole sea, so that is blurred here.

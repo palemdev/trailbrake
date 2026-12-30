@@ -17,7 +17,7 @@
 //!               upright_parts.bin has a u16 for each: the number of `Part` that kits may replace, or 0
 //! old.txt       the things that kits may replace, and each house with part 0, one in a line, with tabs between: part, kind, x, y, z,
 //!               the way that it looks as x and y, how wide, high and deep it is, its colour or three times nan, the number of its house
-//!               and the side of it, or twice -1. See `scenery::Old`
+//!               and the side of it, or twice -1, and what that house is. See `scenery::Old`
 //! own.txt       things of the track before its walls, which a kit's may stand in for: name, and x, y, z of each foot
 //! trees.txt     the trees of the other qualities: kind, x, y, z, turn, size
 //! posts.txt     cameras beside the track: from where on, x, y, z
@@ -129,7 +129,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for thing in pieces.iter().flat_map(|piece| &piece.old) {
         let ([wide, high, deep], [r, g, b]) = (thing.size, thing.colour.unwrap_or([f64::NAN; 3]));
         let (house, side) = thing.house.map_or((-1, -1), |(house, side)| (house as i64, side as i64));
-        writeln!(old, "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{wide}\t{high}\t{deep}\t{r}\t{g}\t{b}\t{house}\t{side}", thing.part, thing.kind, thing.foot.x, thing.foot.y, thing.foot.z, thing.out.x, thing.out.y)?;
+        writeln!(old, "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{wide}\t{high}\t{deep}\t{r}\t{g}\t{b}\t{house}\t{side}\t{}", thing.part, thing.kind, thing.foot.x, thing.foot.y, thing.foot.z, thing.out.x, thing.out.y, thing.building)?;
     }
     let mut trees = String::new();
     for tree in scenery::trees(&track, &scene) {

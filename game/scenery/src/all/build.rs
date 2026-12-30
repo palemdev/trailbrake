@@ -39,10 +39,11 @@ pub(super) struct Builder {
     house: Option<Here>,
 }
 
-/// A house: its number, and the ways out of its front and to the right.
+/// A house: its number, what it is, and the ways out of its front and to the right.
 #[derive(Clone, Copy)]
 pub(super) struct Here {
     pub number: usize,
+    pub kind: &'static str,
     pub out: Vec3,
     pub right: Vec3,
     /// Whether one can see its front, right side, back and left side from the road. Only the windows and doors there may be replaced.
@@ -50,6 +51,11 @@ pub(super) struct Here {
 }
 
 impl Here {
+    /// One that stands by itself, so that one may see it from everywhere. Whoever looks at its front has its left on the right.
+    pub fn alone(number: usize, kind: &'static str, ahead: Vec3, left: Vec3) -> Here {
+        Here { number, kind, out: ahead, right: left, seen: [true; 4] }
+    }
+
     /// Of its four sides the one that looks that way most: 0 the front, 1 the right, 2 the back, 3 the left.
     fn side(&self, out: Vec3) -> u8 {
         let (ahead, right) = (out.dot(self.out), out.dot(self.right));
@@ -94,6 +100,19 @@ impl Builder {
         });
     }
 
+    /// A window within another part: a kit takes its place together with that part, or alone.
+    pub fn window_within(&mut self, kind: &'static str, place: &impl Fn(f64, f64, f64) -> Vec3, foot: [f64; 2], size: [f64; 3], make: impl FnOnce(&mut Builder)) {
+        let whole = self.part;
+        self.end_run();
+        self.part = Part::WINDOWS;
+        let at = place(foot[0], foot[1], 0.0);
+        self.note((Part::WINDOWS, kind), at, (place(foot[0], foot[1], 1.0) - at).normalized_or(UP), size, None);
+        self.part = whole | Part::WINDOWS;
+        make(self);
+        self.end_run();
+        self.part = whole;
+    }
+
     fn end_run(&mut self) {
         let (from, part) = self.runs.last().copied().unwrap_or((0, 0));
         if from == self.indices.len() {
@@ -107,7 +126,7 @@ impl Builder {
 
     /// Between two plants of a row: `across` is to its side.
     pub fn note_vine(&mut self, foot: Vec3, across: Vec3, size: [f64; 3]) {
-        self.old.push(Old { part: Part::VINES, kind: "vine", foot, out: across, size, colour: None, house: None });
+        self.old.push(Old { part: Part::VINES, kind: "vine", foot, out: across, size, colour: None, house: None, building: "" });
     }
 
     /// All that it has so far, and that is of no part yet, is of this one.
@@ -119,15 +138,16 @@ impl Builder {
     }
 
     /// A house as a whole, which is of no part. Its size is up to the eaves.
-    pub fn note_house(&mut self, kind: &'static str, foot: Vec3, house: Here, size: [f64; 3]) {
-        self.old.push(Old { part: 0, kind, foot, out: house.out, size, colour: None, house: Some((house.number, 0)) });
+    pub fn note_house(&mut self, foot: Vec3, house: Here, size: [f64; 3]) {
+        self.old.push(Old { part: 0, kind: house.kind, foot, out: house.out, size, colour: None, house: Some((house.number, 0)), building: house.kind });
     }
 
     /// For whoever makes the kits: such a thing stands here, as `Old` says. It doesn't count within another part.
     pub fn note(&mut self, (part, kind): (u16, &'static str), foot: Vec3, out: Vec3, size: [f64; 3], colour: Option<[f64; 3]>) {
         if self.part == part {
             let house = self.house.map(|house| (house.number, house.side(out)));
-            self.old.push(Old { part, kind, foot, out, size, colour, house });
+            let building = self.house.map_or("", |house| house.kind);
+            self.old.push(Old { part, kind, foot, out, size, colour, house, building });
         }
     }
 

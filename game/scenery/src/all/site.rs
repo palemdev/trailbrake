@@ -266,7 +266,7 @@ impl Body {
     /// The same with shutters, so far from its middle, if it has any.
     pub fn shuttered(&self, wall: usize, [across, sill]: [f64; 2], [half, high]: [f64; 2], frame: Finish, shutter: Option<(f64, Finish)>, builder: &mut Builder) {
         let place = |across: f64, up: f64, out: f64| self.on(wall, across, up, out);
-        builder.on_wall((Part::WINDOWS, "window"), &place, [across, sill], [2.0 * half, high, 0.05], shutter.map(|(_, finish)| finish.colour), |builder| {
+        builder.on_wall((Part::WINDOWS, "window"), &place, [across, sill], [2.0 * half, high, 0.05].map(|long| long * self.site.size), shutter.map(|(_, finish)| finish.colour), |builder| {
             self.sheet(wall, [across - half - 0.1, sill - 0.1, across + half + 0.1, sill + high + 0.1], 0.03, frame, builder);
             self.sheet(wall, [across - half, sill, across - 0.03, sill + high], 0.05, PANE, builder);
             self.sheet(wall, [across + 0.03, sill, across + half, sill + high], 0.05, PANE, builder);

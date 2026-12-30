@@ -198,7 +198,7 @@ impl Lot {
         let House { out, right, half, depth, high, .. } = self.house;
         let seen = [(0.0, 0.0, out, right * half), (half, 0.5 * depth, right, out * (0.5 * depth)), (0.0, depth, out * -1.0, right * half), (-half, 0.5 * depth, right * -1.0, out * (0.5 * depth))]
             .map(|(across, back, way, along)| sight.sees(number, self.house.at(across, 0.0, back), along, way, high));
-        Here { number, out, right, seen }
+        Here { number, kind: self.kind(), out, right, seen }
     }
 
     fn kind(&self) -> &'static str {
@@ -253,7 +253,7 @@ pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
             let (mut photo_walls, mut photo) = (Builder::new(), Builder::new());
             for lot in some {
                 let here = lot.here(numbers.iter().position(|&number| number == (lot.row, lot.index)).unwrap_or(0), &sight);
-                walls.note_house(lot.kind(), lot.house.foot, here, [2.0 * lot.house.half, lot.house.high, lot.house.depth]);
+                walls.note_house(lot.house.foot, here, [2.0 * lot.house.half, lot.house.high, lot.house.depth]);
                 // The glass of modern houses is a part of their walls.
                 let here = if lot.style == Style::Loft { None } else { Some(here) };
                 walls.at_house(here);

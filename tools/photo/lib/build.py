@@ -34,6 +34,10 @@ KEPT = 6
 # Of what kits may bring in place of the track's own, the group of the same name brings these. Of the others counts what is placed of the
 # shapes that STANDS_IN of a places file names.
 BY_GROUP = ("people", "stands")
+# From tools/photo. It makes the smaller copies of a kit's sheets, so a kit is as old as its packer.
+PACKER = "../images/pack.rs"
+# In metres, as in game/scenery/src/all/shapes.rs.
+FARTHEST = 100
 # This build has its threads from simrun already. What it starts must not queue for more: it would hold its own while it waits, and
 # enough such builds would wait for each other for ever.
 THREADS = max(1, int(os.environ.get("SIMRUN_THREADS", 2)))
@@ -129,6 +133,7 @@ def glazed_of(name):
         raise Wrong(f"kits/{name}.py: GLASS_SHEETS is a tuple of the numbers of its own sheets, from 0 on, such as (0, 1)")
     return given
 
+
 def ground(work, programs, scans, names):
     marks = [files.mark(scans.file(name, part)) for name in names for part in ("Diffuse.jpg", "Displacement.jpg")]
     name = files.told(HERE / "ground.py")[:8] + files.name_of([names, marks])
@@ -177,7 +182,8 @@ def surfaces(work, programs, raw):
                 grey = np.full((SIDE, SIDE, 4), round(files.GREY * 255), np.uint8)
                 grey[..., 3] = 128
                 grey.tofile(new / path.name)
-        pack(programs, new, new / "surfaces.images")
+        # Their alpha is a height.
+        pack(programs, new, new / "surfaces.images", "map")
 
     return kept(work / "surfaces", raw.name + programs.name[:8], make) / "surfaces.images"
 
@@ -232,6 +238,9 @@ def is_fresh(folder, scans, raw):
         made = json.loads((folder / "made.json").read_text())
     except (OSError, ValueError):
         return False
+    # Kits without sheets of their own need no packer.
+    if made["sheets"] and PACKER not in made["code"]:
+        return False
     here = lambda name: raw / name.split("/")[1] if name.startswith("surfaces/") else scans.find(name)
     return (all((HERE / name).exists() and files.told(HERE / name) == told for name, told in made["code"].items())
             and all((files.mark(path) if (path := here(name)) and path.exists() else None) == mark for name, mark in made["scans"].items()))
@@ -254,6 +263,10 @@ def kit(work, programs, scans, raw, name):
             if "KIT done" not in log:
                 raise Wrong(f"kits/{name}.py: " + (log.split("KIT WRONG", 1)[1].split("\nBlender ")[0].strip() if "KIT WRONG" in log else f"see {folder}/log.txt"))
             pack(programs, new, new / "kit.images", glazed=glazed_of(name))
+            told = json.loads((new / "made.json").read_text())
+            if told["sheets"]:
+                told["code"][PACKER] = files.told(HERE / PACKER)
+                (new / "made.json").write_text(json.dumps(told))
             made = folder / files.told(new / "made.json", new / "kit.npz")
             shutil.rmtree(made, ignore_errors=True)
             new.rename(made)
@@ -262,6 +275,12 @@ def kit(work, programs, scans, raw, name):
         old_away(folder)
         say(f"made the kit {name} in {time.time() - started:.0f} s")
         return files.Kit(name, made)
+
+
+def too_large(shapes):
+    """The game refuses the whole file for one corner that is farther away, and then shows no Photo. Not in files.keep_kit: a change there makes every kit anew."""
+    far = {name: max(np.linalg.norm(one[0]["place"].astype(float), axis=-1).max(initial=0) for one in three if one) for name, three in shapes.items() if any(three)}
+    return [f"{name} has a corner {one:.1f} m from its middle, and the game takes less than {FARTHEST}" for name, one in far.items() if one >= FARTHEST]
 
 
 # ---- Places
@@ -292,7 +311,9 @@ def rows_of(land, check, group, module):
             raise Wrong(f"STANDS_IN: there is no shape {name}")
         stands_in |= dict.fromkeys(kinds, own)
     brings = {own for kind, own in stands_in.items() if own in REPLACED and (rows[:, 0] == kind).any()}
-    return rows, check.wrong(rows, {kind: own for kind, own in stands_in.items() if own in land.own or own in BARRIERS}), brings | ({group} & set(BY_GROUP) if len(rows) else set())
+    by_barriers = {kind: own for kind, own in stands_in.items() if own in land.own or own in BARRIERS}
+    instead = {kind: own for kind, own in stands_in.items() if kind not in by_barriers}
+    return rows, check.wrong(rows, by_barriers, instead), brings | ({group} & set(BY_GROUP) if len(rows) else set())
 
 
 # A process for each group, which has all of the land and the kits from the one that started it.
@@ -377,6 +398,8 @@ def main():
         raise Wrong("\n".join(bad))
     say("the kits are there")
     shapes = {name: three for one in kits.values() for name, three in one.shapes.items()}
+    if bad := too_large(shapes):
+        raise Wrong("\n".join(bad))
     land.names = names = list(shapes)
     # The land is that of the whole track, also if only one group is built.
     groups = {name: script(path) for name, path in every.items()}

@@ -248,7 +248,9 @@ pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
         let mine: Vec<&Lot> = lots.iter().filter(|lot| lot.row == number).collect();
         for some in mine.chunks(TOGETHER) {
             // The walls throw shadows. What lies on them doesn't have to.
-            let (mut walls, mut details, mut shade, mut photo) = (Builder::new(), Builder::new(), Builder::new(), Builder::new());
+            let (mut walls, mut details, mut shade) = (Builder::new(), Builder::new(), Builder::new());
+            // What only photographs show.
+            let (mut photo_walls, mut photo) = (Builder::new(), Builder::new());
             for lot in some {
                 let here = lot.here(numbers.iter().position(|&number| number == (lot.row, lot.index)).unwrap_or(0), &sight);
                 walls.note_house(lot.kind(), lot.house.foot, here, [2.0 * lot.house.half, lot.house.high, lot.house.depth]);
@@ -260,7 +262,7 @@ pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
                 let free = [-1.0, 1.0].map(|side| {
                     mine.iter().filter(|other| other.index != lot.index).filter_map(|other| lot.house.covered(side, &other.house)).fold(-lot.house.down, f64::max)
                 });
-                build(&lot.house, lot.style, lot.floors, [lot.is_gabled, lot.is_timbered], free, (lot.taste, lot.detail), &|use_of: u64| lot.dice(use_of), &mut walls, &mut details);
+                build(&lot.house, lot.style, lot.floors, [lot.is_gabled, lot.is_timbered], free, (lot.taste, lot.detail), &|use_of: u64| lot.dice(use_of), [&mut walls, &mut details, &mut photo_walls, &mut photo]);
                 if lot.detail == Detail::Whole {
                     trimmings(&lot.house, lot.style, lot.is_gabled, free, lot.taste, &|use_of: u64| lot.dice(use_of), &mut photo);
                 }
@@ -273,11 +275,15 @@ pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
                 if details.triangles() > MANY {
                     std::mem::replace(&mut details, Builder::new()).finish_flat(pieces);
                 }
+                if photo.triangles() > MANY {
+                    std::mem::replace(&mut photo, Builder::new()).finish_photo(false, pieces);
+                }
             }
             walls.finish(pieces);
             details.finish_flat(pieces);
-            shade.finish_net(pieces);
+            photo_walls.finish_photo(true, pieces);
             photo.finish_photo(false, pieces);
+            shade.finish_net(pieces);
         }
     }
 }

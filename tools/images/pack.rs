@@ -263,7 +263,8 @@ fn covered(image: &Image, times: f32) -> f32 {
     image.pixels.iter().filter(|pixel| pixel[3] * times >= 0.5).count() as f32 / image.pixels.len() as f32
 }
 
-/// Else a tree would get thinner the further away it is.
+/// Else a tree would get thinner the further away it is. Of all factors that keep as much solid it takes the one next to 1: a smaller one
+/// would bring what is solid close to the shader's 0.5, and the noise of the blocks would make holes in it.
 fn keep_cover(image: &mut Image, share: f32) {
     if image.side < 4 {
         return;
@@ -272,6 +273,18 @@ fn keep_cover(image: &mut Image, share: f32) {
     for _ in 0..20 {
         let middle = 0.5 * (low + high);
         if covered(image, middle) < share { low = middle } else { high = middle }
+    }
+    let kept = covered(image, high);
+    if high < 1.0 {
+        let (mut less, mut more) = (high, 1.0);
+        if covered(image, more) <= kept {
+            less = more;
+        }
+        for _ in 0..20 {
+            let middle = 0.5 * (less + more);
+            if covered(image, middle) <= kept { less = middle } else { more = middle }
+        }
+        high = less;
     }
     for pixel in &mut image.pixels {
         pixel[3] = (pixel[3] * high).min(1.0);

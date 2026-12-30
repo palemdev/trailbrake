@@ -29,7 +29,7 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 `make(k)` returns shapes by name, each as three: from near, from further away, and from afar. The last ones may be `None`, and then nothing is drawn there. `whole`, `low` and `same` of `lib/solids.py` do that for you.
 
 - **In m, front to -y,** which is where the track is. x goes along it, z up. The foot is at 0, and walls go down to `FOOT`, since land is never level.
-- **`Solids(k)`** has `face`, `box`, `beam`, `log`, `mound`, `gable`, `window` and `model`, which takes an object of a scan and thins it to so many triangles. Corners of a face go counterclockwise as seen from outside, and only that side is drawn.
+- **`Solids(k)`** has `face`, `box`, `beam`, `log`, `mound`, `gable`, `window` and `model`, which takes an object of a scan and thins it to so many triangles. Corners of a face go counterclockwise as seen from outside, for the drafts in Blender. The game draws both sides, and lights each by its corners' normals.
 - **`Growing(k)`** in `lib/growing.py` has trees, low plants and cards of grass.
 - **Chance** is `k.rng`, after `k.dice(NUMBER)`. Never take other chance or the time, or a build differs from the last one.
 - **`fine`:** the middle shape should have a quarter of the triangles or fewer. Only something as simple as the bench can't save that much.

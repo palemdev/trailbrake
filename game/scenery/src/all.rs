@@ -11,6 +11,7 @@ mod canopy;
 mod country;
 mod facade;
 mod furniture;
+mod glazing;
 mod ground;
 mod harbour;
 mod images;

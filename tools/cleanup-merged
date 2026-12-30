@@ -225,7 +225,7 @@ def run_cleanup(repo, share_dir, apply=False, target_worktree=None, install_test
                     print(f"  removed branch    {branch}")
                     removed_br += 1
 
-    if target_resolved is None and into == "main":
+    if target_resolved is None and into == "main" and match is None:
         for folder, words, action, reason in find_test_versions(main_wt, share_dir):
             if action != "remove":
                 print(f"  keep    test-app  {folder.name}  ({reason})")

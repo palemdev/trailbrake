@@ -291,6 +291,31 @@ fn a_solid_shape_that_comes_stands_behind_the_one_that_goes() {
     assert!(both(5.0).iter().all(|more| (1.0002..1.001).contains(more)) && both(0.0) == [1.0; 2]);
 }
 
+/// Its two crossed pictures would shade half of its own crown. A step along the sun's way changes nothing in a map but the depth, and a
+/// house, which has no such pictures, stays where it is.
+#[test]
+fn far_off_a_tree_stands_further_from_the_sun_in_the_shadow_map() {
+    let moved = |least: f64, map: usize| {
+        let mut viewer = on_scenery();
+        viewer.set_quality(Quality::Photo);
+        let mut all = woods(&[]);
+        let tree = Kind { meshes: [Some(NEAR), Some(MIDDLE), Some(FAR)], height: 10.0, reach: 4.0, least, ends: false };
+        all.add_photo(&[tree], &[Tree { kind: 0, foot: vec3(45.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3], front: None }], true);
+        all.has_kits = true;
+        viewer.set_woods(all);
+        let picture = look(&mut viewer, &at_rest(), FRAME);
+        let seen = leaves(&picture);
+        let foot = |draw: &Draw| vec3(draw.transform[12] as f64, draw.transform[13] as f64, draw.transform[14] as f64);
+        let real = seen.iter().find(|draw| draw.flags & Draw::UNSEEN == 0).map(foot).unwrap();
+        let [x, y, z] = picture.camera.light.sun_direction;
+        let sun = vec3(x as f64, y as f64, z as f64);
+        let shift = foot(seen.iter().find(|draw| draw.flags & Draw::MAPS[map] != 0).unwrap()) - real;
+        assert!((shift + sun * shift.length()).length() < 1e-3);
+        shift.length()
+    };
+    assert!((3.0..4.0).contains(&moved(0.0, 2)) && moved(0.0, 1) < 1e-3 && moved(5.0, 2) < 1e-3);
+}
+
 /// One sees a window from before its wall and from beside it, also in the mirror, but not from behind, and it throws no shadow. Turned
 /// round, or without a wall, all of it is the other way.
 #[test]

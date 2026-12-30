@@ -253,6 +253,11 @@ impl Detail {
 /// one stands so many times as far away, or else they would flicker.
 const FURTHER: f64 = 1.0005;
 
+/// The flat shape of a tree is two pictures that cross. In the largest map they stand so many times its height further from the sun,
+/// or else each would shade one half of its own crown, with a hard line where they meet. The shadow on the ground stays where it is.
+/// Only its first bit at the trunk is gone, which is why the finer maps, for what is near, do without this.
+const LOWERED: f64 = 0.35;
+
 /// So many of the nearest trees are drawn before the others, whatever their kinds, and then all up to the second number.
 /// What is in front hides much of the rest, and equal ones are still drawn at once.
 const FIRST: usize = 24;
@@ -382,7 +387,7 @@ pub(super) fn draws(
         }
         let least = if detail.is_photo && kind.is_low() { LEAST_LOW } else { 0.1 }.max(kind.least);
         let heights = distance / height.max(least);
-        let mut add = |flags: u32, shape: usize, faded: f64| {
+        let mut add = |place: Vec3, flags: u32, shape: usize, faded: f64| {
             shown.push(Shown { grown, kind, place, distance, flags, shape, faded });
         };
         if zoom < LONG_LENS && !views.is_measured && maps != 0 {
@@ -390,17 +395,21 @@ pub(super) fn draws(
             // do. In the furthest map, whose texels are 40 cm wide, the flat shape does too.
             let simple = if maps & detail.fine_maps != 0 { 1 } else { DISTANCES - 1 };
             if kind.meshes[simple].is_some() {
-                add(maps | NOWHERE, simple, 0.0);
+                add(place, maps | NOWHERE, simple, 0.0);
             }
             maps = 0;
         }
         if quality == Quality::Photo && maps != 0 && !kind.is_low() {
             // The shapes from scans are too fine for shadows. The smallest map gets the middle one, and the others the flat one.
             let near = maps & (Draw::MAPS[0] | Draw::MAPS[Light::CABIN]);
-            for (some, shape) in [(near, 1), (maps & !near, DISTANCES - 1)] {
+            let far = if woods.has_kits && kind.least <= 0.0 { maps & Draw::MAPS[2] } else { 0 };
+            for (some, shape) in [(near, 1), (maps & !(near | far), DISTANCES - 1)] {
                 if some != 0 {
-                    add(some | NOWHERE, shape, 0.0);
+                    add(place, some | NOWHERE, shape, 0.0);
                 }
+            }
+            if let (true, Some(shadows)) = (far != 0, shadows) {
+                add(place - shadows.sun() * (LOWERED * height), far | NOWHERE, DISTANCES - 1, 0.0);
             }
             maps = 0;
         }
@@ -408,10 +417,10 @@ pub(super) fn draws(
             if let Some((shape, faded)) = shape_at(kind, heights, zoom, &detail) {
                 if maps != 0 && hidden != NOWHERE && hidden & Draw::UNSEEN != 0 {
                     // Only a side shows it. Its shadow goes to those of all others that the camera itself doesn't see.
-                    add(hidden, shape, faded);
-                    add(maps | NOWHERE, shape, faded);
+                    add(place, hidden, shape, faded);
+                    add(place, maps | NOWHERE, shape, faded);
                 } else {
-                    add(maps | hidden, shape, faded);
+                    add(place, maps | hidden, shape, faded);
                 }
             }
         }

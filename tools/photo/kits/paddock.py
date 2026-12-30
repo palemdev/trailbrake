@@ -785,7 +785,7 @@ class Things(Solids):
         edge = 1 + 0.10 * np.sin(3 * q + 1) + 0.07 * np.sin(7 * q) + 0.05 * np.sin(13 * q + 2)
         place = np.concatenate([np.column_stack([6.5 * r * edge * np.cos(q), 4.0 * r * edge * np.sin(q), np.full(40, z)]) for r, z in rings])
         t = [w for k in range(3) for i in range(40) for a, b in [(k * 40 + i, k * 40 + (i + 1) % 40)] for w in ([a, a + 40, b + 40], [a, b + 40, b])]
-        return shape(place, (place[:, :2] + 9) / 3.0, (0, 0, 1), 0.85, (0.44, 0.40, 0.26), GRAVEL, 1, t)
+        return shape(place, (place[:, :2] + 9) / 3.0, (0, 0, 1), 0.85, (0.66, 0.60, 0.40), GRAVEL, 1, t)
 
 
     # ---- Vehicles

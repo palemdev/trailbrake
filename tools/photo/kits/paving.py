@@ -7,7 +7,6 @@ import numpy as np
 
 from lib.files import SIDE
 from lib.shapes import coded, shape, together
-from lib.solids import Solids, low
 
 LONG = 3.0  # of a piece of kerb or gutter in m
 SLOPES = tuple(range(-9, 10, 1))  # in cm for each m
@@ -270,6 +269,9 @@ def lid(s, iron, name, wide, deep, rim, sides):
 
 
 def make(k):
+    # Here and not above, since the places read this file's numbers without Blender.
+    from lib.solids import Solids, low
+
     s, iron, asphalt = Solids(k), of_iron(k), of_asphalt(k)
     out = {}
     for cm in SLOPES:

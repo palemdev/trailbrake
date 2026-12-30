@@ -5,7 +5,7 @@ down their middle.
 """
 import numpy as np
 
-from kits.paving import FLAT, GUTTER, LONG, leaning
+from kits.paving import GUTTER, LONG, leaning
 
 KITS = ("paving",)
 KERB = 0.88  # m behind the wall, where the kerb begins and the gutter ends
@@ -13,7 +13,6 @@ KERB = 0.88  # m behind the wall, where the kerb begins and the gutter ends
 STREETS = [(108, 890, -1), (930, 1505, -1), (1512, 2262, -1), (2740, 3085, -1), (236, 870, 1), (935, 1445, 1), (1512, 1845, 1), (1862, 2195, 1), (2740, 2945, 1)]
 # From, to, side, m behind the wall: gutters across wide open ground.
 OPEN = [(1030, 1112, -1, 9.0), (3112, 3486, -1, 5.6), (2, 100, -1, 5.6), (1880, 2060, 1, 5.0)]
-# Before Kornmarkt and the lanes a kerb would be in the way of nobody, so it goes on there.
 BUMPY = 0.022  # m: where the ground isn't as even as this below a piece, there is none
 
 

@@ -6,6 +6,8 @@
 
 mod arrange;
 mod attempts;
+mod briefing;
+mod coached;
 mod display;
 mod end_race;
 mod first;
@@ -30,10 +32,12 @@ mod weekend;
 mod wheel;
 
 use crate::game::Game;
+use canvas::Area;
 use input::Devices;
 use hud::Part;
 use menu::{Answer, Device, Entrance, Menu, Page, Place, Pointing};
 use pages::arrange::Arrange;
+use pages::coach::Reader;
 use pages::player::Player;
 use pages::side;
 use pages::Wanted;
@@ -42,6 +46,7 @@ pub use pages::Shown;
 use session::{Connection, RaceNow, Reading};
 use ::settings::Sheet;
 use tb_types::{Command, Event, Phase, Quad, Texture};
+use training::{Briefing, Gaze};
 use view::Middle;
 
 /// How dark the picture is behind a question.
@@ -106,7 +111,13 @@ pub enum Screen {
     Review {
         /// Nobody asked for it.
         is_sudden: bool,
+        /// Of what the coach has made for it.
+        reader: Reader,
     },
+    /// What to do in an exercise of the coach's, before it begins.
+    Briefing { briefing: Box<Briefing>, reader: Reader },
+    /// The pages that the coach has made.
+    Coached(Reader),
     /// Shows a lap or a drive again.
     Player(Box<Player>),
     /// Shows another drive, for tests.
@@ -179,6 +190,7 @@ impl Screen {
                 sheet.pass(frame_time);
                 Step::Stay
             }
+            Screen::Review { reader, .. } | Screen::Briefing { reader, .. } | Screen::Coached(reader) => coached::pass(reader, game),
             _ => Step::Stay,
         }
     }
@@ -210,7 +222,9 @@ impl Screen {
             Screen::Results => results::page(game),
             Screen::Laps => laps::page(game),
             Screen::Attempts => attempts::page(game),
-            Screen::Review { is_sudden } => review::page(*is_sudden, game),
+            Screen::Review { is_sudden, reader } => review::page(*is_sudden, reader, game),
+            Screen::Briefing { briefing, reader } => briefing::page(briefing, reader, game),
+            Screen::Coached(reader) => coached::page(reader, game),
             Screen::Lap(name) => laps::page_of(name, game),
             Screen::Delete(name) => laps::question(name, game),
             Screen::Player(player) => player.page(),
@@ -244,14 +258,10 @@ impl Screen {
             Screen::EndRace(next) => end_race::answer(*next, answer, game),
             Screen::Results => results::answer(answer, game),
             Screen::Laps => laps::answer(answer, game),
-            Screen::Attempts => {
-                // Straight back to the car, past a review below it.
-                if *answer == Answer::Go && game.is_reviewing {
-                    game.close_review();
-                }
-                plain(answer)
-            }
-            Screen::Review { .. } => review::answer(answer, game),
+            Screen::Attempts => plain(answer),
+            Screen::Review { reader, .. } => review::answer(answer, reader, game),
+            Screen::Briefing { reader, .. } => briefing::answer(answer, reader, game),
+            Screen::Coached(reader) => coached::answer(answer, reader, game),
             Screen::Lap(name) => laps::answer_of(name, answer, game),
             Screen::Delete(name) => laps::answer_question(name, answer, game),
             Screen::Player(player) => player.answer(answer).into(),
@@ -517,18 +527,35 @@ impl Pages {
         self.stack.notice_results(race, Screen::Results);
     }
 
-    /// Opens the review of an exercise once, as the car drives by itself again.
+    /// Opens the review of an exercise once, as the car drives by itself again, or what to do before one of the coach's.
     pub fn notice_review(&mut self, game: &mut Game) {
         if !self.is_open() {
             if let Some(is_sudden) = game.takes_review() {
-                self.open(Screen::Review { is_sudden });
+                // The page says how it went, and what the exercise is about.
+                game.clear_notice(true);
+                self.open(Screen::Review { is_sudden, reader: Reader::beside_review(game.shelf()) });
+            } else if let Some(screen) = briefing::next(game) {
+                self.open(screen);
             }
+        }
+    }
+
+    /// Where the player looks, for what the coach has to say.
+    pub fn gaze(&self) -> Gaze {
+        match self.stack.top() {
+            None => Gaze::Road,
+            Some(Screen::Review { .. } | Screen::Briefing { .. } | Screen::Coached(_)) => Gaze::Coach,
+            Some(_) => Gaze::Menu,
         }
     }
 
     /// Whether it is open, also below another page.
     pub fn has_review(&self) -> bool {
-        self.stack.has(|screen| matches!(screen, Screen::Review { .. }))
+        !self.has_briefing() && self.stack.has(|screen| matches!(screen, Screen::Review { .. }))
+    }
+
+    fn has_briefing(&self) -> bool {
+        self.stack.has(|screen| matches!(screen, Screen::Briefing { .. }))
     }
 
     /// Takes in one event. What the car or the game is to do goes to `commands`. False if the game is to end.
@@ -703,6 +730,8 @@ impl Pages {
             Step::Stay => {}
             Step::Back => self.stack.close(),
             Step::Open(screen) => self.open(screen),
+            // Only its own button begins the exercise.
+            Step::Drive(_) if self.has_briefing() && !matches!(self.stack.top(), Some(Screen::Briefing { .. })) => self.stack.close(),
             Step::Drive(None) if self.is_too_early(game) => {
                 self.stack.close_to_first();
                 if let Some(Screen::Start(start)) = self.stack.first_mut() {
@@ -773,16 +802,21 @@ impl Pages {
         }
     }
 
-    /// The open page. `top` is how much of the window a notice takes, in pixels.
+    /// Where the open page is without a notice, in pixels.
+    pub fn place(&mut self, game: &Game, size: (u32, u32)) -> Option<Area> {
+        let page = self.stack.top().filter(|screen| !screen.is_out_of_sight())?.page(game);
+        Some(self.stack.menu.place(&page, size))
+    }
+
+    /// The open page. `top` is how much of the window a notice takes from it, and `aside` from what is beside it, in pixels.
     ///
     /// Where the pointer is in the page goes by the last call.
-    pub fn quads(&mut self, game: &Game, middle: Middle, top: f64) -> Vec<Quad> {
+    pub fn quads(&mut self, game: &Game, middle: Middle, top: f64, aside: f64) -> Vec<Quad> {
         let Middle { size, beside } = middle;
         self.stack.menu.set_beside(beside.0, beside.1);
         match self.stack.top() {
             Some(screen) if screen.is_out_of_sight() => Vec::new(),
             Some(screen) => {
-                let is_review = matches!(screen, Screen::Review { .. });
                 let mut page = screen.page(game);
                 match page.place {
                     Place::Centre => page.darkness = BEHIND_QUESTION,
@@ -791,8 +825,12 @@ impl Pages {
                     _ => {}
                 }
                 let mut quads = self.stack.menu.quads(&page, size, top);
-                if is_review {
-                    quads.extend(review::beside(game, self.stack.menu.panel(), size, top));
+                let panel = self.stack.menu.panel();
+                match self.stack.top_mut() {
+                    Some(Screen::Review { reader, .. }) => quads.extend(review::beside(reader, game, panel, size, aside)),
+                    Some(Screen::Briefing { briefing, reader }) => quads.extend(briefing::beside(briefing, reader, game, panel, size, aside)),
+                    Some(Screen::Coached(reader)) => quads.extend(coached::beside(reader, game, panel, size, aside)),
+                    _ => {}
                 }
                 quads
             }

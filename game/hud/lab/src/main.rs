@@ -4,10 +4,12 @@
 //!   tools/offscreen bazel-bin/game/hud/lab/lab bazel-bin/backend/shaders content/cars/roadster.car FOLDER
 //!
 //! `dash-letters` has the shapes for the display in the car, and `dash-SCENE` that display, both enlarged.
-//! With `dash` as the last word, it draws only these, which takes seconds less.
+//! With `dash` as the last word, it draws only these, which takes seconds less, and with `boards` only the pages of an AI agent,
+//! as `board-NAME-SHEET`.
 //!
 //! FOLDER has to exist. The images are PPM files, which `magick a.ppm a.png` converts.
 
+mod boards;
 mod dash;
 mod scenes;
 
@@ -27,11 +29,12 @@ const ODD_SIZES: [(u32, u32); 4] = [(1024, 768), (600, 1000), (320, 180), (64, 6
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let only_dash = args.len() == 5 && args[4] == "dash";
-    if args.len() != 4 && !only_dash {
-        eprintln!("usage: lab SHADERS CAR FOLDER [dash]");
+    let only_boards = args.len() == 5 && args[4] == "boards";
+    if args.len() != 4 && !only_dash && !only_boards {
+        eprintln!("usage: lab SHADERS CAR FOLDER [dash|boards]");
         return ExitCode::FAILURE;
     }
-    match run(&args[1], &args[2], &args[3], only_dash) {
+    match run(&args[1], &args[2], &args[3], only_dash, only_boards) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("lab: {message}");
@@ -40,7 +43,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(shaders: &str, car: &str, folder: &str, only_dash: bool) -> Result<(), String> {
+fn run(shaders: &str, car: &str, folder: &str, only_dash: bool, only_boards: bool) -> Result<(), String> {
     let text = std::fs::read_to_string(car).map_err(|error| format!("{car}: {error}"))?;
     let car = car_file::parse_car(&text).map_err(|error| format!("{error}"))?;
 
@@ -51,6 +54,12 @@ fn run(shaders: &str, car: &str, folder: &str, only_dash: bool) -> Result<(), St
     let texture = backend
         .create_texture(letters.width, letters.height, &letters.rgba)
         .map_err(|error| format!("texture: {error:?}"))?;
+    if !only_dash {
+        boards::save(&mut backend, texture, folder)?;
+    }
+    if only_boards {
+        return Ok(());
+    }
     let begin = Instant::now();
     let mut hud = Hud::new(&sim::info(&car), texture);
     println!("Hud::new takes {} us", begin.elapsed().as_micros());
@@ -143,7 +152,7 @@ fn show(backend: &mut Backend, hud: &Hud, scene: &Scene, size: (u32, u32), folde
     let mut quads = background(size, scene.is_bright);
     let mut display = hud.quads(&scene.snapshot, scene.phase, scene.frames_per_second, size);
     if scene.phase != Phase::Running {
-        display.append(&mut hud.notice(size).0);
+        display.append(&mut hud.notice(size, None).0);
     }
     let count = display.len();
     for quad in display {

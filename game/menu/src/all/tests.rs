@@ -425,6 +425,20 @@ fn the_card_is_beside_the_page_or_in_it() {
     }
 }
 
+/// It is known before the page is drawn, and changes nothing of what the pointer hits.
+#[test]
+fn a_page_has_its_place_without_a_notice() {
+    let mut player = Player::on(full());
+    player.menu.quads(&full(), (1280, 720), 200.0);
+    let below = player.menu.panel();
+    let free = player.menu.place(&full(), (1280, 720));
+    assert!(free.y < below.y && free.h >= below.h && player.menu.panel() == below);
+    let view = player.menu.view(&full());
+    assert!(view.top == 200.0);
+    player.menu.quads(&full(), (1280, 720), 0.0);
+    assert!(player.menu.panel() == free);
+}
+
 /// The title doesn't move from page to page, whether a page is short, long, or has tabs.
 #[test]
 fn all_pages_at_the_side_begin_at_the_same_height() {

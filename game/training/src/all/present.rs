@@ -1,7 +1,7 @@
 //! The exercise that runs, and what comes after it.
 
 use coach::{Attempt, Goal, Miss, Then};
-use exercise::Outcome;
+use exercise::{Outcome, Stage};
 use session::{Beginning, Follows, Lesson, PracticeNow};
 use telling::notice::LONG;
 use telling::practice::{self, Them};
@@ -13,7 +13,7 @@ use super::{Coming, Host, Next, Present, Starts, State, Step, Trainer, LEAST_STA
 const OTHER: &str = "The player went on with another exercise.";
 
 const NEXT_COMES: &str = "The next exercise comes after this attempt";
-const AGENTS_NEXT: &str = "Your agent's new exercise comes after this attempt";
+const AGENTS_NEXT: &str = "Your coach's new exercise comes after this attempt";
 
 impl Trainer {
     /// An exercise begins, or the present one goes on from another start.
@@ -23,6 +23,7 @@ impl Trainer {
         // The numbers rise, and one that was given earlier doesn't come any more.
         self.drop_coming(host, |number, _| number <= now.lesson, State::Replaced, "A newer one began.");
         let (mut is_news, mut is_other) = (false, false);
+        let begun_by_the_player = matches!(begun, None | Some(Coming::Found(_)));
         match begun {
             Some(Coming::Agent { told, starts, .. }) => {
                 self.agent.end(host, OTHER);
@@ -67,23 +68,31 @@ impl Trainer {
             // Another exercise of the set, which the agent has only just gone on to.
             self.reviewer.them = Some(self.agent.driver());
         }
-        if is_news {
-            self.introduce(host);
+        if is_news || begun_by_the_player {
+            self.reviewer.is_other = true;
         }
-        self.vary(host);
+        if !now.is_variant {
+            self.untold = is_news.then_some(now.lesson);
+        }
+        self.is_to_vary = true;
         self.prepare(host, false);
     }
 
-    /// What the agent's exercise is about.
+    /// What the agent's exercise is about, to have in mind on the way to its start.
     pub(super) fn introduce(&mut self, host: &mut impl Host) {
         if let Some(text) = self.agent.text(host.is_mph()) {
             let seconds = reading_time(&text);
-            host.show(text, seconds);
+            self.tell(host, text, seconds);
         }
     }
 
-    /// The next attempt gets another start, if there are several and nothing else is to come.
-    fn vary(&mut self, host: &mut impl Host) {
+    /// The next attempt gets another start, if there are several and nothing else is to come. Only once this one is being
+    /// driven: a pause in the lead-in, as for a review, leads to what waits, and this start would be left out.
+    pub(super) fn vary(&mut self, host: &mut impl Host) {
+        let is_driven = matches!(&self.now, PracticeNow::On(now) if !matches!(now.stage, Stage::LeadIn { .. }));
+        if !is_driven || !std::mem::take(&mut self.is_to_vary) {
+            return;
+        }
         if self.present.starts.len() < 2 || !self.coming.is_empty() {
             return;
         }
@@ -113,7 +122,8 @@ impl Trainer {
             (None, Some(Then::Next)) => "That was the last one of the set",
             (None, _) => "It goes on as before",
         };
-        host.show(format!("Goal reached. {more}"), LONG);
+        // The review says it.
+        self.outlook = Some(more);
         if let (Some(step), true) = (next, is_free) {
             self.want(host, step);
         }
@@ -197,7 +207,7 @@ impl Trainer {
     }
 
     /// A new plan of the agent's that waits already takes the place of all that would follow this exercise.
-    fn is_replaced(&self) -> bool {
+    pub fn is_replaced(&self) -> bool {
         self.coming.iter().any(|(_, coming)| matches!(coming, Coming::Agent { .. }))
     }
 
@@ -275,10 +285,5 @@ impl Trainer {
     pub fn goal(&self) -> Option<(&Goal, Option<Miss>)> {
         let goal = self.agent.exercise()?.goal.as_ref()?;
         Some((goal, self.standing.as_ref().and_then(|standing| standing.miss)))
-    }
-
-    /// How far the goal is, for the display after an attempt.
-    pub fn goal_line(&self) -> Option<String> {
-        self.standing.as_ref().map(practice::standing_line)
     }
 }

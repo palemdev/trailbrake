@@ -9,6 +9,7 @@ view:game/view
 sights:game/sights
 scenery:game/scenery
 canvas:game/canvas
+chart:game/chart
 curtain:game/curtain
 hud:game/hud
 caption:game/caption

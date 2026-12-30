@@ -14,6 +14,8 @@ pub struct Now {
     pub track: String,
     pub car: String,
     pub weather: Weather,
+    /// The player reads speeds in miles per hour, and else in km/h.
+    pub is_mph: bool,
     /// The player lets the agent see laps and set exercises.
     pub is_agent_on: bool,
     /// The plan whose exercise runs, and its number there from 1 on.
@@ -21,6 +23,7 @@ pub struct Now {
 }
 
 const ON: [&str; 2] = ["off", "on"];
+const SPEEDS: [&str; 2] = ["km/h", "mph"];
 /// The year 9999.
 const LAST_TIME: f64 = 253_402_300_799.0;
 
@@ -33,6 +36,7 @@ impl Now {
         to.words("game", "track", &self.track);
         to.words("game", "car", &self.car);
         to.words("game", "weather", self.weather.name());
+        to.words("game", "speeds", SPEEDS[self.is_mph as usize]);
         to.words("game", "agent", ON[self.is_agent_on as usize]);
         if let Some((plan, number)) = &self.running {
             to.words("game", "plan", plan);
@@ -55,6 +59,7 @@ impl Now {
                 track,
                 car,
                 weather,
+                is_mph: from.choice_or("game", "speeds", &SPEEDS, 0) == 1,
                 is_agent_on: from.choice_or("game", "agent", &ON, 0) == 1,
                 running: if plan.is_empty() || number == 0 { None } else { Some((plan, number)) },
             }

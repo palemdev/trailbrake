@@ -1,7 +1,7 @@
 //! The pause.
 
-use super::start::agents;
-use super::{attempts, end_race, graphics, laps, online, plain, race_again, review, setups, side, to_start_screen, Screen, Step};
+use super::{attempts, coached, end_race, graphics, laps, online, plain, race_again, setups, side, to_start_screen, Screen, Step};
+use pages::coach::{entry, start, Reader};
 use pages::player::Player;
 use crate::game::Game;
 use crate::practice::{goal_text, how_to, speed_text};
@@ -31,6 +31,7 @@ const END_RACE: Id = 18;
 const END_PART: Id = 19;
 const NEXT: Id = 20;
 const REVIEW: Id = 21;
+const COACH: Id = 22;
 
 pub struct Pause {
     /// The focus or the gamepad was lost, and nobody asked for a pause.
@@ -62,7 +63,7 @@ impl Pause {
             Item::button(AGAIN, "Start again").with_help("Back to the start, in the same drive."),
             Item::button(RECOVER, "Back on the track").with_help("Where the car was last on the road. This lap won't count."),
         ];
-        items.extend(agents(AGENT, game));
+        let coachs: Vec<Item> = start(AGENT, game.trainer()).into_iter().chain(entry(COACH, game.shelf())).collect();
         if game.laps.has_track() {
             items.push(laps::entry(LAPS));
         }
@@ -77,6 +78,8 @@ impl Pause {
         if game.is_in_practice() {
             items.insert(3, Item::button(END_PART, "End practice").with_help("Back to the weekend. You can come back until qualifying begins."));
         }
+        // What a notice sends the player here for comes first.
+        items.splice(1..1, coachs);
         add_force(&mut items, game);
         if game.laps.has_track() {
             items.push(Item::text(&how_to(&settings::presses(game.device, &game.names, Control::Practise))));
@@ -150,13 +153,16 @@ impl Pause {
             Item::button(FASTER, "Faster").with_help(&help(FASTER_HELP, Control::TractionControl)),
             Item::button(SLOWER, "Slower").with_help(&help(FASTER_HELP, Control::Abs)),
             Item::button(END_PRACTICE, "End the exercise").with_help("The car goes to the start with new tyres. The attempts are gone then."),
-            review::entry(REVIEW, &help("Your best attempt since the last one, and where the time went.", Control::Practise), game),
+            pages::review::entry(REVIEW, &help("Your last attempt, and where the time went.", Control::Practise), game.trainer()),
             attempts::entry(ATTEMPTS),
             Item { why_not, ..setups::entry(SETUP, game) },
             Item::button(SETTINGS, "Settings").with_help("The driving aids count again after the exercise."),
             Item::button(START_SCREEN, "Start screen").with_help(leaving(game)).quiet(),
             Item::button(QUIT, "Quit").quiet(),
         ];
+        if let Some(entry) = entry(COACH, game.shelf()) {
+            items.insert(7, entry);
+        }
         if game.is_in_practice() {
             items.insert(6, Item::button(END_PART, "End practice").with_help("Back to the weekend. The exercise ends too."));
         }
@@ -289,12 +295,13 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
             game.next_exercise();
             Step::Drive(None)
         }
-        Answer::Chosen(AGENT) => if game.begin_agents_exercise() { Step::Drive(None) } else { Step::Stay },
+        Answer::Chosen(AGENT) => coached::begin(game),
         Answer::Chosen(ATTEMPTS) => Step::Open(Screen::Attempts),
         Answer::Chosen(REVIEW) => {
             game.open_review();
-            Step::Open(Screen::Review { is_sudden: false })
+            Step::Open(Screen::Review { is_sudden: false, reader: Reader::beside_review(game.shelf()) })
         }
+        Answer::Chosen(COACH) => Step::Open(coached::open(game)),
         Answer::Chosen(GRAPHICS) => Step::Open(Screen::Graphics),
         Answer::Chosen(LAPS) => Step::Open(Screen::Laps),
         Answer::Chosen(WATCH) => match game.laps.this_drive() {

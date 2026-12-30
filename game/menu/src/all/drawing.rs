@@ -260,7 +260,7 @@ impl Drawing<'_> {
                     Weight::Quiet => LESS,
                 };
                 let beside = if item.state.is_empty() { 0.0 } else { 0.5 * room };
-                self.write_across(PAD, middle, Align::Left, capital, room - beside, &item.label, colour);
+                self.write_across(PAD, middle, Align::Left, capital, room - beside, &item.label, first);
                 self.write_across(right, middle, Align::Right, TEXT, beside - 16.0, &item.state, QUIET);
             }
             Kind::Switch(is_on) => {

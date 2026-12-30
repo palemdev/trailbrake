@@ -743,6 +743,15 @@ impl Menu {
         View { top: self.top, first: self.first, focus: self.focused(page), follows: self.follows, device: self.device }
     }
 
+    /// Where the page is in a window of this size if no notice takes any of it, in pixels.
+    pub fn place(&mut self, page: &Page, size: (u32, u32)) -> Area {
+        let before = (self.size, self.top);
+        (self.size, self.top) = (size, 0.0);
+        let place = self.seen(page);
+        (self.size, self.top) = before;
+        place.grid.area(0.0, 0.0, place.width, place.height)
+    }
+
     /// As in the last picture.
     fn seen(&self, page: &Page) -> Layout {
         let canvas = Canvas::new(&self.sheet, self.letters, self.size.0 as f64, self.size.1 as f64);

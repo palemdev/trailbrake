@@ -10,6 +10,7 @@ rattle_binary(
     deps = [
         "//backend/tb_backend",
         "//game/canvas",
+        "//game/chart",
         "//game/hud",
         "//sim/car_file",
         "//sim/math",

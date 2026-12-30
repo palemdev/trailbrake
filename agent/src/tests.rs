@@ -1,3 +1,5 @@
+mod pages;
+
 use std::fs;
 use std::thread;
 use std::time::Duration;
@@ -21,12 +23,16 @@ const TIME: u64 = 1_798_467_302;
 /// From `from` on for `way` m, at 50 m/s, but slower by `loss` between 950 and 50 m, where the brake is on from 900 m to 950 m and the
 /// throttle comes at 60 m.
 fn path(from: f64, way: f64, loss: f64) -> Path {
+    path_on(ROUND, from, way, |place| if (50.0..950.0).contains(&place) { 50.0 } else { 50.0 - loss })
+}
+
+/// On a track that is so long, with these speeds.
+fn path_on(round: f64, from: f64, way: f64, speed_at: impl Fn(f64) -> f64) -> Path {
     let mut recorder = Recorder::new();
     let (mut along, mut time) = (from, 0);
     while along <= from + way {
-        let place = along.rem_euclid(ROUND);
-        let is_in = !(50.0..950.0).contains(&place);
-        let speed = if is_in { 50.0 - loss } else { 50.0 };
+        let place = along.rem_euclid(round);
+        let speed = speed_at(place);
         let mut sample = Sample { time, ..Sample::NOTHING };
         let car = &mut sample.snapshot;
         car.tick = time;
@@ -258,7 +264,7 @@ impl Player {
     }
 
     fn plays(&self, age: u64, is_agent_on: bool) {
-        let now = Now { time: TIME - age, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), weather: Weather::Dry, is_agent_on, running: None };
+        let now = Now { time: TIME - age, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), weather: Weather::Dry, is_mph: false, is_agent_on, running: None };
         fs::write(format!("{}/practice/game.txt", self.folder), now.text()).unwrap();
     }
 
@@ -292,7 +298,7 @@ fn nothing_is_shown_without_the_players_leave() {
     assert_eq!(format!("{}-4711", stamp(TIME)), FIRST);
     assert_eq!((stamp(951_782_400), stamp(0)), (String::from("2000-02-29-000000z"), String::from("1970-01-01-000000z")));
     let mut player = Player::new("off");
-    let closed = [("laps", "{}"), ("look_at_lap", r#"{"lap":"a"}"#), ("results", "{}"), ("set_exercise", WISH), ("say", r#"{"text":"Hi"}"#)];
+    let closed = [("laps", "{}"), ("look_at_lap", r#"{"lap":"a"}"#), ("results", "{}"), ("set_exercise", WISH), ("say", r#"{"text":"Hi"}"#), ("show_page", r#"{"title":"A","blocks":[{"kind":"text","text":"B"}]}"#)];
     let is_refused = |player: &mut Player| closed.iter().all(|(tool, arguments)| player.ask(tool, arguments).unwrap_err().contains("AI agent"));
     assert!(is_refused(&mut player));
     // What the game says counts before what the settings say.
@@ -423,7 +429,7 @@ fn a_review_is_told_once_and_can_be_waited_for() {
     let refused = format!("{FIRST}-2");
     player.answers(&refused, Report::new(State::Refused, Some(String::from("Too fast."))));
     assert!(player.ask("set_exercise", set).is_err());
-    let now = Now { time: TIME, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), weather: Weather::Dry, is_agent_on: true, running: Some((String::from(FIRST), 1)) };
+    let now = Now { time: TIME, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), weather: Weather::Dry, is_mph: false, is_agent_on: true, running: Some((String::from(FIRST), 1)) };
     fs::write(format!("{}/practice/game.txt", player.folder), now.text()).unwrap();
     assert!(player.ask("results", wait).unwrap().starts_with(&format!("{FIRST} is running")));
     player.plays(5, true);

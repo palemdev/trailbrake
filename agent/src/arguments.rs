@@ -30,6 +30,20 @@ impl<'j> Arguments<'j> {
         self.json.get(name).filter(|value| **value != Json::Null)
     }
 
+    /// Its name with where it is, for the words.
+    pub fn path(&self, name: &str) -> String {
+        format!("{}{name}", self.within)
+    }
+
+    /// A list that has to be there, with 1 to `most` entries.
+    pub fn list(&self, name: &str, most: usize) -> Result<&'j [Json], String> {
+        let list = self.needed(name, self.get(name))?.list().ok_or(format!("`{}{name}` has to be a list.", self.within))?;
+        if list.is_empty() || list.len() > most {
+            return Err(format!("`{}{name}` has to have 1 to {most} entries, and not {}.", self.within, list.len()));
+        }
+        Ok(list)
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.get(name).is_some()
     }

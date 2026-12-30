@@ -2,7 +2,7 @@
 
 use super::first::First;
 use super::sample::Sample;
-use super::{laps, plain, setups, side, Screen, Step};
+use super::{coached, laps, plain, setups, side, Screen, Step};
 use crate::game::Game;
 use menu::{Answer, Id, Item, Kind, Page};
 use pages::first::Standing;
@@ -24,6 +24,7 @@ const AGENT: Id = 12;
 const HOUR: Id = 13;
 const WEATHER: Id = 14;
 const FIRST: Id = 15;
+const COACH: Id = 16;
 
 pub struct Start {
     /// The player has chosen it while another car or track was on its way, and gets there once that has come.
@@ -87,13 +88,6 @@ impl Start {
     }
 }
 
-/// The button for an exercise of the player's AI agent, if there is one, and all that the agent says of it.
-pub(super) fn agents(id: Id, game: &Game) -> Vec<Item> {
-    let Some(told) = game.agents_exercise() else { return Vec::new() };
-    let name = if told.length() > 1 { format!("Your agent's {} exercises", told.length()) } else { String::from("Your agent's exercise") };
-    vec![Item::button(id, &name), Item::text(&told.text(game.settings.present().choice(Setting::SpeedUnit) == 1))]
-}
-
 fn has_opponents(game: &Game) -> bool {
     game.options.garage.rivals_of(game.chosen_car()).is_some()
 }
@@ -149,7 +143,8 @@ fn page(game: &Game) -> Page {
         items.push(Item { why_not, ..Item::button(RACE, "Race").large().with_help(race) });
         items.push(multiplayer.large());
     }
-    items.extend(agents(AGENT, game).into_iter().map(|item| item.large()));
+    items.extend(pages::coach::start(AGENT, game.trainer()).map(|item| item.large()));
+    items.extend(pages::coach::entry(COACH, game.shelf()));
     items.extend([car(game), livery(game)]);
     items.extend(track(game));
     items.push(settings::hour_item(HOUR, &game.settings));
@@ -201,7 +196,7 @@ fn answer(answer: &Answer, game: &mut Game) -> Step {
             Step::Stay
         }
         Answer::Chosen(DRIVE) => Step::Drive(None),
-        Answer::Chosen(AGENT) => if game.begin_agents_exercise() { Step::Drive(None) } else { Step::Stay },
+        Answer::Chosen(AGENT) => coached::begin(game),
         Answer::Chosen(RACE) => Step::Open(Screen::Race),
         Answer::Chosen(MULTIPLAYER) => Step::Open(Screen::Multiplayer),
         Answer::Chosen(SAMPLE) => Step::Open(Screen::Sample(Sample::new(game))),
@@ -210,6 +205,7 @@ fn answer(answer: &Answer, game: &mut Game) -> Step {
             Step::Open(Screen::Setups { is_driving: false })
         }
         Answer::Chosen(LAPS) => Step::Open(Screen::Laps),
+        Answer::Chosen(COACH) => Step::Open(coached::open(game)),
         Answer::Chosen(FIRST) => Step::Open(Screen::First(First::new())),
         Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings(if game.may_drive_first() { Sheet::new().with_first_drive() } else { Sheet::new() })),
         Answer::Chosen(QUIT) => Step::Quit,

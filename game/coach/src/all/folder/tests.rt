@@ -33,7 +33,7 @@ impl Game {
             program: String::from("test"),
             track: String::from("falkenbruch"),
             car: String::from("roadster"),
-            weather: Weather::Dry,
+            weather: Weather::Dry, is_mph: false,
             is_agent_on: true,
             running: None,
         };
@@ -63,8 +63,13 @@ impl Game {
 
     #[unconfined]
     fn state(&self, name: &str) -> Option<State> {
+        self.told(name).map(|report| report.state)
+    }
+
+    #[unconfined]
+    fn told(&self, name: &str) -> Option<Report> {
         let text = fs::read_to_string(format!("{}/practice/{name}.result", self.root)).ok()?;
-        Some(Report::read(&text).unwrap().state)
+        Some(Report::read(&text).unwrap())
     }
 
     /// A test that fails leaves its folder to be looked at.
@@ -120,6 +125,37 @@ fn the_newest_plan_counts_and_the_others_are_told() {
     game.end();
 }
 
+/// Several come between two looks.
+#[test]
+#[unconfined]
+fn neither_a_page_nor_words_take_the_place_of_an_exercise() {
+    let mut game = Game::new("together");
+    game.play();
+    let head = "[practice]\nversion = 1\ntrack = falkenbruch\ncar = roadster\n";
+    let exercise = format!("{head}[exercise 1]\ntitle = Kanzel\n[start 1]\nplace = 100\n[end 1]\nplace = 300\n");
+    let page = format!("{head}[page]\ntitle = Look\n[block 1]\nkind = text\ntext_1 = Later.\n");
+    for (name, text) in [("a", &exercise[..]), ("b", &page), ("c", &exercise), ("d", &page), ("e", "nonsense"), ("f", PLAIN), ("g", PLAIN)] {
+        game.put(name, text.as_bytes());
+    }
+    game.play();
+    assert!(game.plans == ["b", "d", "c", "g"], "{:?}", game.plans);
+    let states = ["a", "e", "f"].map(|name| game.state(name));
+    assert!(states == [Some(State::Replaced), Some(State::Refused), Some(State::Replaced)], "{states:?}");
+    // One that waits for the others is new once more after the agent was off.
+    game.put("h", exercise.as_bytes());
+    game.put("i", PLAIN.as_bytes());
+    while game.folder.held.is_none() {
+        assert!(game.folder.pass(&game.store, 0.1, &game.now).is_none());
+        game.settle();
+    }
+    game.now.is_agent_on = false;
+    game.play();
+    game.now.is_agent_on = true;
+    game.play();
+    assert!(game.plans.len() == 4 && game.state("h") == Some(State::Missed) && game.state("i") == Some(State::Missed));
+    game.end();
+}
+
 #[test]
 #[unconfined]
 fn a_bad_plan_is_refused_and_never_comes() {
@@ -168,15 +204,25 @@ fn what_an_earlier_game_left_open_gets_a_last_word() {
     for (name, _, after) in states {
         assert!(game.state(name) == Some(after), "{name}");
     }
-    // Only of an earlier game, and this one still says what becomes of its own.
+    // Also with many after it.
+    let mut game = game.again();
     game.put("d", PLAIN.as_bytes());
+    fs::write(format!("{}/practice/d.result", game.root), Report::new(State::Running, None).text()).unwrap();
+    for number in 1..=20 {
+        game.put(&format!("d{number:02}"), PLAIN.as_bytes());
+        fs::write(format!("{}/practice/d{number:02}.result", game.root), Report::new(State::Shown, None).text()).unwrap();
+    }
     game.play();
-    game.folder.report("d", Report::new(State::Waiting, None));
+    assert!(game.state("d") == Some(State::Over));
+    // Only of an earlier game, and this one still says what becomes of its own.
+    game.put("e", PLAIN.as_bytes());
+    game.play();
+    game.folder.report("e", Report::new(State::Waiting, None));
     game.now.is_agent_on = false;
     game.play();
     game.now.is_agent_on = true;
     game.play();
-    assert!(game.plans == ["d"] && game.state("d") == Some(State::Waiting));
+    assert!(game.plans == ["e"] && game.state("e") == Some(State::Waiting));
     game.end();
 }
 
@@ -278,4 +324,32 @@ fn a_file_full_of_sections_is_refused_at_once() {
         assert!(Plan::read(&same).is_err() && Plan::read(&others).is_err() && Report::read(&same).is_err());
         assert!(began.elapsed().as_millis() < 500, "{:?}", began.elapsed());
     }
+}
+
+/// The agent may ask what became of each page.
+#[test]
+#[unconfined]
+fn what_becomes_of_a_page_is_told() {
+    let mut game = Game::new("pages");
+    let page = Page { title: String::from("Look"), blocks: Vec::new() };
+    let is = |game: &Game, name: &str, state: State, words: &str| {
+        let told = game.told(name).unwrap();
+        assert!(told.state == state && told.reason.as_ref().is_some_and(|reason| reason.contains(words)), "{name}: {told:?}");
+    };
+    for number in 1..=super::super::MOST_PAGES + 1 {
+        game.folder.keep_page(&format!("p{number}"), page.clone(), number);
+        game.play();
+        is(&game, &format!("p{number}"), State::Waiting, if number == 1 { "It takes one sheet. The player hasn't" } else { "sheets, which the player turns. The player hasn't opened it yet." });
+        if number == 2 {
+            assert!(game.folder.read_page(2) && !game.folder.read_page(2));
+            game.play();
+            is(&game, "p2", State::Shown, "It takes 2 sheets, which the player turns. The player has opened it.");
+        }
+    }
+    // There was no room for the first one any more.
+    is(&game, "p1", State::Missed, "Newer pages took its place");
+    let game = game.again();
+    is(&game, "p2", State::Shown, "has opened it");
+    is(&game, "p3", State::Missed, "closed the game without opening it");
+    game.end();
 }

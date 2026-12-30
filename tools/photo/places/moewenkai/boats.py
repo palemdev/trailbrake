@@ -9,7 +9,7 @@ STANDS_IN = {"boats/schooner*": "boats", "boats/cutter*": "boats"}
 
 SHIPS, CUTTERS = "acba", "abcb"  # one after the other, as the scene has them
 # More at the quay: a shape, x, y, which way its bow looks in degrees, and its size. The quay's edge is at y -38.
-MORE = [("tug", 84.0, -42.4, 180, 1.0), ("pilot", 14.0, -41.0, 0, 1.0), ("rowing_a", -161.5, -39.6, 172, 1.0), ("rowing_b", -167.0, -44.5, 97, 1.0), ("rowing_b", 69.0, -39.5, 5, 1.0),
+MORE = [("tug", 84.0, -42.4, 180, 1.0), ("pilot", 14.0, -41.0, 0, 1.0), ("rowing_a", -158.2, -40.4, 176, 1.0), ("rowing_b", -167.0, -44.5, 97, 1.0), ("rowing_b", 69.0, -39.5, 5, 1.0),
         ("inflatable", 26.0, -39.9, 183, 1.0)]
 # The jetty goes out from the quay at this x, and yachts lie on both sides of it with their bows to it: y, side, shape, size.
 JETTY = 44.0
@@ -21,8 +21,8 @@ SAILS = [(627, 6, 158, "a", 1.15), (595, -127, 150, "b", 1.2), (520, -199, 140, 
          (850, -230, 122, "b", 1.2), (905, 70, 108, "a", 1.15), (980, 190, 124, "b", 1.1), (330, -260, 130, "a", 1.2), (120, -300, 115, "a", 1.1), (-60, -240, 142, "b", 1.0), (-250, -330, 126, "a", 1.15)]
 # The quay's own bollards, which lines go to: one each 24 m of x, half a stone behind the edge
 BOLLARD, EACH, EDGE = 12.0, 24.0, -37.55
-# Where a line leaves a ship: along it, across it, how high.
-CLEATS = {"schooner": [(10.6, 1.4, 2.95), (-11.4, 2.0, 2.7)], "tug": [(8.0, 1.5, 2.9), (-8.4, 1.8, 1.7)], "pilot": [(5.4, 0.8, 1.7), (-5.8, 1.7, 1.2)]}
+# Where a line ends: along the ship, across it, how high. A little inside the hull, so that it goes through the side.
+CLEATS = {"schooner": [(10.4, 0.8, 2.85), (-11.2, 1.6, 2.65)], "tug": [(8.0, 1.3, 2.9), (-8.0, 1.8, 1.6)], "pilot": [(5.2, 0.6, 1.7), (-5.6, 1.4, 1.2)]}
 
 # How long the shapes of lines are, and how much they rise on the way from the bollard.
 LINES = {"line_down": (5, -0.7), "line_level": (5, 0.0), "line_up": (5, 0.7), "long_level": (12, 0.0), "long_up": (12, 0.9)}

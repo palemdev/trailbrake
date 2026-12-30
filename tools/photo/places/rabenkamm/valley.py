@@ -8,7 +8,7 @@ import numpy as np
 from kits import valley
 from lib.files import Wrong
 
-KITS = ("valley", "trees", "slopes")
+KITS = ("valley", "slopes")
 # Trees of the village and the stream: x, y, and how high they are as a share of a grown one.
 GARDENS = ((-232, 432, 0.62), (-212, 428, 0.5), (-190, 424, 0.72), (-170, 431, 0.45), (-150, 436, 0.6), (-131, 436, 0.42), (-112, 432, 0.55), (-84, 430, 0.66), (-64, 432, 0.45), (-45, 430, 0.6),
            (-174, 474, 0.42), (-140, 484, 0.55), (-128, 498, 0.62), (-88, 492, 0.5), (-60, 494, 0.4), (-86, 526, 0.75), (-122, 526, 0.7), (-162, 516, 0.4), (-204, 494, 0.6), (-203, 514, 0.75), (-198, 536, 0.8),
@@ -81,9 +81,12 @@ def ground(paint):
 def place(land):
     is_as_made(land)
     out = [land.rows(land.kind("valley/" + name), [place], 1.0, 0.0, 0.0, (0.99, 1.01)) for name, place in valley.PLACES.items()]
-    broad = land.kinds("trees/broad_")
     spots = np.array([*GARDENS, *along_stream(land)])
-    out.append(land.rows(land.rng.choice(broad, len(spots)), spots[:, :2], spots[:, 2] * land.rng.uniform(0.9, 1.1, len(spots)), 0.1))
+    # Whatever is less than half grown is a young one. By the water more are birches.
+    is_low, by_water = spots[:, 2] < 0.45, np.arange(len(spots)) >= len(GARDENS)
+    grown = np.where(land.rng.random(len(spots)) < np.where(by_water, 0.6, 0.25), land.rng.choice(land.kinds("slopes/birch_"), len(spots)), land.rng.choice(land.kinds("slopes/oak_"), len(spots)))
+    kinds = np.where(is_low, land.rng.choice(land.kinds("slopes/young_"), len(spots)), grown)
+    out.append(land.rows(kinds, spots[:, :2], spots[:, 2] * np.where(is_low, 2.5, 1.0) * land.rng.uniform(0.9, 1.1, len(spots)), 0.1))
     return [*out, land.fitting(wood(land))]
 
 

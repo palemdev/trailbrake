@@ -117,37 +117,32 @@ def whole_lock_path():
         return None
 
 
-def wait_for_whole_check():
-    """Wait until no whole game/check.sh holds whole-game-check.lock (strictly before taking timing-checks.lock)."""
+def is_whole_check_busy():
+    """True if a whole game/check.sh currently holds whole-game-check.lock."""
     whole = whole_lock_path()
     if whole is None or not whole.exists():
-        return
+        return False
+    try:
+        probe = open(whole, "r")
+    except FileNotFoundError:
+        return False
+    try:
+        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        probe.close()
+
+
+def wait_for_whole_check():
+    """Wait until no whole game/check.sh holds whole-game-check.lock (strictly before taking timing-checks.lock)."""
     told_whole = False
-    while True:
-        try:
-            probe = open(whole, "r")
-        except FileNotFoundError:
-            return
-        try:
-            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return
-        except BlockingIOError:
-            pass
-        finally:
-            probe.close()
+    while is_whole_check_busy():
         if not told_whole:
             time.sleep(0.05)
-            try:
-                probe = open(whole, "r")
-            except FileNotFoundError:
+            if not is_whole_check_busy():
                 return
-            try:
-                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return
-            except BlockingIOError:
-                pass
-            finally:
-                probe.close()
             print("          waiting for whole game check to finish", flush=True)
             told_whole = True
         time.sleep(0.5)
@@ -184,29 +179,36 @@ def acquire_timing_floor(holding_whole=None):
     if holding_whole is None:
         holding_whole = os.environ.get("TRAILBRAKE_HOLDING_WHOLE") == "1"
     nested = has_outer_offscreen_turn()
-    # Strict lock order: wait for any active whole game/check.sh BEFORE acquiring timing-checks.lock.
-    if not holding_whole and not nested:
-        wait_for_whole_check()
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     lock_file = open(lock_path, "a+")
     try:
-        # When already nested inside an active tools/offscreen GPU turn, never block waiting for timing-checks.lock:
-        # a whole game/check.sh holding timing-checks.lock could be waiting on our outer GPU lock (deadlock).
-        if not nested:
-            told_timing = False
-            while True:
-                try:
-                    fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if not told_timing:
-                        print("          waiting for timing checks to finish", flush=True)
-                        told_timing = True
-                    time.sleep(0.5)
-        # Downgrade (or acquire when nested) shared so tools/simrun pauses and other non-timing tools/offscreen runs
-        # yield, while a whole game/check.sh or ci.sh speed can still join without deadlocking.
-        fcntl.flock(lock_file, fcntl.LOCK_SH)
-        return lock_file
+        if nested:
+            # When already nested inside an active tools/offscreen GPU turn, never block waiting for whole/timing locks:
+            # a whole game/check.sh could be waiting on our outer GPU lock (deadlock).
+            fcntl.flock(lock_file, fcntl.LOCK_SH)
+            return lock_file
+        told_timing = False
+        while True:
+            # Strict lock order: wait for any active whole game/check.sh BEFORE acquiring timing-checks.lock.
+            if not holding_whole:
+                wait_for_whole_check()
+            try:
+                fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if not told_timing:
+                    print("          waiting for timing checks to finish", flush=True)
+                    told_timing = True
+                time.sleep(0.5)
+                continue
+            # If a whole check started while we were waiting on timing-checks.lock, release and yield to it.
+            if not holding_whole and is_whole_check_busy():
+                fcntl.flock(lock_file, fcntl.LOCK_UN)
+                time.sleep(0.1)
+                continue
+            # Downgrade to shared so tools/simrun pauses and external tools/offscreen calls yield, while
+            # ci.sh speed/stock-speed (which take LOCK_SH) can still join without deadlocking.
+            fcntl.flock(lock_file, fcntl.LOCK_SH)
+            return lock_file
     except BaseException:
         lock_file.close()
         raise
@@ -609,6 +611,53 @@ def self_test():
                 ], events
                 assert between_tries_locked == [("pad", True), ("sound", True), ("wheel", True)], between_tries_locked
                 assert not is_timing_locked(), "timing lock leaked after whole Check.run()"
+
+                # 4. Shell half of 2A: verify game/check.sh wiring and all 16 tools/offscreen yield-matrix cases.
+                check_sh = (TOP / "game/check.sh").read_text()
+                assert "whole-game-check.lock" in check_sh and "export TRAILBRAKE_HOLDING_WHOLE=1" in check_sh
+                assert "timing-checks.lock" not in check_sh and "TRAILBRAKE_HOLDING_TIMING" not in check_sh
+
+                offscreen = TOP / "tools/offscreen"
+                outer_dir2 = Path(tmp) / "outer-turn-2"
+                outer_dir2.mkdir()
+                outer_fd2 = os.open(outer_dir2, os.O_RDONLY)
+                fcntl.flock(outer_fd2, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                try:
+                    for hold_whole in (False, True):
+                        for hold_timing in (False, True):
+                            wf_m = open(whole_lock, "a+") if hold_whole else None
+                            tf_m = open(lock, "a+") if hold_timing else None
+                            try:
+                                if wf_m is not None:
+                                    fcntl.flock(wf_m, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                                if tf_m is not None:
+                                    fcntl.flock(tf_m, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                                cases = [
+                                    # (env_overrides, expect_yield)
+                                    ({}, hold_whole or hold_timing),
+                                    ({"TRAILBRAKE_HOLDING_WHOLE": "1"}, hold_timing),
+                                    ({"TRAILBRAKE_HOLDING_TIMING": "1"}, False),
+                                    ({"TRAILBRAKE_OFFSCREEN_TURN": f"alone:{outer_dir2}"}, False),
+                                ]
+                                for extra_env, expect_yield in cases:
+                                    env_m = dict(os.environ, TRAILBRAKE_WHOLE_LOCK=str(whole_lock), TRAILBRAKE_TIMING_LOCK=str(lock))
+                                    env_m.pop("TRAILBRAKE_HOLDING_WHOLE", None)
+                                    env_m.pop("TRAILBRAKE_HOLDING_TIMING", None)
+                                    env_m.pop("TRAILBRAKE_OFFSCREEN_TURN", None)
+                                    env_m.update(extra_env)
+                                    res = subprocess.run([str(offscreen), "--test-yield"], env=env_m, capture_output=True, text=True)
+                                    want_rc = 10 if expect_yield else 0
+                                    assert res.returncode == want_rc, (
+                                        f"offscreen --test-yield mismatch: whole={hold_whole} timing={hold_timing} "
+                                        f"extra={extra_env} got rc={res.returncode} want {want_rc} stderr={res.stderr!r}"
+                                    )
+                            finally:
+                                if wf_m is not None:
+                                    wf_m.close()
+                                if tf_m is not None:
+                                    tf_m.close()
+                finally:
+                    os.close(outer_fd2)
             finally:
                 globals()["save_shared_times"] = old_save_times
                 globals()["last_times"] = old_last_times

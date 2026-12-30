@@ -11,8 +11,8 @@ Keeps background simulations from overloading the PC or spoiling timing-sensitiv
   - Pauses starting new queued jobs while timing-sensitive checks hold `~/.cache/trailbrake/timing-checks.lock`
     (`ci.sh` `speed`/`stock-speed`, or `# Alone:` / quiet-retry parts in `game/check/run.py`).
     Non-timing `tools/offscreen` GPU runs and `game/check.sh`'s `beside` phase do not pause CPU simulations.
-  - Uses bounded backfill (60 s anti-starvation) so smaller jobs can fill idle threads behind a waiting larger job
-    without starving it.
+  - Uses bounded backfill so smaller queued jobs can fill idle threads behind a waiting larger job during its
+    first 60 s; once the oldest job ahead has waited 60 s, backfill pauses until it starts.
   - Runs each job in `trailbrake-sim.slice` with `CPUWeight=5`, `IOWeight=10`, and `nice -n 19`, so builds, `ci.sh`,
     `game/check.sh`, and desktop work always win CPU/IO immediately.
   - Exports `SIMRUN_THREADS=N` to the child process. Locks release automatically if a process dies, and cancelling
@@ -217,40 +217,46 @@ def acquire_slots(wanted, total, label, cmd_text, home=None, poll_interval=0.5):
     base = HOME if home is None else home
     slots_dir = base / "slots"
     slots_dir.mkdir(parents=True, exist_ok=True)
+    alloc_lock = base / "alloc.lock"
     ticket = Ticket(f"{wanted}t {label}: {cmd_text}", home=base)
     held = []
     told = None
     start = time.time()
     try:
         while True:
-            ahead_tickets = ticket.ahead_info()
-            ahead = len(ahead_tickets)
             blocker = checks_hold_floor()
-            free_slots = count_free_slots(slots_dir, total) if blocker is None else 0
-            if blocker is None and can_backfill(ahead_tickets, wanted, free_slots):
-                for i in range(total):
-                    if len(held) >= wanted:
-                        break
-                    lock_path = slots_dir / f"{i}.lock"
-                    if any(p == lock_path for p, _ in held):
-                        continue
-                    f = try_lock(lock_path, create=True)
-                    if f is not None:
-                        held.append((lock_path, f))
-                if len(held) == wanted:
-                    info = json.dumps({
-                        "pid": os.getpid(),
-                        "threads": wanted,
-                        "label": label,
-                        "cmd": cmd_text,
-                        "since": time.strftime("%Y-%m-%d %H:%M:%S"),
-                    })
-                    for p, _ in held:
-                        p.with_suffix(".json").write_text(info)
-                    return held, time.time() - start
-                for _, f in held:
-                    f.close()
-                held.clear()
+            af = open(alloc_lock, "a+")
+            try:
+                fcntl.flock(af, fcntl.LOCK_EX)
+                ahead_tickets = ticket.ahead_info()
+                ahead = len(ahead_tickets)
+                free_slots = count_free_slots(slots_dir, total) if blocker is None else 0
+                if blocker is None and can_backfill(ahead_tickets, wanted, free_slots):
+                    for i in range(total):
+                        if len(held) >= wanted:
+                            break
+                        lock_path = slots_dir / f"{i}.lock"
+                        if any(p == lock_path for p, _ in held):
+                            continue
+                        f = try_lock(lock_path, create=True)
+                        if f is not None:
+                            held.append((lock_path, f))
+                    if len(held) == wanted:
+                        info = json.dumps({
+                            "pid": os.getpid(),
+                            "threads": wanted,
+                            "label": label,
+                            "cmd": cmd_text,
+                            "since": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        })
+                        for p, _ in held:
+                            p.with_suffix(".json").write_text(info)
+                        return held, time.time() - start
+                    for _, f in held:
+                        f.close()
+                    held.clear()
+            finally:
+                af.close()
 
             state = (ahead, blocker)
             if state != told:
@@ -264,10 +270,24 @@ def acquire_slots(wanted, total, label, cmd_text, home=None, poll_interval=0.5):
         ticket.leave()
 
 
-def release_slots(held):
-    for p, f in held:
-        p.with_suffix(".json").unlink(missing_ok=True)
-        f.close()
+def release_slots(held, home=None):
+    base = HOME if home is None else home
+    af = None
+    try:
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+            af = open(base / "alloc.lock", "a+")
+            fcntl.flock(af, fcntl.LOCK_EX)
+        except OSError:
+            if af is not None:
+                af.close()
+                af = None
+        for p, f in held:
+            p.with_suffix(".json").unlink(missing_ok=True)
+            f.close()
+    finally:
+        if af is not None:
+            af.close()
 
 
 def make_preexec(parent_pid):
@@ -399,14 +419,35 @@ def self_test():
                     tf.close()
                 assert checks_hold_floor() is None
 
-            # 4. Pure backfill rules: FIFO among fitting jobs, no stealing when head fits, aging cap.
+            # 4. Pure backfill rules: FIFO among fitting jobs, no stealing when head fits, oldest-ticket aging cap.
             now = 1_000_000_000_000
             assert can_backfill([(now - 10_000_000_000, 4)], wanted=2, free_slots=2, now_ns=now)
             assert not can_backfill([(now - 10_000_000_000, 4)], wanted=2, free_slots=4, now_ns=now), "must not steal from fitting head"
             assert not can_backfill([(now - 10_000_000_000, 8), (now - 5_000_000_000, 2)], wanted=2, free_slots=2, now_ns=now), "must preserve FIFO among 2t jobs"
             assert not can_backfill([(now - BACKFILL_AGING_NS, 8)], wanted=2, free_slots=2, now_ns=now), "must stop backfilling at aging cap"
+            assert not can_backfill([(now - BACKFILL_AGING_NS, 8), (now - 1, 8)], wanted=2, free_slots=2, now_ns=now), "aging must track oldest ticket, not newest"
             assert not can_backfill([(now - 1_000_000_000, 1)], wanted=2, free_slots=2, now_ns=now), "unparseable/1t ahead must block backfill"
             assert can_backfill([], wanted=4, free_slots=4, now_ns=now)
+            assert parse_ticket_ns("not-a-timestamp") == 0
+
+            # 4b. Shared slot probes & live garbage-content ticket parsing fallback.
+            probe_dir = root / "probe-slots"
+            probe_dir.mkdir()
+            sf = try_lock(probe_dir / "0.lock", shared=True, create=True)
+            assert sf is not None
+            try:
+                assert count_free_slots(probe_dir, 2) == 2, "count_free_slots must use shared probes"
+            finally:
+                sf.close()
+            live_garbage = root / "live-garbage"
+            gf_t = try_lock(live_garbage, create=True)
+            assert gf_t is not None
+            try:
+                gf_t.write("garbage-no-threads")
+                gf_t.flush()
+                assert parse_ticket_wanted(live_garbage) == 1
+            finally:
+                gf_t.close()
 
             # 5. Live acquire_slots() backfill test: 2t backfills past blocked 4t, then 4t runs once 4 slots free.
             home_bf = root / "bf-home"
@@ -428,7 +469,7 @@ def self_test():
                     if tag == "B":
                         time.sleep(0.05)
                 finally:
-                    release_slots(held)
+                    release_slots(held, home=home_bf)
 
             ta = threading.Thread(target=run_job, args=("A-4t", 4, a_done), daemon=True)
             tb = None
@@ -442,6 +483,24 @@ def self_test():
                         break
                     time.sleep(0.01)
                 assert a_ready.is_set(), "A-4t ticket did not appear in queue"
+                # Waiting 4t job must not hold onto partial free slots.
+                assert count_free_slots(slots_bf, 8) == 2
+
+                # Live garbage-content ticket ahead must conservatively block backfill until it leaves.
+                live_bad = home_bf / "queue" / "00000000000000000002-999998"
+                live_bad_f = try_lock(live_bad, create=True)
+                assert live_bad_f is not None
+                live_bad_f.write("not-a-valid-header")
+                live_bad_f.flush()
+                try:
+                    t_probe = Ticket("2t probe", home=home_bf)
+                    try:
+                        assert not can_backfill(t_probe.ahead_info(), wanted=2, free_slots=2)
+                    finally:
+                        t_probe.leave()
+                finally:
+                    live_bad.unlink(missing_ok=True)
+                    live_bad_f.close()
 
                 # Garbage-named / dead ticket must not break backfill.
                 dead_ticket = home_bf / "queue" / "00000000000000000001-999999"
@@ -486,7 +545,7 @@ def self_test():
                     order2.append(tag)
                     done_ev.set()
                 finally:
-                    release_slots(held)
+                    release_slots(held, home=home_as)
 
             ta2 = threading.Thread(target=run_job2, args=("A-aged-4t", 4, a2_done), daemon=True)
             tb2 = None

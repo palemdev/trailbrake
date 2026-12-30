@@ -16,11 +16,16 @@
 set -euo pipefail
 most=8
 is_beside=0
+test_yield=0
 if [ "${1:-}" = --beside ]; then
     is_beside=1
     shift
 fi
-[ $# -gt 0 ] || { sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2; }
+if [ "${1:-}" = --test-yield ]; then
+    test_yield=1
+    shift
+fi
+[ $test_yield = 1 ] || [ $# -gt 0 ] || { sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2; }
 
 # To wait for a turn while holding one can block everybody for good: whoever wants to be alone waits for the first
 # turn to end, and the second one waits behind them. The variable has the kind of turn and the folder of the run that
@@ -59,17 +64,21 @@ waiting_on_check_lock() {
     fi
     return 1
 }
+if [ $test_yield = 1 ]; then
+    [ $is_nested = 0 ] && waiting_on_check_lock && exit 10
+    exit 0
+fi
 if [ $is_nested = 0 ]; then
     told=0
     while waiting_on_check_lock; do
         if [ $told = 0 ]; then
-            # Re-probe briefly so simultaneous probes don't mistake each other for a held check lock.
-            sleep 0.15
+            # Re-probe with small jitter so simultaneous --beside probes don't mistake each other for a held check lock.
+            sleep "0.$((10 + RANDOM % 15))"
             waiting_on_check_lock || break
-            echo "offscreen: waiting for timing checks to finish" >&2
+            echo "offscreen: waiting for game/timing checks to finish" >&2
             told=1
         fi
-        sleep 1
+        sleep "1.$((RANDOM % 5))"
     done
 fi
 

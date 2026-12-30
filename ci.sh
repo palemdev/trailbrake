@@ -91,9 +91,9 @@ step() {
             # That tools/rbuild's queue fast-lane priority and anti-starvation aging work.
             tools/rbuild --test
             # That tools/simrun pauses on timing-checks.lock, ignores GPU locks, and backfills without starving large jobs.
-            tools/simrun --test
+            timeout 30 tools/simrun --test
             # That game/check/run.py leaves timing-checks.lock free during beside and holds it cleanly for # Alone: / retries.
-            python3 game/check/run.py --test
+            timeout 30 python3 game/check/run.py --test
             # That tools/together's --fail-fast grace window stops long steps cleanly.
             tools/together --test
             ;;

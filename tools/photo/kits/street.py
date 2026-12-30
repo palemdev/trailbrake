@@ -294,17 +294,15 @@ class Street(Solids):
         t[wrong] = t[wrong][:, ::-1]
         return c, t
 
-    def shown(self, corners, area, colour=(1, 1, 1), sheet=None, both=False, bark=1, sees=0.85, normal=None):
-        """A part of a sheet on four corners: lower left, lower right, upper right, upper left, as seen from outside."""
+    def shown(self, corners, area, colour=(1, 1, 1), sheet=None, bark=1, sees=0.85, normal=None):
+        """A part of a sheet on four corners: lower left, lower right, upper right, upper left, as seen from outside.
+        The game draws both sides of it."""
         x0, y0, x1, y1 = np.array(area, float) + (1, 1, -1, -1)
         c = np.asarray(corners, float)
         n = unit(np.cross(c[1] - c[0], c[3] - c[0])) if normal is None else normal
         uv = np.array([(x0, y1), (x1, y1), (x1, y0), (x0, y0)]) / SIDE
         sheet = self.sheet if sheet is None else sheet
-        out = [shape(c, uv, n, sees, colour, sheet, bark, [[0, 1, 2], [0, 2, 3]])]
-        if both:
-            out.append(shape(c, uv, -np.asarray(n) if normal is None else n, sees, colour, sheet, bark, [[0, 2, 1], [0, 3, 2]]))
-        return out
+        return [shape(c, uv, n, sees, colour, sheet, bark, [[0, 1, 2], [0, 2, 3]])]
 
     # ---- Lamps
 
@@ -641,7 +639,7 @@ class Street(Solids):
         # Wheels: a card with spokes, and round it a tyre that has a thickness.
         for middle, into in ((rear, out), (fork, front)):
             corners = [middle + (x * r, 0, z * r) for x, z in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-            into += self.shown(corners, WHEEL, both=True, sees=0.75)
+            into += self.shown(corners, WHEEL, sees=0.75)
             if level < 2:
                 count = (24, 12)[level]
                 q = np.arange(count) / count * 2 * np.pi

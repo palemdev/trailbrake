@@ -24,6 +24,11 @@ const STEP: f64 = 0.2;
 const BRAKES: f64 = 7.0;
 const GAP: f64 = 0.6;
 const TIME: f64 = 0.15;
+/// Of a recorded drive: how hard it counts on braking behind another car, what is left between them, and the m in which it
+/// goes over to the opponents' line at the end.
+const LATE: f64 = 11.0;
+const LAST: f64 = 0.4;
+const ENDS: f64 = 150.0;
 /// It sees the others up to so many m behind and ahead.
 const SEES: (f64, f64) = (7.0, 70.0);
 
@@ -33,28 +38,84 @@ pub struct Skill {
     limits: Limits,
     plan: Plan,
     /// Whose practised grip it counts on, on any way that it takes. Without one, on the calculated grip.
-    practised: Option<Circuit>,
+    practised: Option<(Circuit, f64)>,
+    /// It keeps to its way, and brakes only for whoever it would drive into the back of.
+    is_stubborn: bool,
+    /// Its way begins on the grid.
+    has_start: bool,
 }
 
 impl Skill {
     pub fn new(ring: &Ring) -> Skill {
         let (course, limits) = (course_of(ring.circuit.track()), Limits::of(&ring.car()));
         let plan = Plan::new(&course, &limits, &Style { margin: LINE_MARGIN, ..Style::FAST });
-        Skill { course, limits, plan, practised: None }
+        Skill { course, limits, plan, practised: None, is_stubborn: false, has_start: false }
     }
 
     /// On the opponents' own line and at their pace. The calculated one is some 3 s a lap slower, and the practised one
     /// with the same grip everywhere 0.5 s.
     pub fn practised(ring: &Ring) -> Skill {
+        Skill::sharing(ring, 1.0)
+    }
+
+    /// The same with a share of their grip.
+    pub fn sharing(ring: &Ring, share: f64) -> Skill {
         let (course, limits) = (course_of(ring.circuit.track()), Limits::of(&ring.car()));
-        Skill { plan: ring.circuit.plan_beside(1.0, &[]), course, limits, practised: Some(ring.circuit.clone()) }
+        Skill { plan: ring.circuit.plan_beside(share, &[]), course, limits, practised: Some((ring.circuit.clone(), share)), is_stubborn: false, has_start: false }
+    }
+
+    /// The same for somebody who keeps to that line whatever the others do.
+    pub fn stubborn(ring: &Ring, share: f64) -> Skill {
+        Skill { is_stubborn: true, ..Skill::sharing(ring, share) }
+    }
+
+    /// The way and the speeds of a recorded drive: a line of the file for each place, with the metres since the start line,
+    /// which are below 0 on the grid, the offset and the speed. Where the drive is over, it goes on as the opponents do.
+    pub fn recorded(ring: &Ring, path: &str) -> Result<Skill, String> {
+        let mut skill = Skill::practised(ring);
+        let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+        let mut places: Vec<[f64; 3]> = Vec::new();
+        for line in text.lines() {
+            let numbers: Vec<f64> = line.split_whitespace().filter_map(|word| word.parse().ok()).collect();
+            let &[metres, offset, speed] = numbers.as_slice() else { return Err(format!("{path}: {line}")) };
+            places.push([metres, offset, speed]);
+        }
+        let (Some(first), Some(last)) = (places.first().copied(), places.last().copied()) else {
+            return Err(format!("{path} is empty"));
+        };
+        let (count, length) = (skill.plan.marks.len(), skill.course.length);
+        let mut offsets: Vec<f64> = skill.plan.marks.iter().map(|mark| mark.offset).collect();
+        let mut speeds = vec![0.0; count];
+        for i in 0..count {
+            let at = i as f64 * length / count as f64;
+            // Also a little behind the grid, or the way would begin with a kink.
+            let at = if at > length + first[0] - 50.0 { at - length } else { at };
+            let k = places.partition_point(|place| place[0] < at).clamp(1, places.len() - 1);
+            let (from, to) = (places[k - 1], places[k]);
+            let share = clamp(math::divide_or(at - from[0], to[0] - from[0], 0.0), 0.0, 1.0);
+            let over = eased((at - last[0]) / ENDS);
+            offsets[i] = math::blend(math::blend(from[1], to[1], share), offsets[i], over);
+            speeds[i] = if at < last[0] { math::blend(from[2], to[2], share) } else { 0.0 };
+        }
+        skill.plan = skill.along(&offsets);
+        // They were quicker here than practice says that one can be, or slower behind somebody.
+        for (mark, speed) in skill.plan.marks.iter_mut().zip(&speeds) {
+            mark.speed = mark.speed.max(*speed);
+        }
+        for i in 0..count {
+            let next = skill.plan.marks[(i + 1) % count].speed;
+            let mark = &mut skill.plan.marks[i];
+            mark.acceleration = math::divide_or(next * next - mark.speed * mark.speed, 2.0 * mark.spacing, 0.0);
+        }
+        (skill.is_stubborn, skill.has_start) = (true, true);
+        Ok(skill)
     }
 
     /// The speeds on a way.
     fn along(&self, offsets: &[f64]) -> Plan {
-        let Some(circuit) = &self.practised else { return Plan::along(&self.course, &self.limits, offsets, 1.0) };
+        let Some((circuit, share)) = &self.practised else { return Plan::along(&self.course, &self.limits, offsets, 1.0) };
         let beside: Vec<f64> = offsets.iter().zip(&self.plan.marks).map(|(offset, mark)| offset - mark.offset).collect();
-        circuit.plan_beside(1.0, &beside)
+        circuit.plan_beside(*share, &beside)
     }
 
     fn station(&self, distance: f64) -> usize {
@@ -131,10 +192,10 @@ impl<'a> Attacker<'a> {
         if !self.has_begun {
             self.has_begun = true;
             // Whoever begins at speed is on the line already.
-            if speed < 8.0 {
+            if speed < 8.0 && !skill.has_start {
                 self.leave_the_grid(place.distance, place.offset);
             }
-        } else if field.tick() % THINKS == 0 && speed > 8.0 {
+        } else if field.tick() % THINKS == 0 && speed > 8.0 && !skill.is_stubborn {
             self.decide(place.distance, &own, &others);
         }
         let mut input = self.driver.drive(&self.plan, runner.snapshot());
@@ -144,6 +205,15 @@ impl<'a> Attacker<'a> {
         for other in &others {
             let there = self.offsets[skill.station(place.distance + other.gap)];
             let aside = (other.offset - there).abs().min((other.offset - own.offset).abs());
+            if skill.is_stubborn {
+                let room = (other.gap - skill.limits.length - LAST).max(0.0);
+                let most = (other.speed.powi(2) + 2.0 * LATE * room).sqrt();
+                if other.gap > 0.8 * skill.limits.length && aside < skill.limits.width - 0.1 && speed > most {
+                    input.throttle = 0.0;
+                    input.brake = input.brake.max((0.7 * (speed - most)).min(1.0));
+                }
+                continue;
+            }
             let most = behind(other.gap - skill.limits.length, other.speed, speed);
             if other.gap > 2.5 && aside < skill.limits.width + 0.16 && speed > most {
                 input.throttle = 0.0;

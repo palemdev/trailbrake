@@ -311,6 +311,34 @@ Variants that make the ways beside the line quicker were tried, on the same seed
 
 None of them went in. What makes the opponents harder to pass comes with the grip that also runs them off the road and into people, and even the best of them costs the owner only 1 to 1.5 places. A ghost doesn't react, so these places only compare variants. The next step has to begin at the pack instead: sort themselves into one row before a fast bend that two can't take side by side, as people do, so that fewer have to brake for a lane.
 
+### The aggressive prototype
+
+Built on 2026-12-30 on the branch `racecraft-aggressive`, and not merged. The owner wants opponents who don't brake for a person, turn in, and may cause a crash. So a person who races gets no room as a present (`Rival::is_fought`). That is anybody at more than 8 m/s who drives the right way round and doesn't slide. Among themselves, the opponents are as considerate as before.
+
+- **Beside a person it doesn't lift,** and turns in as if nobody were there.
+- **Behind a person it brakes only for their bumper,** as late as it can, and always pushes a little: it is at least 0.8 m/s quicker than they are.
+- **It thinks less ill of them.** A tap on the brakes counts for 0.35 s instead of 1 s, and somebody who brakes for a bend is taken to be nearly as quick there as one could be. Before, the ones behind left the line for a slower lane at each bend.
+- **A seventh way, the dive:** the inside of a bend that needs hard braking, and the whole road out of it. Close behind somebody it dives before the brakes, and then it goes through with it up to the slowest place. Close ahead of a person it takes the same way to keep the door shut.
+
+**What `races fight` says,** with the GT3 on the Falkenbruchring at strength 100. It drives the way of a recorded race of the owner from the last place, without giving way to those beside it. The way is fixed, so it only compares versions. 60 s a race, 4 races with the old drivers and 8 to 12 with the new ones.
+
+| | Old | New |
+|---|---|---|
+| Place after 60 s, from 12th, on two recorded ways | 8.2 and 9.0 | 11.4 to 11.5, and 10.9 to 11.5 |
+| Opponents near the person are slowed down by them | 2.6% of the time | 0.3 to 1.7% |
+| Contacts above 2 m/s with the person, a race | 0.8 to 1.0 | 1.5 to 3.2 |
+| Somebody a little slower who begins third, after 60 s | 1.5 | 3.6 to 3.8 |
+
+**What it breaks,** and nothing of that was loosened:
+
+- **14 of the 61 tests of `sim/racecraft`:** mostly those that want room for a person, braking for them early, the old way to defend, or races without a contact.
+- **`races limits`** on the GT3, in 2 races: 6.5 contacts a race after the first bend where 1 is allowed, up to 9.3 m/s where 5 are, and a stranger hit from behind 13 times where that may never happen.
+- **`races rude`:** whoever brakes for nothing is hit in all 8 trials, at up to 5.7 m/s. 1 of 8 before.
+- **`races strangers`:** 4.9 m/s for each trial with somebody who brakes early, and 0.5 are allowed.
+- **Points:** two strangers got 26 incident points in two races, and 6 before. One got 22, and 19 end a race with penalties.
+
+`starts`, `chase` and `check` pass. `pileup` and `lapping` fail in short runs, with the old drivers too. Not run: long races, most pairs of a car and a track, and the judge's trials.
+
 ### What the inside costs
 
 A rough calculation, for a car that is on another lane from 100 m before the slowest place to 10 m after it. In brackets is what the opponents believe today.

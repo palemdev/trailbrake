@@ -13,14 +13,18 @@ pub(super) const STEPS: usize = 30;
 pub(super) const STEP: f64 = 0.2;
 /// Whoever moves across the track goes on for so long, ever more slowly, in s.
 const DRIFTS: f64 = 1.0;
-/// Whoever brakes goes on with that for so long, in s.
-const BRAKES: f64 = 1.0;
+/// Whoever brakes goes on with that for so long, in s. It was 1 s, and then the ones behind left the line, and 10 m/s, for
+/// each tap on the brakes.
+const BRAKES: f64 = 0.35;
 /// Whoever goes towards the line at a crawl, or by more than so many m across for each m along the road, comes back from
 /// beside the road. They go on with that for so long, in s, but not beyond the line.
 const STEEP: f64 = 0.3;
 const CROSSES: f64 = 3.0;
 /// Whoever slows down by at least so much, in m/s^2, before a bend goes on with that until they are as slow as the bend asks.
 const FOR_A_BEND: f64 = 3.0;
+/// They are taken to get so slow, as a share of what the bend allows somebody of their pace. With 0.84 the ones behind gave
+/// the line up in every braking zone, for a lane that was slower than the person was.
+const FLOOR: f64 = 0.97;
 /// Whoever slows down by no more than this, in m/s^2, isn't on the brakes and may be on the throttle at once.
 const COASTS: f64 = 1.0;
 /// A car that slides across the road gets at least so much slower, in m/s^2.
@@ -94,7 +98,7 @@ impl Future {
             }
         }
         let for_bend = stops > 0 && bend < 0.96 * sight.speed && slows <= 1.30 * needed + 1.2;
-        let bend_floor = if pace >= 0.99 { 0.84 * bend } else { 0.94 * bend };
+        let bend_floor = FLOOR * bend;
         let (mut way, mut speed) = (0.0, sight.speed);
         let (mut steady, mut kept, mut kept_speed) = ([0.0; STEPS + 1], 0.0, sight.speed);
         let line = |way: f64| circuit.targets[0][circuit.station(sight.distance + way)];
@@ -174,6 +178,8 @@ fn along(there: &[f64; STEPS + 1], time: f64) -> (f64, f64) {
     (blend(there[low], there[low + 1], at - low as f64) + more, speed)
 }
 
+/// Whoever is slower than this in m/s may be in trouble, and isn't fought.
+const FIGHTS: f64 = 8.0;
 /// Somebody brakes hard who gets slower by more than this in m/s^2 over the next `BRAKES_SOON` s.
 const BRAKES_HARD: f64 = 3.0;
 const BRAKES_SOON: f64 = 0.6;
@@ -363,6 +369,27 @@ impl Rival<'_> {
         }
         let soon_slow = self.after(1.0).2;
         self.future.bend > 0.0 && self.future.bend < 26.0 && soon_slow > 10.0 && self.speed - soon_slow <= 6.5
+    }
+
+    /// Whether this is a person who races: they drive, the right way round, and don't slide. Nobody gives way to them: an
+    /// opponent keeps to its own way as if they weren't there, and only brakes if it would run into their back. That goes for
+    /// whoever stands on the brakes too. When it didn't, the ones behind took fright at each bend.
+    pub(super) fn is_fought(&self) -> bool {
+        self.future.is_guess && !self.stands && self.wide <= 0.0 && self.speed > FIGHTS
+    }
+
+    /// The most speed behind a person who races, in `time` s, when the car behind has made `made` m. `lost` is what
+    /// `Circuit::brakes_lose` says there.
+    pub(super) fn most_behind_fought(&self, form: &Form, lost: (f64, f64), speed: f64, time: f64, made: f64) -> f64 {
+        let now = along(&self.future.way, self.age).0;
+        let after = |soon: f64| {
+            let (then, its_speed) = along(&self.future.way, self.age + time + soon);
+            if time > 0.0 {
+                return (self.gap + then - now - made, its_speed);
+            }
+            (self.gap + (then - now).min(self.speed * soon) - made, its_speed.min(self.speed))
+        };
+        form.follow_fought(speed, lost, after)
     }
 
     /// How far it moves to the left in the next `time` s.

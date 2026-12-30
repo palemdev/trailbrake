@@ -87,6 +87,11 @@ const RACING_BRAKES: f64 = 0.80;
 const RACING_BRAKING_GAP: f64 = 1.5;
 const RACING_BRAKING_TIME: f64 = 0.20;
 const RACING_BRAKING_BRAKES: f64 = 0.65;
+/// Of `Form::follow_fought`: what is left behind a person who races, in m, the share of the brakes that it counts on, and by how
+/// many m/s it is quicker than they are at least when it gets there. So it pushes them a little, and never falls back.
+const FOUGHT_GAP: f64 = 0.15;
+const FOUGHT_BRAKES: f64 = 0.93;
+const PUSHES: f64 = 0.8;
 /// Of `Form::follow_told`: what is left between two cars in m, what else in s, and the share of the brakes that it counts on.
 const TOLD_GAP: f64 = 0.7;
 const TOLD_TIME: f64 = 0.09;
@@ -214,6 +219,27 @@ impl Form {
             }
         }
         most
+    }
+
+    /// The most speed behind a person who races: it brakes as late as it can, right up to their bumper. `lost` and `after` are
+    /// as for `follow_told`.
+    fn follow_fought(&self, own: f64, lost: (f64, f64), after: impl Fn(f64) -> (f64, f64)) -> f64 {
+        let fast = (own / FAST).min(1.0);
+        let full = self.brakes + (self.hardest - self.brakes) * fast * fast;
+        let brakes = (FOUGHT_BRAKES * (1.0 - lost.0) * full - lost.1).max(LEAST_BRAKES);
+        let (gap, its) = after(0.0);
+        let keeps = self.length + FOUGHT_GAP;
+        let mut most = if gap < keeps { its } else { f64::MAX };
+        for step in 1..TOLD_STEPS.0 + 1 {
+            let time = step as f64 * TOLD_STEPS.1;
+            let (gap, its) = after(time);
+            let braked = time - BITES;
+            let speed = (gap - keeps + 0.5 * brakes * braked * braked) / time;
+            if step == 1 || speed - brakes * braked >= its - 0.5 {
+                most = most.min(speed.max(0.0));
+            }
+        }
+        most.max(its + PUSHES)
     }
 
     /// The most speed behind a car with this speed, whose middle is `gap` m ahead. If its future is a guess, nobody has

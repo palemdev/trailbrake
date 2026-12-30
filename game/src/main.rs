@@ -164,6 +164,9 @@ fn settled(options: &Options, store: &Store) -> Opened {
         opened.settings.suppose(Setting::RaceLaps, race.laps as f64);
         opened.settings.suppose(Setting::Strength, race.strength as f64);
     }
+    if let Some(rules) = options.rules {
+        opened.settings.suppose(Setting::Rules, rules);
+    }
     opened.settings.suppose_graphics(options.graphics);
     opened
 }

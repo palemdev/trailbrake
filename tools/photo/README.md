@@ -74,7 +74,9 @@ They come from `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `
 - **`clear(land)`,** if your file has it, keeps plants of the land's plan away: `land.keep_free(xy, reach)`.
 - **Forest, lawn and the like** are in `lib/planting.py`. `places/falkenbruch/sites.py` shows places with many things.
 
-**In place of the track's own.** `REPLACES` in the track's `land.py` names what the groups `people`, `barriers` and `stands` bring anew. Once such a group places something, the game no longer draws the track's own ones. `--only` counts just the groups that it builds. What a car hits stays as it is, so new barriers belong exactly where the old ones are.
+**In place of the track's own.** `REPLACES` in the track's `land.py` names what the groups `people`, `barriers` and `stands` bring anew. Once such a group places something, the game no longer draws the track's own ones. `--only` counts just the groups that it builds. What a car hits stays as it is, so new barriers belong exactly where the old ones are. The old ones no longer count as buildings then.
+
+**The start gantry** of the Rabenkamm has a leg before the wall. `STANDS_IN = {"stands/gantry": "gantry"}` in a places file lets that shape pass, if its place, the middle between its feet, is within 10 cm of the old one's, and what is before the wall is within 60 cm of an old foot. `land.own["gantry"]` has the feet, left and right.
 
 ## What the build refuses
 

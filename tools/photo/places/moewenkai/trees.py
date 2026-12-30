@@ -16,14 +16,14 @@ def place(land):
     here = land.cell_of(trees[:, 1:3])
     kind, xy, at, behind = trees[:, 0].astype(int), trees[:, 1:3], land.at[here], land.behind[here]
     paved = land.is_made_of(xy, "paving", "asphalt")
-    limes, planes, pines = land.kinds("green/lime_"), land.kinds("green/plane_"), [land.kind("trees/pine_a"), land.kind("trees/pine_b")]
-    # Conifers only where no street is near. All others are of the town.
+    limes, planes, pine = land.kinds("green/lime_"), land.kinds("green/plane_"), land.kind("trees/pine_a")
+    # Conifers only where no street is near, and of one kind, since each takes two sheets more. All others are of the town.
     is_pine = (kind < 4) & (behind > 45) & ~paved
     is_plane = ((at > SEA[0]) & (at < SEA[1])) | (paved & (land.noise(60, 24)[here] > 0.5))
     is_plane ^= rng.random(len(trees)) < 0.12
     broad = kind < 8
     new = np.where(is_plane, rng.choice(planes, len(trees)), rng.choice(limes, len(trees)))
-    new = np.where(is_pine, rng.choice(pines, len(trees)), new)
+    new = np.where(is_pine, pine, new)
     size = trees[:, 5] * np.where(is_pine, 1.0, OLD / np.where(is_plane, PLANE, LIME)) * np.where((kind < 4) & ~is_pine, 0.8, 1.0)
     tall = np.column_stack([new, trees[:, 1:5], np.clip(size, 0.5, 1.45), rng.uniform(0.88, 1.10, len(trees)), np.zeros(len(trees))])[broad]
     bushes = (kind == 8) | (kind == 9)

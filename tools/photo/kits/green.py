@@ -1,10 +1,10 @@
 """The green of a town: limes and planes, clipped hedges, shrubs, beds, climbing roses, window boxes, railings, fences, tree grates.
 
 lime_a to _c, plane_a to _c     street trees, some 13 and 14 m high, with a clear trunk
-hedge_low, hedge_high           2 m of it along x, 1.10 and 1.35 m high, 0.8 m deep, its middle at y = 0. hedge_low_1, hedge_high_1: 1 m
+hedge_low, hedge_high           2 m of it along x, 1.10 and 1.35 m high, 0.8 m deep, its middle at y = 0.
 shrub_a to _c, bloom_*          round ones, about 1 m high, and in flower        bed_*   2 m of flowers along x, 0.9 m deep
 rose_a, rose_b                  on a wall that is at y = 0, which looks to -y; 2 m wide, up to 3.2 m high
-box_84_*, box_100_*, box_200_*  window boxes so many cm wide, on a wall at y = 0.25. The window's sill is at z = 0.16, and the box hangs below
+box_92_*, box_200_*        window boxes so many cm wide, on a wall at y = 0.25. The window's sill is at z = 0.16, and the box hangs below
 railing, picket                 2.2 m of iron on a low wall, and 2.4 m of white wood, along x        pier_stone, pier_white  posts
 grate                           1.7 m wide, of iron, round a trunk
 
@@ -609,11 +609,11 @@ class Green(Solids):
         return c, t
 
     def window_box(self, level, wide, dyes, seed):
-        """Its top is 4 cm below the sill's, so that it goes with any window. The flowers reach some 20 cm above that."""
+        """It hangs before the sill, which stands out 12 cm and is 11 cm high. The flowers reach some 20 cm above that."""
         self.k.dice(2900 + seed)
         rng, half = self.k.rng, wide / 2
         wood, paint = self.k.surface("planks_painted"), self.k.colour("door_brown" if seed % 2 else "timber_beam", 1.0 if seed % 2 else 0.8)
-        x, y, z = (-half, half), (-0.29, -0.085), (-0.235, -0.045)
+        x, y, z = (-half, half), (-0.335, -0.13), (-0.215, -0.025)
         out = self.box(x, y, z, wood, paint, 1.0, top=False, sees=0.75) if level < 2 else [self.face([(x[0], y[0], z[0]), (x[1], y[0], z[0]), (x[1], y[0], z[1]), (x[0], y[0], z[1])], wood, paint, 1.0, sees=0.75)]
         if level < 2:
             out.append(self.face([(x[0], y[1], z[0]), (x[1], y[1], z[0]), (x[1], y[0], z[0]), (x[0], y[0], z[0])], wood, paint, 1.0, sees=0.35))
@@ -627,7 +627,7 @@ class Green(Solids):
         leaves, size, heads, big = ((44, 0.20, 40, 0.12), (20, 0.27, 24, 0.165), (13, 0.31, 15, 0.20))[level]
         green = self.tint("foliage", "broadleaf", 0.95)
         for i in range(int(leaves * wide)):
-            at = np.array([(i + rng.random()) / int(leaves * wide) * wide * 0.96 - half * 0.96, rng.uniform(-0.25, -0.13), z[1] - 0.02])
+            at = np.array([(i + rng.random()) / int(leaves * wide) * wide * 0.96 - half * 0.96, rng.uniform(-0.30, -0.17), z[1] - 0.02])
             hangs = i % 3 == 0
             way = unit(np.array([rng.normal(0, 0.4), -0.9 if hangs else rng.uniform(-0.8, 0.0), -0.15 if hangs else 1.0]))
             out.append(self.card(at - way * size * 0.1, way, unit(np.array([0.3 * way[0], -0.8, 0.8])), size * rng.uniform(0.8, 1.15), "foliage", green * rng.uniform(0.75, 1.2), 0.62 if hangs else 0.8, curl=0.35 if hangs else 0.0))
@@ -635,7 +635,7 @@ class Green(Solids):
             v = (i + rng.random()) / int(heads * wide)
             dye = dyes[int(v * 2 * len(dyes)) % len(dyes)]
             hangs = rng.random() < 0.28
-            at = (v * wide - half, rng.uniform(-0.36, -0.30) if hangs else rng.uniform(-0.30, -0.14), z[1] + (rng.uniform(-0.12, 0.04) if hangs else rng.uniform(0.07, 0.27)))
+            at = (v * wide - half, rng.uniform(-0.40, -0.345) if hangs else rng.uniform(-0.34, -0.17), z[1] + (rng.uniform(-0.12, 0.04) if hangs else rng.uniform(0.07, 0.27)))
             out.append(self.bloom(at, np.array([rng.normal(0, 0.3), -1, 0.4]), big, "umbel", dye))
         c, t = together(out)
         c[:, 1] = np.minimum(c[:, 1], 0.0)
@@ -740,7 +740,6 @@ def make(k):
     k.dice(77)
     for name, tall in (("hedge_low", 1.10), ("hedge_high", 1.35)):
         kinds[name] = three(g.hedge, 2.0, tall)
-        kinds[name + "_1"] = three(g.hedge, 1.0, tall)
     for number, (name, wide, tall, colour, bloom) in enumerate((
             ("shrub_a", 1.1, 1.0, "lime_tree", None), ("shrub_b", 1.4, 1.35, "hedge", None), ("shrub_c", 0.95, 0.8, "broadleaf", None),
             ("bloom_white", 1.15, 1.05, "broadleaf", ("umbel", "flower_white", 60, 0.17)), ("bloom_pink", 1.1, 1.0, "hedge", ("rose", "flower_pink", 40, 0.20)),
@@ -750,7 +749,7 @@ def make(k):
         kinds[name] = three(g.bed, dyes, number)
     kinds["rose_a"], kinds["rose_b"] = three(g.rose, 1, "flower_pink"), three(g.rose, 2, "flower_red")
     number = 0
-    for wide in (0.84, 1.0, 2.0):
+    for wide in (0.92, 2.0):
         for word, dyes in (("red", ("flower_red",)), ("pink", ("flower_pink", "flower_white")), ("yellow", ("flower_yellow", "flower_red"))):
             kinds[f"box_{round(wide * 100)}_{word}"] = three(g.window_box, wide, dyes, number)
             number += 1

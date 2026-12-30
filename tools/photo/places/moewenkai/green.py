@@ -46,15 +46,9 @@ def gardens(land, rows):
         wide, tall, deep = one["size"]
         out = np.array([*one.out, 0])
         if one.kind == "hedge":
-            step = wide / max(1, round(wide))
+            step = wide / max(1, round(wide / 2)) / 2
             name = min(("green/hedge_low", "green/hedge_high"), key=lambda name: abs({"w": 1.10, "h": 1.35}[name[-1]] * step - tall))
-            # Two of 1 m are one of 2 m, but for an odd one at the end.
-            count, way = max(1, round(wide)), np.array([np.cos(one.turn), np.sin(one.turn), 0])
-            at = 0
-            while at < count:
-                many = min(2, count - at)
-                rows.add(name if many == 2 else name + "_1", one.foot - out * deep / 2 + way * (at + many / 2 - count / 2) * step, one.turn, step, (0.96, 1.04))
-                at += many
+            rows.along(one, name, 2.0, deep / 2)
         elif one.kind == "iron fence":
             rows.along(one, "green/railing", 2.2, deep / 2)
         elif one.kind == "wooden fence":
@@ -81,8 +75,7 @@ def window_boxes(land, rows):
             hung.foot = one.foot + (0, 0, 0.075)
             rows.along(hung, f"green/box_200_{dye(one.colour) or 'red'}", 2.0, one["size"][2] - 0.25)
         elif one.kind == "window box":
-            wide = min((84, 100), key=lambda cm: abs(cm / 100 - one["size"][0]))
-            rows.add(f"green/box_{wide}_{dye(one.colour) or 'red'}", one.foot, one.turn, one["size"][0] * 100 / wide)
+            rows.add(f"green/box_92_{dye(one.colour) or 'red'}", one.foot, one.turn, one["size"][0] / 0.92)
 
 
 def roses(land, rows, share=0.45):

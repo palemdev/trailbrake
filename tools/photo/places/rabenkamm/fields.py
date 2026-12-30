@@ -303,7 +303,7 @@ def pieces(line, long, gap=0.0):
     return (p[1:] + p[:-1]) / 2, np.arctan2(way[:, 1], way[:, 0])
 
 
-def sloping(land, kinds, middle, turn, long, sunk, bright=(0.9, 1.1), slopes=(0, 5, 10, 15, 20)):
+def sloping(land, kinds, middle, turn, long, sunk, bright=(0.9, 1.1), slopes=(0, 9, 18)):
     """The same with one of several looks for each piece."""
     kinds = [kinds] if isinstance(kinds, str) else kinds
     which = land.rng.integers(len(kinds), size=len(middle))
@@ -311,7 +311,7 @@ def sloping(land, kinds, middle, turn, long, sunk, bright=(0.9, 1.1), slopes=(0,
 
 
 def leaning(land, kind, middle, turn, long, sunk, bright, slopes):
-    """Pieces that rise with the land, of the shapes `kind`_0 to `kind`_20. Where it is steeper, none stand."""
+    """Pieces that rise with the land, of the shapes `kind`_0 and so on. Where it is steeper, none stand."""
     if not len(middle):
         return np.zeros((0, 8))
     way = np.column_stack([np.cos(turn), np.sin(turn)]) * long / 2
@@ -414,7 +414,8 @@ def hedges(land, fields, free):
 def woods(land, fields, free):
     """Small woods outside: trees at their edges, and firs that are only pictures behind them."""
     rng, out = np.random.default_rng(42), []
-    firs, broad, deep = land.kinds("trees/fir_"), land.kinds("slopes/oak_") + land.kinds("slopes/birch_"), land.kinds("trees/flat_fir_")
+    # So far off, no fir needs to be more than a picture.
+    firs, broad = land.kinds("trees/flat_fir_"), land.kinds("slopes/oak_") + land.kinds("slopes/birch_")
     for i in np.flatnonzero(fields.kinds == WOOD):
         outline = fields.outlines[i]
         middle = outline.mean(0)
@@ -432,7 +433,7 @@ def woods(land, fields, free):
             spots, turn = pieces(closed, 6.5, inside / 5)
             spots = spots + np.column_stack([-np.sin(turn), np.cos(turn)]) * inside + rng.normal(0, 1.2, (len(spots), 2))
             spots = spots[free(spots, 5)]
-            out.append(land.rows(rng.choice(deep, len(spots)), spots, rng.uniform(0.70, 0.95, len(spots)), 0.3, bright=(0.85, 1.0)))
+            out.append(land.rows(rng.choice(firs, len(spots)), spots, rng.uniform(0.70, 0.95, len(spots)), 0.3, bright=(0.85, 1.0)))
     return out
 
 
@@ -469,7 +470,7 @@ def fences(land, free):
             way = np.diff(p, axis=0)
             spots, turn = (p[1:] + p[:-1]) / 2, np.arctan2(way[:, 1], way[:, 0]) + (np.pi if side < 0 else 0)
             good = free(spots, 4, 6)
-            out.append(sloping(land, "fields/fence", spots[good], turn[good], 10.0, 0.0))
+            out.append(sloping(land, "fields/fence", spots[good], turn[good], 10.0, 0.0, slopes=(0, 5, 10, 15, 20)))
         at = np.array([[np.interp(gate + 2.1 + by, run, line[:, axis]) for axis in (0, 1)] for by in (-1, 0, 1)])
         if free(at[1:2], 3, 6)[0]:
             out.append(land.rows(land.kind("fields/gate"), at[1:2], 1.0, 0.02, np.arctan2(*(at[2] - at[0])[::-1]) + (np.pi if side < 0 else 0), (0.95, 1.05), 1.0))

@@ -15,7 +15,8 @@ from lib.shapes import coded, shape, together, unit
 from lib.solids import FOOT, Solids
 
 THREADS = 2
-SLOPES = (0, 5, 10, 15, 20)
+SLOPES = (0, 5, 10, 15, 20)  # of the fence, which one sees from near
+COARSE = (0, 9, 18)  # of hedges, hay and wheat
 HALF = SIDE // 2
 LONG = 12.0  # m of a hedge, and of its picture, which is 3 m high
 # For each look: how high, how deep, how even its top is, and how many of its sprays stand out.
@@ -170,7 +171,7 @@ class Fields(Solids):
             c = [(sign * long / 2 * 0.985, y, z) for y, z in ((-deep * 0.5, 0), (deep * 0.5, 0), (deep * 0.34, LOOKS[look][0] * 0.95), (-deep * 0.34, LOOKS[look][0] * 0.95))]
             v0, v1 = row / 4 + 0.249, (row + 1 - LOOKS[look][0] * 0.8 / 3) / 4
             uv = [(0.3, v0), (0.3 + deep / LONG, v0), (0.3 + deep / LONG, v1), (0.3, v1)]
-            out.append(shape(c, uv, (sign, 0, 0.3), np.array([0.7, 0.7, 0.95, 0.95])[:, None], colour, sheet, 1, [[0, 1, 2], [0, 2, 3]] if sign > 0 else [[0, 2, 1], [0, 3, 2]]))
+            out.append(shape(c, uv, (sign, 0, 0.3), np.array([0.4, 0.4, 0.6, 0.6])[:, None], np.array(colour) * 0.72, sheet, 1, [[0, 1, 2], [0, 2, 3]] if sign > 0 else [[0, 2, 1], [0, 3, 2]]))
         return out
 
     def ends(self, look, count, size, colour):
@@ -214,9 +215,10 @@ class Fields(Solids):
             middle = together(core + self.sprays(look, 190, 0.95, colour) + self.ends(look, 14, 0.7, colour))
             fine, plain = together(core + leaves), self.body(look, far, (1.08, 1.08, 1.08))
             distant = together(plain + self.sprays(look, 34, 0.85, colour * 0.95) + self.sprays(look, 26, 1.0, colour, 0.22) + self.ends(look, 8, 0.8, colour * 0.92))
-            for slope in SLOPES:
+            for slope in COARSE:
                 kinds[f"hedge_{look}_{slope}"] = [leaning(one, slope) for one in (fine, middle, distant)]
-            kinds["hedge_far_" + look] = [together(self.body(look, far, (1.08, 1.08, 1.08), 2, 2 * LONG, 2))] * 3
+            if look != "c":
+                kinds["hedge_far_" + look] = [together(self.body(look, far, (1.08, 1.08, 1.08), 2, 2 * LONG, 2))] * 3
         return kinds
 
     # ---- Fence and gate
@@ -404,14 +406,15 @@ def make(k):
     k.dice(31)
     for slope in SLOPES:
         kinds[f"fence_{slope}"] = [f.fence(True, slope), one := f.fence(False, slope), one]
+    for slope in COARSE:
         kinds[f"swath_{slope}"] = f.swath(slope)
     kinds["gate"] = [f.gate(True), one := f.gate(False), one]
-    for letter, seed, colour in (("a", 201, "straw"), ("b", 202, "hay_old"), ("c", 203, "hay_old")):
+    for letter, seed, colour in (("a", 201, "straw"), ("b", 202, "hay_old")):
         kinds["bale_" + letter] = f.bale(seed, k.colour(colour, 0.95))
     wrapped = f.bale(204, None, (k.surface("plastic_worn"), k.colour("paint_sage", 0.55)))
     kinds["wrapped"], kinds["wrapped_row"] = wrapped, f.wrapped_row(wrapped)
     kinds["trough"] = [f.trough(True), one := f.trough(False), one]
-    for number, slope in enumerate(SLOPES):
+    for number, slope in enumerate(COARSE):
         kinds[f"wheat_{slope}"] = [leaning(one, slope) for one in f.wheat(301 + number)]
     print("KIT fields", {name: [len(t[1]) for t in three] for name, three in kinds.items()}, flush=True)
     return kinds

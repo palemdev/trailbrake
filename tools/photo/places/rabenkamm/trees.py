@@ -7,8 +7,8 @@ KITS = ("trees", "slopes")
 
 # In m of the lap: where firs and pines stand, on top of the banks.
 CONIFERS = (3735, 4000)
-# And only so far behind the wall, in m: those at the edge throw the most shadows on the road, and nobody sees those behind the bank's top.
-ROWS = (4, 25)
+# And only from so far behind the wall on the right and on the left, and up to so far, in m: those at the right edge throw the most shadows on the road, and nobody sees those behind the bank's top.
+ROWS = (12, 4, 25)
 # How much room a crown takes, in m from its stem.
 ROOM = {"slopes/oak_a": 6.6, "slopes/oak_b": 5.4, "slopes/oak_c": 4.4, "slopes/oak_d": 5.0, "slopes/oak_e": 5.4, "slopes/birch_": 2.6, "slopes/young_": 1.7, "slopes/bramble_": 1.7, "trees/fir_": 2.5, "trees/pine_": 3.0}
 # By themselves, on the ridge and by the smithy: m of the lap, side, m behind the wall, and what stands there: a shape, m along the wall and away from it, its size.
@@ -73,8 +73,8 @@ def place(land):
     at = land.at[land.cell_of(old)]
     old, at = old[free(old, 4)], at[free(old, 4)]
     conifers = (at >= CONIFERS[0]) & (at < CONIFERS[1])
-    behind = land.past_walls(old)[0]
-    stays = ~conifers | (behind > ROWS[0]) & (behind < ROWS[1])
+    behind, _, is_left = land.past_walls(old)
+    stays = ~conifers | (behind > np.where(is_left, ROWS[1], ROWS[0])) & (behind < ROWS[2])
     old, at, conifers = old[stays], at[stays], conifers[stays]
 
     # Stands of one kind, mixed where they meet. Whoever has too little room goes, or is a slender one.

@@ -1,6 +1,6 @@
 # The Rabenkamm and the Möwenkai like a photo
 
-Status: a plan of 2026-12-30, which the owner asked for. The owner answered all four questions of section 9 on that day, and asked for more agents and more assets, all made by ourselves. This version has both. Steps 1 and 2 are built, and section 10 says how it turned out. It is not in `main` yet. It continues [PHOTO-TRACK.md](PHOTO-TRACK.md), which made the first track, and stands on the branch `photo-tracks`, made from `photo-track-plan` at 62e8e9a0, whose look the owner approved.
+Status: a plan of 2026-12-30, which the owner asked for. The owner answered all four questions of section 9 on that day, and asked for more agents and more assets, all made by ourselves. This version has both. Steps 1 and 2 are built, and section 10 says how it turned out. It is in `main`, and released on 2026-12-30 with `ea2877f0`. It continues [PHOTO-TRACK.md](PHOTO-TRACK.md), which made the first track, and was built on the branch `photo-tracks`, made from `photo-track-plan` at 62e8e9a0, whose look the owner approved.
 
 ## Overview
 
@@ -218,4 +218,4 @@ All 30 groups are done, on the afternoon of 2026-12-30. [FORMATS.md](../tools/ph
 - **The download grows.** Compressed, the Rabenkamm takes about 70 MB, the Möwenkai 50 and the surfaces that both share 57. With the first track's files, the zip for Windows has about 280 MB instead of 106. The owner agreed to that on 2026-12-30, in the one download that everybody gets. More than that needs a new answer.
 - **Braking boards** must be as easy to see as at High. `lib/boards.py` finds them in the track, and people, tall grass and meadows keep out of the lines to them. Two on the Rabenkamm are still a little worse, by 6 points at 1175 m because of the lawn on a crest, and by 4 at 4020 m because of the rock. Six on the Möwenkai are worse by about 1.
 - **Not done:** the first track gets none of the new barriers, stands, people or vehicles until the owner says so. A small spot at the edge of a stand's roof on the Rabenkamm flickers.
-- **At the release,** `website/pages/index.html` still says that Photo is for the first track. The text in [ITCH.md](ITCH.md) is ready, and goes onto the page after the release, with the owner's yes.
+- **Released** on 2026-12-30 with `ea2877f0`. The itch.io page and the website tell of Photo on all three tracks.

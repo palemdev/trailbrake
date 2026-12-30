@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "sights",
+    # For the constants.
+    const_eval = True,
+    deps = [
+        "//game/photo",
+        "//game/view",
+        "//sim/math",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":sights",
+    proved = False,
+)

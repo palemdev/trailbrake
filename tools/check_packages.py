@@ -86,6 +86,8 @@ RULES = [
     # Smoke, dust and marks, from what the picture knows of each car.
     ("game/effects", ("types", *LOWEST)),
     ("game/photo", ("types", *LOWEST)),
+    # The fixed places that `--looks` draws.
+    ("game/sights", ("game/photo", "game/view", "types", *LOWEST)),
     ("game/view", ("game/day", "game/effects", "types", *LOWEST)),
     ("game/session", ("sim", "types", "game/input", "game/wheel", "net")),
     ("game/laps/head", ("game/store", "sim/timing", "types", "text", *LOWEST)),

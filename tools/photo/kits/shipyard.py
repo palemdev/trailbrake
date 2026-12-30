@@ -270,15 +270,16 @@ class Yard(Solids):
         """A profile, given counterclockwise as (across, up), drawn from a to b."""
         a, b, up = np.asarray(a, float), np.asarray(b, float), np.asarray(up, float)
         along = unit(b - a)
+        # One that stands has its upper side to +y.
+        up = np.array([0, 1.0, 0]) if abs(along @ up) > 0.95 else up
         side = unit(np.cross(up, along))
         up = np.cross(along, side)
         p = np.array([side * x + up * z for x, z in profile])
         n, out = len(p), []
         for i in range(n):
             j = (i + 1) % n
-            out.append(self.face([a + p[i], b + p[i], b + p[j], a + p[j]], sheet, colour, sees=0.8))
+            out.append(self.face([a + p[j], b + p[j], b + p[i], a + p[i]], sheet, colour, sees=0.8))
         if ends:
-            # Ends of I-beams aren't convex: the triangles are cut by who calls, as boxes.
             out += [self.face((a + p)[::-1], sheet, colour, sees=0.75), self.face(b + p, sheet, colour, sees=0.75)]
         return out
 
@@ -343,7 +344,7 @@ class Yard(Solids):
                     out += self.bar(a + (0, side, 0), b + (0, side, 0), 0.025, 4 - level, self.steel, self.some(zinc))
                 for s in np.linspace(0.05, 0.95, 9) if level == 0 else ():
                     out += self.bar(a + (b - a) * s - (0, 0.2, 0), a + (b - a) * s + (0, 0.2, 0), 0.014, 3, self.steel, self.some(zinc))
-        for number, z in enumerate(np.arange(0.1, 13, 4)):
+        for number, z in enumerate(np.arange(0.1, 10, 4)):
             for bay in (0, 3) if level < 2 else (0,):
                 a, b = (x[bay], x[bay + 1]) if (number + bay) % 2 else (x[bay + 1], x[bay])
                 out += self.bar((a, y[0] - 0.05, z), (b, y[0] - 0.05, z + 4), thick, sides, self.steel, self.some(zinc))
@@ -372,7 +373,7 @@ class Yard(Solids):
                 continue
             for i in range(2):
                 out += self.box((x - 0.37 + 0.38 * i, x - 0.02 + 0.38 * i), (-0.62, 0.62), (0.55, 0.84), self.beams, self.some("timber_beam"), turn=q, about=(x, 0))
-            out += self.box((x - 0.34, x + 0.34), (-0.5, 0.5), (0.84, 1.12), self.beams, self.some("planks_raw", 0.8, 1.0), turn=-q, about=(x, 0))
+            out += self.box((x - 0.34, x + 0.34), (-0.5, 0.5), (0.84, 1.12), self.beams, self.some("planks_raw", 0.6, 0.8), turn=-q, about=(x, 0))
         return together(out)
 
     def baulks(self, level):
@@ -552,9 +553,12 @@ class Yard(Solids):
                     deep = along * np.sin(slope[i]) + side * thick[i] / 2 * (1 - s**2) + 0.18 * share[i]
                     q = begin + round_it / r[i]
                     grid[i] = np.column_stack([r[i] * np.cos(q), deep - 0.05, middle + r[i] * np.sin(q)])
-                face = self.net(grid, self.smooth, bronze * self.k.rng.uniform(0.92, 1.06), 0.8)
-                # The side with the higher y looks there.
-                out += face if face[0][0][:, 6].mean() * side > 0 else self.net(grid[:, ::-1], self.smooth, bronze, 0.8)
+                c, t = self.net(grid, self.smooth, bronze * self.k.rng.uniform(0.95, 1.05), 0.8)[0]
+                # The side with the higher y looks there. Both have the same diagonals, or they would cut each other.
+                if c[:, 6].mean() * side < 0:
+                    c[:, 5:8] *= -1
+                    t = t[:, ::-1]
+                out.append((c, t))
         steel = self.c("steel_blue_pale", 0.7)
         out += self.bar((0, -1.35, middle), (0, 1.35, middle), 0.15, (12, 8, 5)[level], self.rust, self.c("rust_dark"), True)
         for y in (-1.15, 1.15):
@@ -710,7 +714,7 @@ class Yard(Solids):
     def bottles(self, level):
         """Two dozen of them in a cage with a roof, 2.6 m wide."""
         out, frame = [], self.c("steel_grey", 0.7)
-        kinds = (("steel_grey", "steel_white"), ("steel_oxide", "steel_oxide"), ("steel_green", "steel_grey"), ("steel_grey", "steel_green"))
+        kinds = (("steel_grey", "galvanised"), ("steel_oxide", "steel_oxide"), ("steel_green", "steel_grey"), ("steel_grey", "steel_green"))
         for i in range((10, 10, 5)[level]):
             for j in range((2, 1, 1)[level]):
                 wide = 0.24 if level < 2 else 0.48
@@ -802,10 +806,11 @@ class Yard(Solids):
         for y in (-0.85, 0.85):
             c = [(a[0], y, 0.12), (a[1], y, 0.12), (b[1], y, 1.35), (b[0], y, 1.35)]
             out.append(self.face(c if y < 0 else [c[1], c[0], c[3], c[2]], self.chipped, coat))
+            c = [(px, y * 0.96, pz) for px, _, pz in c]
             out.append(self.face([c[1], c[0], c[3], c[2]] if y < 0 else c, self.rust, self.c("rust_dark"), sees=0.4))
         for s, order in ((0, (1, -1)), (1, (-1, 1))):
             c = [(a[s], order[0] * 0.85, 0.12), (a[s], order[1] * 0.85, 0.12), (b[s], order[1] * 0.85, 1.35), (b[s], order[0] * 0.85, 1.35)]
-            out += [self.face(c, self.chipped, coat), self.face([c[1], c[0], c[3], c[2]], self.rust, self.c("rust_dark"), sees=0.4)]
+            out += [self.face(c, self.chipped, coat), self.face([(px * 0.98, py, pz) for px, py, pz in (c[1], c[0], c[3], c[2])], self.rust, self.c("rust_dark"), sees=0.4)]
         for y in (-0.88, 0.88):
             out += self.box((-1.74, 1.74), (y - 0.04, y + 0.04), (1.29, 1.39), self.chipped, coat, sees=0.9)
             for x in (-0.6, 0.6) if level < 2 else ():
@@ -914,7 +919,6 @@ def make(k):
         ("plates_a", m.plates), ("plates_b", m.plates, 14, 5.2, 1.8), ("rack", m.rack), ("sections", m.sections), ("block", m.block), ("panel", m.panel),
         ("propeller", m.propeller), ("anchor", m.anchor), ("chain", m.chain), ("welding", m.welding), ("bottles", m.bottles), ("trolley", m.trolley), ("bench", m.bench),
         ("drums", m.drums), ("skip", m.skip), ("barriers", m.barriers), ("barriers_red", m.barriers, "red"), ("crane", m.crane), ("cabin", m.cabin), ("cabin_green", m.cabin, "steel_green"),
-        ("store", m.cabin, "steel_red", 12.15, False), ("store_blue", m.cabin, "steel_blue", 12.15, False),
     ):
         kinds[name] = three(what, *rest)
     for name, wide, deep in (("rust", 6, 6), ("plates", 8, 7), ("work", 5, 5), ("oil", 4.6, 6)):

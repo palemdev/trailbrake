@@ -1346,3 +1346,38 @@ def watchers(land, names, stretches):
 def one_by_one(land, places):
     """Name, distance, side, how far behind the wall, and turn."""
     return [stand(land, *one) for one in places]
+
+
+def clear_of(rows, places, near=0.95):
+    """Without those who would stand in one of these places."""
+    from scipy.spatial import cKDTree
+
+    return rows[cKDTree(places).query(rows[:, 1:3])[0] > near]
+
+
+# Who sits down on a bench. They sit 0.42 m high, with room for a back 0.19 m behind their middle.
+ON_BENCHES = ("sits_lap", "sits_crossed", "sits_films", "sits_drinks", "sits_talks", "sits_sunhat")
+
+
+def on_benches(land, benches, share):
+    """Alone or as pairs on some of these benches: where the middle of each is, how it is turned in rad, half of its length, its
+    height, how much nicer it is there than elsewhere, and whether it has a back. One looks to a bench's -y, and to both sides of one
+    without a back."""
+    rng, out = land.rng, []
+    likes = np.array([one[4] for one in benches], float)
+    chosen = rng.choice(len(benches), round(share * len(benches)), replace=False, p=likes / likes.sum())
+    deck = []
+    for i, number in enumerate(sorted(chosen)):
+        xy, turn, half, high, _, has_back = benches[number]
+        # Every other bench has a pair.
+        middle = rng.uniform(-0.06, 0.06)
+        places = (middle - 0.36, middle + 0.36) if i % 2 else (rng.choice((-1, 1)) * rng.uniform(0.15, half - 0.40),)
+        for x in places:
+            deck = deck or list(rng.permutation(ON_BENCHES))
+            y = 0.0 if has_back else -0.04
+            at = np.asarray(xy) + (np.cos(turn) * x - np.sin(turn) * y, np.sin(turn) * x + np.cos(turn) * y)
+            # A little lower than the seat, so that the feet are still on the ground.
+            row = land.rows(land.kind(f"people/{deck.pop()}"), [at], turn=turn + np.radians(rng.uniform(-6, 6)), bright=(0.95, 1.05))
+            row[:, 3] = land.height(np.asarray(xy))[0] + high - 0.42 - 0.012
+            out.append(row)
+    return np.concatenate(out)

@@ -1,5 +1,8 @@
 """People at the Möwenkai: the crowd in the stand at the quay, marshals and photographers at the corners, and who lives there or visits."""
-from kits.people import in_stand, one_by_one, strollers, watchers
+import numpy as np
+
+from kits.people import clear_of, in_stand, on_benches, one_by_one, strollers, watchers
+from places.moewenkai import street
 
 KITS = ("people",)
 PASSERS = ("passer_dress", "passer_pockets", "passer_pack", "passer_lady", "passer_talks", "stands_cap", "stands_cup", "stands_old", "stands_shades", "stands_phone")
@@ -16,9 +19,25 @@ STROLLERS = [(225, 640, 1, 0.8, 3.4, 11), (225, 495, -1, 0.8, 3.4, 13), (690, 87
              (1870, 2205, -1, 0.8, 3.8, 14), (2742, 2792, 1, 0.8, 4.2, 9), (2742, 2945, -1, 0.7, 2.9, 10), (3275, 3445, 1, 2.0, 9.0, 9)]
 
 
+def benches(land, every):
+    """Those of the street's furniture, wherever it stands: by the sea, the quay and the market one likes to sit most, where they are
+    turned away from the road, and at the front of a house least."""
+    out = []
+    for i, (d, side, back, turn, name) in enumerate(every):
+        if name.startswith("bench"):
+            at, along, _ = street.at(land, d, side, back)
+            has_back = name != "bench_quay"
+            likes = 0.35 if i >= len(street.FREE) else 2.0 if abs(turn) > 90 else 1.0
+            out.append((at, np.arctan2(along[1], along[0]) + np.radians(turn), 0.9 if has_back else 1.2, 0.45 if has_back else 0.46, likes, has_back))
+    return out
+
+
 def place(land):
     crowd = in_stand(land, "promenade", 3123.9, 140, 1, 14)
     kinds = ("marshal_bottle", "marshal_radio", "marshal_waits")
     marshals = [(kinds[(i + one) % 3], d + 1.0 * one, side, 0.9 + 0.2 * one, (-18, 14)[one]) for i, (d, side) in enumerate(MARSHALS) for one in (0, 1)]
     some = watchers(land, WATCHERS, [(1062, 1090, 1, 0.9, 3.0, 9), (2405, 2430, 1, 0.9, 3.5, 8), (3084, 3118, 1, 1.0, 5.0, 18), (218, 238, 1, 0.8, 3.0, 8), (1512, 1528, 1, 0.8, 3.0, 6)])
-    return [crowd] + one_by_one(land, marshals + PHOTOGRAPHERS + TEAMS) + [land.fitting(some), land.fitting(strollers(land, PASSERS, STROLLERS))]
+    every = street.things(land)
+    furniture = np.array([street.at(land, *one[:3])[0] for one in every])
+    walkers = [clear_of(land.fitting(one), furniture) for one in (some, strollers(land, PASSERS, STROLLERS))]
+    return [crowd] + one_by_one(land, marshals + PHOTOGRAPHERS + TEAMS) + walkers + [on_benches(land, benches(land, every), 1 / 3)]

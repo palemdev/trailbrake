@@ -202,13 +202,26 @@ vec3 hazy(vec3 direction) {
     return sky(vec3(direction.xy, 0.0));
 }
 
+#ifdef PHOTO
+// What the sun lights across the street and on the ground throws some of that back into the shade: warm, on whatever looks away
+// from the sun. The first track goes without, whose look is done.
+vec3 thrown_into_shade(vec3 normal) {
+    if (frame.place.w <= 0.0) {
+        return vec3(0.0);
+    }
+    vec2 sun = frame.sun.xy / max(length(frame.sun.xy), 1e-3);
+    float across = max(0.35 * length(normal.xy) - 0.65 * dot(normal.xy, sun), 0.0), below = 0.5 * max(-normal.z, 0.0);
+    return frame.sunlight.rgb * vec3(0.120, 0.100, 0.078) * (across + below);
+}
+#endif
+
 // What a dull surface with this normal gets from everywhere but the sun.
 vec3 around(vec3 normal) {
 #ifdef PHOTO
     if (has_photo()) {
         vec3 seen = photographed(normal, 1.0);
         // In the photograph there is a meadow below. Here most of it is road and concrete, whose light is grey.
-        return mix(seen, dot(seen, vec3(0.30, 0.59, 0.11)) * vec3(1.02, 1.0, 0.95), 0.75 * smoothstep(0.1, 0.9, -normal.z));
+        return mix(seen, dot(seen, vec3(0.30, 0.59, 0.11)) * vec3(1.02, 1.0, 0.95), 0.75 * smoothstep(0.1, 0.9, -normal.z)) + thrown_into_shade(normal);
     }
 #endif
     return mix(frame.from_below.rgb, frame.from_above.rgb, 0.5 + 0.5 * normal.z);

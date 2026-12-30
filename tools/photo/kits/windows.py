@@ -6,7 +6,7 @@ shutters before it are real. From afar a window is that same picture as a card, 
 Names are SIZE_LOOK_ROWS_VARIANT, such as `town_green_3_a`. SIZES, LOOKS and DOORS below have the parts, and places/moewenkai/windows.py
 chooses by the size of the old ones. `band` and `bay` are parts of long strips of glass, set beside each other. A column's foot is the middle of its lowest window's lower edge, on the wall's face at y = 0.
 
-In the sheets, alpha 1 is what is solid and GLASS a pane, so that a shader can let it mirror the sky.
+In the sheets, alpha 1 is what is solid and GLASS a pane, which mirrors the sky.
 """
 import numpy as np
 
@@ -14,6 +14,7 @@ from lib.files import SIDE
 from lib.shapes import coded, shape, together, unit
 from lib.solids import Solids
 
+GLASS_SHEETS = (0, 1, 2, 3)  # those with panes
 GLASS = 0.75
 FINE = 2  # pixels painted for each one of a sheet, along both sides
 
@@ -383,6 +384,7 @@ SIZES = {
     "back": ("town", 0.92, 1.30, 3.0, 4),
     "city": ("high", 1.12, 2.15, 3.5, 4),
     "cityside": ("high", 1.00, 1.80, 3.5, 4),
+    "slim": ("high", 0.66, 1.90, 3.5, 4),
     "store": ("large", 0.84, 1.05, 2.9, 4),
     "villa": ("high", 1.04, 2.20, 3.3, 3),
     "villaside": ("town", 1.00, 1.60, 3.3, 3),
@@ -392,7 +394,7 @@ SIZES = {
 }
 LOOKS = {
     "town": ("plaster", "stone", "timber", "green", "red", "blue", "brown"), "side": ("plaster", "timber"), "back": ("bare",),
-    "city": ("cornice",), "cityside": ("stone",), "store": ("brick",), "villa": ("sea", "green", "red", "wood"), "villaside": ("wood",), "loft": ("iron",), "band": ("iron",), "bay": ("iron",),
+    "city": ("cornice",), "cityside": ("stone",), "slim": ("stone",), "store": ("brick",), "villa": ("sea", "green", "red", "wood"), "villaside": ("wood",), "loft": ("iron",), "band": ("iron",), "bay": ("iron",),
 }
 SHUTTERS = {"green": "wood_green", "red": "wood_red", "blue": "wood_blue", "brown": "door_brown", "sea": "wood_blue"}
 # A door is a painter's number, its paint, how wide and high it is, and how high the light above it.
@@ -594,7 +596,7 @@ def make(k):
                 for v in range(2 if rows == 1 and name in ("town", "side", "city", "store", "loft") or rows == 2 and name in ("town", "city") else 1):
                     seed = 7 * number + 3 * rows + 5 * v
                     # Windows above each other have different cells, of one row of the sheet or of two like it.
-                    if name in ("city", "cityside"):
+                    if name in ("city", "cityside", "slim"):
                         row = (seed % 2) * 6
                         cells = [row + (seed + 5 * i) % 6 for i in range(rows)]
                     elif name == "villa":

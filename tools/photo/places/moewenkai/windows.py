@@ -8,13 +8,13 @@ KITS = ("windows",)
 STANDS_IN = {"windows/*": "windows"}
 
 # How wide and high the kit's windows are, and from one row to the next.
-SIZES = {"town": (1.00, 1.45, 3.0, 4), "side": (0.84, 1.25, 3.0, 4), "back": (0.92, 1.30, 3.0, 4), "city": (1.12, 2.15, 3.5, 4), "cityside": (1.00, 1.80, 3.5, 4),
+SIZES = {"town": (1.00, 1.45, 3.0, 4), "side": (0.84, 1.25, 3.0, 4), "back": (0.92, 1.30, 3.0, 4), "city": (1.12, 2.15, 3.5, 4), "cityside": (1.00, 1.80, 3.5, 4), "slim": (0.66, 1.90, 3.5, 4),
          "store": (0.84, 1.05, 2.9, 4), "villa": (1.04, 2.20, 3.3, 3), "villaside": (1.00, 1.60, 3.3, 3), "loft": (2.30, 2.35, 3.3, 1)}
 # The colours that game/scenery gives doors, and shutters 1.5 times as bright, and what the kit has for them.
 PAINTS = {"green": (0.045, 0.110, 0.075), "red": (0.125, 0.040, 0.030), "blue": (0.030, 0.065, 0.125), "brown": (0.110, 0.066, 0.036)}
 DOORS = {"green": ("door_green", "door_old"), "red": ("door_red",), "blue": ("door_blue",), "brown": ("door_oak", "door_brown")}
 STRIP = 1.60  # m of a strip of glass in one shape
-BEYOND = 0.13  # rows may differ by so many m from the kit's
+BEYOND = 0.25  # rows may differ by so many m from the kit's
 
 
 def paint_of(colour):
@@ -40,7 +40,7 @@ def look_of(name, paint, style, chance):
         return "timber" if style == "timbered" else "plaster"
     if name == "villa":
         return {None: "wood", "blue": "sea", "brown": "red"}.get(paint, paint)
-    return {"back": "bare", "city": "cornice", "cityside": "stone", "store": "brick", "villaside": "wood", "loft": "iron"}[name]
+    return {"back": "bare", "city": "cornice", "cityside": "stone", "slim": "stone", "store": "brick", "villaside": "wood", "loft": "iron"}[name]
 
 
 def is_covered(houses, at, out, own):
@@ -51,8 +51,17 @@ def is_covered(houses, at, out, own):
     return bool(((houses["house"] != own) & (behind > 0) & (behind < deep) & (aside < wide / 2) & (at[2] < houses["foot"][:, 2] + high)).any())
 
 
+def each_once(old):
+    """The game has a detailed front and a plain one of many houses, so their windows are in the list twice. The one whose shutters' colour is known stays."""
+    known = np.isfinite(old["colour"]).all(1)
+    order = np.lexsort((-old["size"][:, 2], ~known))
+    where = np.column_stack([np.round(old["foot"], 2), np.round(old["out"][:, :2], 1), np.unique(old["kind"], return_inverse=True)[1]])
+    _, first = np.unique(where[order], axis=0, return_index=True)
+    return old[np.sort(order[first])]
+
+
 def place(land):
-    old, houses = land.old("windows"), land.old("houses")
+    old, houses = each_once(land.old("windows")), land.old("houses")
     style = dict(zip(houses["house"].tolist(), houses["kind"].tolist()))
     rows = []
 

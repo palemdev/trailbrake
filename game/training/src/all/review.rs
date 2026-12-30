@@ -17,6 +17,8 @@ const TAIL: f64 = 15.0;
 const LEAST_PART: f64 = 5.0;
 /// Less than this isn't worth a word, in ticks.
 const LITTLE: f64 = 30.0;
+/// The page shows hundredths of a second, in ticks.
+const LEAST_SHOWN: f64 = 10.0;
 
 /// From the end of the corner before it to its own.
 #[derive(Clone, Debug, PartialEq)]
@@ -255,7 +257,7 @@ impl Review {
         lost.sort_by(|one, other| other.1.total_cmp(&one.1));
         let Some(&(worst, most)) = lost.first() else { return String::new() };
         if most < LITTLE {
-            return format!("You are nowhere slower than {them}.");
+            return if most < 0.5 * LEAST_SHOWN { format!("You are nowhere slower than {them}.") } else { format!("You lost hardly any time to {them}.") };
         }
         let is_one = self.parts.len() == 1;
         let at = if is_one { String::new() } else { format!(" at {}", worst.name) };
@@ -371,6 +373,8 @@ mod tests {
         later.parts[0].drives = later.parts[1].drives.map(|(own, first)| (Stretch { ticks: 5400.0, ..own }, first));
         assert!(later.sentence(false).ends_with("at A: 0.40 s. You were down to 72 km/h, and the computer to 108 km/h."));
         assert_eq!(of(30.0, [same, same]), "You are nowhere slower than the computer.");
+        // The table beside it has 0.01 s then.
+        assert_eq!(of(30.0, [[(5010.0, 40.0), (5000.0, 40.0)], same]), "You lost hardly any time to the computer.");
         let failed = review(outcome(3, End::Failed(Reason::OffTrack), 100, 30.0), first, [same, same]);
         assert!(failed.sentence(false).starts_with("Off the track. You didn't get to the end"));
     }

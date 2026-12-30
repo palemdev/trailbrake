@@ -70,7 +70,7 @@ The Falkenbruchring took 2.5 to 4.6 ms at such places, with everything in it.
 | **Vines** | **None.** Leaves from other scans, on stems and wires of our own. |
 
 - **Each agent notes where a scan is from,** with address and SHA-256, in one list.
-- **All of it stays outside the repository,** as decided for the first track. A track takes up to about 180 MB on the disk, where the first one takes about 100, and all share the sky. "Photo" would have to be a separate download, which is a question for a release and not for now.
+- **All of it stays outside the repository,** as decided for the first track. A track takes up to about 180 MB on the disk, where the first one takes about 100, and all share the sky. The owner decided on 2026-12-30 that the first track's files go into the one download, whose limit may grow for them. How large it gets with all three tracks is measured in step 3 and shown to the owner before the merge.
 
 ## 4. Who does what
 

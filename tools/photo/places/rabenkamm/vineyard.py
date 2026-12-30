@@ -4,6 +4,7 @@ from scipy.ndimage import gaussian_filter1d
 
 KITS = ("vineyard",)
 LONG, PATH = 5.0, 0.98  # as in kits/vineyard.py
+OFTEN = {"a": 0.29, "b": 0.27, "c": 0.24, "d": 0.14, "e": 0.06}
 BACK = 2.5  # m from the rail to a wall's face, which leaves 1.5 m of verge before it and the vines' first posts behind its path
 
 # Walls: from and to in m along the track, and the side. Each ends in stones. Where there are steps, and where a name is let in.
@@ -63,11 +64,12 @@ def walls(land):
         for i, (one, two, middle) in enumerate(zip(corners[:-1], corners[1:], middles)):
             way = two - one
             turn, slope = np.arctan2(way[1], way[0]), 100 * way[2] / LONG
-            kind = special.get(i)
-            while kind is None:
-                kind = "c" if i in named else str(land.rng.choice(["a", "b", "c", "d", "e"], p=(0.29, 0.27, 0.24, 0.14, 0.06)))
-                if kind in before or abs(nearest(made[kind], slope) - slope) > 1.3:
-                    kind = None if i not in named else "a"
+            kind = special.get(i) or ("c" if i in named else None)
+            if kind is None:
+                # Not the same twice in a row, and of those that fit this slope rather one that wasn't there lately.
+                fit = [one for one in "abcde" if one != before[-1] and abs(nearest(made[one], slope) - slope) <= 1.3] or ["a" if before[-1] != "a" else "b"]
+                share = np.array([OFTEN[one] * (0.25 if one in before else 1) for one in fit])
+                kind = str(land.rng.choice(fit, p=share / share.sum()))
             before = [*before[-1:], kind]
             row(made[kind][nearest(made[kind], slope)], middle[:2], middle[2], turn)
             back = np.array([-np.sin(turn), np.cos(turn)])
@@ -106,7 +108,7 @@ def hut(land):
     turn = np.arctan2(way[1], way[0])
     level = land.height([foot])[0] + 1.35
     return np.array([(land.kind("vineyard/" + name), *(foot + way * x + away * y), level + up, turn + np.radians(more), 1.0, 1.0, 0)
-                     for name, x, y, up, more in (("hut", 0, 0, 0), ("crates_a", -3.4, 2.35, 0, 4), ("crates_b", 3.6, 1.5, 0, -12), ("cart", -3.6, 0.95, 0.0, 172))])
+                     for name, x, y, up, more in (("hut", 0, 0, 0, 0), ("crates_a", -3.4, 2.35, 0, 4), ("crates_b", 3.6, 1.5, 0, -12), ("cart", -3.6, 0.95, 0.0, 172))])
 
 
 def clear(land):

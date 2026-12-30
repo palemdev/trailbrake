@@ -16,7 +16,7 @@ plan 1-early roadster Early 30
 # exercise the first time, and to the next one of its set once the player has seen the agent's page. In its first 0.3 s it takes no key.
 # Before each new exercise the car waits too, beside what to do in it, and Enter starts. Escape does nothing there.
 # The agent hears of a review as the attempt ends, and the page opens 1.5 s later.
-{ taps $(rows drive multiplayer 2500) 2650:key:81 2800:key:40 3500:key:40 5700:key:40 6400:key:40 6900:key:40 7300:key:41 7600:key:40 9800:key:40; echo "2400 until 3 0"; echo "3600 until 0 0"; echo "6500 until 1 0"; echo "7700 until 2 0"; } > "$out/agent.hands"
+{ taps $(rows drive multiplayer 2500) 2650:key:81 2800:key:40 3500:key:40 5700:key:40 6400:key:40 6900:key:40 7500:key:41 7900:key:40 9800:key:40; echo "2400 until 3 0"; echo "3600 until 0 0"; echo "6500 until 1 0"; echo "6600 until 5 0"; echo "7000 until 4 0"; echo "8000 until 2 0"; } > "$out/agent.hands"
 handed agent --recordings "$out/recordings"
 becomes 1-early missed
 grep -q "^agent = on" "$box/game.txt" || late "the game doesn't say what it is doing"
@@ -35,6 +35,16 @@ await agent "^Exercise: attempt 1 "
 mkdir -p "$out/agent-content/tracks" "$out/agent-content/cars"
 cp "$out/near.track" "$out/agent-content/tracks/near.track"
 cp content/cars/roadster.car "$out/agent-content/cars/"
+# On a busy PC the next exercise of the set, and the page before it, may be there only after the times above. Without the one, Enter would
+# lead to another attempt, and without the other, Escape would open the pause.
+goes_on_at() { # NUMBER TEXT TIMES
+    for _ in $(seq 300); do
+        [ "$(grep -c "$2" "$out/agent")" -lt "$3" ] || { touch "$out/agent.hands.go$1"; return 0; }
+        sleep 0.1
+    done
+}
+goes_on_at 5 "^The next start is ready" 1 &
+goes_on_at 4 "^Exercise: what to do in 2 of 2" 1 &
 second=$(game/check/agent.py "$PWD/bazel-bin/agent/agent" "$out/agent-content" "$player" "$out/agent.hands.go") || late "$second"
 becomes "$second" running
 plan 6-late roadster "Too late" 30

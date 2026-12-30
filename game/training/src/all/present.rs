@@ -236,6 +236,7 @@ impl Trainer {
         let Some(lesson) = starts.first().cloned() else { return };
         // The attempts of a plan have numbers of their own, by which the agent knows them.
         let follows = if self.agent.present().is_some() { Follows::CountsOn } else { Follows::Anew };
+        host.log("The next start is ready");
         let lesson = self.number(lesson.following(follows), Coming::Step { step, starts });
         host.practise_next(lesson);
     }

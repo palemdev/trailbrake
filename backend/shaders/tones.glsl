@@ -39,6 +39,7 @@ vec3 dithered(vec3 colour, vec2 pixel) {
     return max(colour + noise * 2.0 * sqrt(colour) / 255.0, vec3(0.0));
 }
 
+#ifdef PHOTO
 // ---- A photograph's tones ---------------------------------------------------------------------
 //
 // AgX by Troy Sobotka with the look "Punchy", as Blender has it, in which the target pictures were made. The curve is Benjamin
@@ -59,5 +60,6 @@ vec3 as_photo(vec3 light) {
     x = max(mix(vec3(dot(x, vec3(0.2126, 0.7152, 0.0722))), x, 1.12), vec3(0.0));
     return pow(clamp(BACK * x, 0.0, 1.0), vec3(2.2));
 }
+#endif
 
 #endif

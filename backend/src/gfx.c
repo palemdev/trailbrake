@@ -64,7 +64,7 @@ void tb_gfx_shutdown(void) {
             // Nothing may be freed while the GPU uses it, and vkDeviceWaitIdle could block for ever.
             // The process is about to end, and the driver cleans up then.
             tb_log("the GPU is stuck, so its objects are left to the driver");
-            tb_gfx_photo_settle(); // its thread reads what goes now
+            tb_gfx_photo_abandon(); // its thread reads what goes now
             tb_gfx = (TbGfx){0};
             return;
         }

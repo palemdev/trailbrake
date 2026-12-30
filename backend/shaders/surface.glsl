@@ -7,6 +7,9 @@ layout(location = 4) flat in float solid; // of leaves: the share of a pixel tha
 layout(location = 5) in vec2 on_sheet;
 layout(location = 6) flat in uint sheet; // or the second material
 layout(location = 7) in float over; // how much of that there is
+#ifdef PHOTO
+layout(location = 8) flat in vec3 facet; // the normal, the same for a whole triangle
+#endif
 layout(location = 0) out vec4 out_colour;
 
 // Whatever glows further away than this, in m, is a hill or a forest at the horizon.
@@ -14,6 +17,7 @@ const float LAND = 1500.0;
 
 #ifdef PHOTO
 #include "ground.glsl"
+#include "walls.glsl"
 #endif
 
 layout(constant_id = 0) const int KIND = 0; // 0 is solid, 1 a ghost, 2 glass, 3 leaves
@@ -140,8 +144,8 @@ void main() {
     if (KIND == 3 && !is_pond) {
 #ifdef PHOTO
         vec4 seen = sheet < PLANTS ? texture(sheets, vec3(on_sheet, sheet)) : texture(plants, vec3(on_sheet, sheet - PLANTS));
-        // The ground's sheets have its height there.
-        seen.a = sheet >= PLANTS && sheet < PLANTS + GROUND_SHEETS ? 1.0 : seen.a;
+        // Surfaces have their height there.
+        seen.a = is_surface(sheet) ? 1.0 : seen.a;
 #else
         vec4 seen = texture(sheets, vec3(on_sheet, sheet));
 #endif
@@ -194,6 +198,16 @@ void main() {
             // It mirrors the forest round it more than the sky.
             light *= vec3(0.42, 0.50, 0.42);
         }
+#ifdef PHOTO
+    } else if (KIND == 3 && material != TB_MATERIAL_LEAVES && frame.place.w > 0.0 && is_surface(sheet) && sheet >= PLANTS + TB_SCAN_FIRST) {
+        uint scan = sheet - PLANTS;
+        Look look = lay_surface(scan, on_sheet, to_right, to_below, road_right, road_below, pixel, normal);
+        float sun = sunny(place, normal, dot(normal, frame.sun.xyz), 2);
+        Surface it = Surface(normal, -direction, own, clamp(colour.a, 0.0, 1.0), sun, look, dot(across, across) + dot(down, down));
+        light = scan == TB_SCAN_GLASS ? pane(it) : lit(it);
+        light = mix(hazy(direction), light + by_lamp(own) * lamplight(place, normal, 1.0), exp(-far * frame.sun.w));
+        of_sky *= exp(-far * frame.sun.w);
+#endif
     } else if (KIND == 3) {
 #ifdef PHOTO
         shines_through = material == TB_MATERIAL_LEAVES ? 0.38 : 0.0;
@@ -207,10 +221,21 @@ void main() {
         uint kind = min(material, uint(TB_MATERIAL_COUNT - 1));
         Look look = look_of(kind);
         vec3 at = place + frame.eye.xyz, flat_normal = normal;
+#ifdef PHOTO
+        bool is_scanned = KIND == 0 && has_scan(kind, sheet, over);
+        bool is_pane = is_scanned && sheet == TB_SCAN_GLASS;
+        if (is_pane) {
+            look = Look(scan_of(sheet).rough, 0.0, 1.0, 0.0);
+        } else if (is_scanned) {
+            lay_scan(sheet, place, at, to_right, to_below, facet, pixel, clamp(colour.a, 0.0, 1.0), own, normal, look);
+        } else
+#else
+        const bool is_scanned = false;
+#endif
         if (!woven(kind, at, to_right, to_below, own, normal, look.rough)) {
             own *= speckle(kind, at, pixel);
         }
-        if (KIND == 0) {
+        if (KIND == 0 && !is_scanned) {
             switch (kind) {
 #ifdef PHOTO
                 case TB_MATERIAL_ASPHALT:
@@ -276,7 +301,12 @@ void main() {
         }
         float open = clamp(colour.a, 0.0, 1.0) * beside_cars(place, normal);
         float sun = sunny(place, normal, dot(normal, frame.sun.xyz), int(frame.detail.x));
-        light = lit(Surface(normal, -direction, own, open, sun, look, dot(across, across) + dot(down, down)));
+        Surface it = Surface(normal, -direction, own, open, sun, look, dot(across, across) + dot(down, down));
+#ifdef PHOTO
+        light = is_pane ? pane(it) : lit(it);
+#else
+        light = lit(it);
+#endif
         light += by_lamp(own) * (1.0 - look.metal) * lamplight(place, normal, thrown_back(kind));
         if (KIND == 0 && frame.rain.x > 0.0 && flat_normal.z > 0.8 && (kind == TB_MATERIAL_ASPHALT || kind == TB_MATERIAL_LINE || kind == TB_MATERIAL_KERB
             || kind == TB_MATERIAL_CONCRETE || kind == TB_MATERIAL_PAVING)) {

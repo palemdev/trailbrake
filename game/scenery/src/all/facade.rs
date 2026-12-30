@@ -3,7 +3,7 @@
 use super::blocks;
 use super::build::Builder;
 use super::site::{Body, Site};
-use super::taste::Taste;
+use super::taste::{scanned, Taste};
 use super::town::{House, Style};
 use super::yards;
 use math::{UP, Vec3, blend};
@@ -63,9 +63,14 @@ pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_t
         _ => Finish::new(Material::Concrete, pick(taste.bricks, dice(12))),
     }
     .times(shade);
+    let coat = match coat.material {
+        Material::Plain => scanned(coat, taste.scans.plasters, dice(58)),
+        Material::Concrete => scanned(coat, taste.scans.bricks, dice(58)),
+        _ => coat,
+    };
     let tiles = match style {
         Style::Hall => Finish::new(Material::Steel, [0.20, 0.205, 0.21]),
-        _ => Finish::new(Material::Plain, pick(taste.tiles, dice(13))),
+        _ => scanned(Finish::new(Material::Plain, pick(taste.tiles, dice(13))), taste.scans.tiles, dice(59)),
     };
     let at = |across: f64, up: f64, back: f64| house.at(across, up, back);
     let (half, depth, high, ridge) = (house.half, house.depth, house.high, house.high + house.roof);

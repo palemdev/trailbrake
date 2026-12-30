@@ -51,17 +51,8 @@ def is_covered(houses, at, out, own):
     return bool(((houses["house"] != own) & (behind > 0) & (behind < deep) & (aside < wide / 2) & (at[2] < houses["foot"][:, 2] + high)).any())
 
 
-def each_once(old):
-    """The game has a detailed front and a plain one of many houses, so their windows are in the list twice. The one whose shutters' colour is known stays."""
-    known = np.isfinite(old["colour"]).all(1)
-    order = np.lexsort((-old["size"][:, 2], ~known))
-    where = np.column_stack([np.round(old["foot"], 2), np.round(old["out"][:, :2], 1), np.unique(old["kind"], return_inverse=True)[1]])
-    _, first = np.unique(where[order], axis=0, return_index=True)
-    return old[np.sort(order[first])]
-
-
 def place(land):
-    old, houses = each_once(land.old("windows")), land.old("houses")
+    old, houses = land.old("windows"), land.old("houses")
     style = dict(zip(houses["house"].tolist(), houses["kind"].tolist()))
     rows = []
 

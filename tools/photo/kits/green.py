@@ -314,7 +314,7 @@ class Green(Solids):
         spots, ways, whose = np.concatenate(spots), np.concatenate(ways), np.concatenate(whose)
         deep = np.min(np.linalg.norm((spots[:, None] - middles[None]) / scale, axis=2) / radii + 9.0 * (np.arange(len(middles)) == whose[:, None]), 1)
         keep = (deep > 0.80) | (rng.random(len(spots)) < 0.14)
-        keep &= spots[:, 2] > clear - 0.55
+        keep &= spots[:, 2] > clear - 0.1
         spots, ways, deep = spots[keep], ways[keep], deep[keep]
         middle = np.array([lean[0] / 2, lean[1] / 2, clear + 0.45 * (tall - clear)])
 
@@ -329,12 +329,12 @@ class Green(Solids):
 
         def crown(count, size):
             half = count // 2
-            return [part for i in (0, 1) for part in self.leaves_on(spots, ways, half, size, f"{name[:-2]}_{i + 1}", tints[i], middle, sees, 0.30 if is_plane else 0.42)]
+            return [part for i in (0, 1) for part in self.leaves_on(spots, ways, half, size, f"{name[:-2]}_{i + 1}", tints[i], middle, sees, 0.15 if is_plane else 0.30)]
 
         # The trunk, and limbs from it to the boughs.
         bark = self.far if is_plane else self.k.surface("bark")
         paint = (1.0, 1.0, 1.0) if is_plane else self.k.colour("bark", 0.9)
-        thick = 0.31 if is_plane else 0.23
+        thick = 0.35 if is_plane else 0.26
         bend = rng.normal(0, 0.10, 2)
         top = 0.62 if is_plane else 0.86
         trunk = lambda z: np.array([bend[0] * np.sin(0.5 * z) + lean[0] * max(0, z - clear) / (tall - clear), bend[1] * np.sin(0.4 * z) + lean[1] * max(0, z - clear) / (tall - clear), z])
@@ -359,12 +359,12 @@ class Green(Solids):
         middle_ = together(wood(3, 6, 9, 3) + crown(int(400 * open_), size * 1.75))
         self.k.dice(2500 + seed)
         full = together(wood(7, 10, boughs, 5) + crown(int(3000 * open_), size))
-        return near, middle_, full, tall
+        return near, middle_, full, float(full[0][:, 2].max())
 
     def trees(self):
         k = self.k
         # Bark is on the second sheet, whose number is needed before the pictures of the trees are there.
-        bark = k.squared("bark_platanus", "Diffuse.jpg")[..., :3]
+        bark = self.plates(k.squared("bark_platanus", "Diffuse.jpg")[..., :3])
         second = np.zeros((SIDE, SIDE, 4), np.float32)
         second[:, :BARK, :3], second[:, :BARK, 3] = bark[:, 300 : 300 + BARK], 1
         self.far = k.add_sheet(second[..., :3], second[..., 3:])
@@ -374,7 +374,7 @@ class Green(Solids):
         for number, (name, numbers) in enumerate(kinds.items()):
             near, middle, full, tall = self.tree(name, *numbers)
             across, down = FAR
-            high = tall * 1.03
+            high = tall * 1.02
             thing, camera = k.set_up(full, name)
             seen = k.shot(camera, (0, -100, high / 2), (np.pi / 2, 0, 0), high * across / down, across, down)
             k.remove(thing)
@@ -389,6 +389,29 @@ class Green(Solids):
         k.sheets[self.far - OWN][:] = second
         self.keep(self.far)
         return made
+
+    def plates(self, scan):
+        """The scan is of an old foot. Higher up, a plane sheds its bark in plates: cream where one has just fallen, then olive, then grey."""
+        rng = np.random.default_rng(241)
+        across, up = np.meshgrid(np.fft.fftfreq(SIDE) * SIDE, np.fft.fftfreq(SIDE) * SIDE)
+
+        def noise(wide, tall):
+            # Goes on at all edges. The sheet is 2 m wide and high.
+            soft = np.exp(-((across * wide / 2.0) ** 2 + (up * tall / 2.0) ** 2) * 2)
+            one = np.fft.ifft2(np.fft.fft2(rng.standard_normal((SIDE, SIDE))) * soft).real
+            return one / one.std()
+
+        ragged = 0.30 * noise(0.02, 0.03)
+        light = scan.mean(-1, keepdims=True)
+        light = np.clip(0.45 + 0.55 * light / light.mean(), 0.35, 1.5)
+        colour = np.broadcast_to(np.array([0.47, 0.43, 0.36]), scan.shape).copy()
+        for size, above, paint in ((0.22, 0.35, (0.55, 0.53, 0.38)), (0.17, 0.75, (0.72, 0.68, 0.52)), (0.13, 0.95, (0.38, 0.33, 0.27)), (0.09, 1.35, (0.78, 0.74, 0.60))):
+            plate = noise(size, size * 1.6) + ragged
+            inside = np.clip((plate - above) * 14, 0, 1)[..., None]
+            # A thin shade where the next plate begins.
+            rim = np.clip(1 - np.abs(plate - above) * 9, 0, 1)[..., None]
+            colour = (colour * (1 - inside) + np.array(paint) * inside) * (1 - 0.28 * rim)
+        return np.clip(colour * light, 0, 1).astype(np.float32)
 
     def crossed(self, place, half, tall):
         """Two upright pictures of a tree through each other, the second one the other way round."""

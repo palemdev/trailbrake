@@ -54,9 +54,7 @@ def place(land):
     columns, unknown = {}, 0
     for kind, at, look, turn, size, colour, house, side in zip(*(old[name] for name in ("kind", "foot", "out", "turn", "size", "colour", "house", "side"))):
         out = np.array([*look, 0.0])
-        # On the wall's face, not at the front of the old one.
-        wide, high, deep = size
-        foot = at - out * deep
+        (wide, high, _), foot = size, at
         chance = np.modf(abs(np.sin(house * 12.9898 + 4.1)) * 43758.5453)[0]
         paint = paint_of(colour)
         if kind == "window" and (wide > 2.6 or high < 0.85):

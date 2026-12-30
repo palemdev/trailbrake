@@ -13,13 +13,13 @@ from lib.shapes import moved, shape, together, unit
 from lib.solids import FOOT, Solids, whole
 
 BAY = 13.0  # from pier to pier
-R = 5.2  # of an arch
-RING = 0.72  # how high its stones are
+R = 5.45  # of an arch
+RING = 0.68  # how high its stones are
 HALF = 2.55  # half as wide as the viaduct
-STRING, TOP = 6.35, 7.72  # where the string course below the parapet begins, and where the coping does
+STRING, TOP = 6.35, 7.36  # where the string course below the parapet begins, and where the coping does
 RAIL = 6.95
 PIERS = (3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23)
-PLINTH = 2.9
+PLINTH = 2.6
 DAM = 9.0  # how deep the embankment goes on below the rails
 
 

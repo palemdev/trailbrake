@@ -34,7 +34,7 @@ layout(set = 1, binding = 0) uniform Frame {
     vec4 pool_place;  // xy: the map's corner, z: 1 / its width; w: the stars
     vec4 inside;      // x: 1 if the camera is in the first car; y: 1 if the photographed sky is there; z: see `wear` in tb_backend.h
     vec4 rain;        // see `rain` in tb_backend.h
-    vec4 place;       // xyz: the camera's in the world; w: 1 if there are scans for walls
+    vec4 place;       // xyz: the camera's in the world; w: `scans` of TbLight
 } frame;
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow shadow_maps;
 layout(set = 1, binding = 2) uniform sampler2DArray colours; // see tb_images_set
@@ -68,6 +68,17 @@ vec3 photographed(vec3 direction, float rough) {
 // Whether a sheet is solid all over: the ground's, and those for walls if the track has them.
 bool is_surface(uint sheet) {
     return sheet >= PLANTS && sheet < PLANTS + (frame.place.w > 0.0 ? TB_SCAN_LAST + 1 : TB_SCAN_FIRST);
+}
+
+// The first layer of the map of the land, or 0 without one.
+int map_of_land() {
+    return max(int(uint(frame.place.w) & 255u) - 1, 0);
+}
+
+// Whether the alpha of a sheet says where it has panes.
+bool is_glazed(uint sheet) {
+    uint first = uint(frame.place.w) >> 8 & 255u, many = uint(frame.place.w) >> 16;
+    return sheet >= PLANTS + first && sheet < PLANTS + first + many;
 }
 
 // The samples of a pixel that something covers so much of. Which ones it is differs from pixel to pixel, so that the steps don't

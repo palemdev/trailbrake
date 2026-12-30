@@ -1,0 +1,7 @@
+# Where the leaves of kits/vines.py are from: file in SCANS, address of the archive that has it, SHA-256 of the file. Looked at on
+# 2026-12-30. ambientCG, CC0 1.0, as sources.txt quotes it. The scan is of lady's mantle, whose leaves are like a vine's. All else is
+# made by the kit itself.
+LeafSet025/LeafSet025_2K-JPG_Color.jpg https://ambientcg.com/get?file=LeafSet025_2K-JPG.zip 52d4e77a86e768e403e56d61be734814716214203e0cb463363a7a45a5e5c075
+LeafSet025/LeafSet025_2K-JPG_Opacity.jpg https://ambientcg.com/get?file=LeafSet025_2K-JPG.zip bcc0c9e132e3bf26eac6809426cbbb5c5ecb1e0030627722af843847683a14da
+# Poly Haven, CC0, as sources.txt quotes it.
+farm_soil/Diffuse.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/farm_soil/farm_soil_diff_2k.jpg c86b4e3e86218fb06efb69691a7fe25a61dab82fb0967542b33fbd5cacc5ddc0

@@ -163,7 +163,7 @@ class Picture:
     def bar(self, x0, z0, x1, z1, colour, solid=1.0):
         """Wood that stands out: its lower and right edges are in the shade, and what is right below it as well."""
         self.light *= np.where(self.box(x0 - 0.004, z0 - 0.035, x1 + 0.014, z0) | self.box(x1, z0, x1 + 0.014, z1), 0.55, 1.0)[..., None]
-        worn = 0.80 + 0.32 * self.noise(0.03) * self.noise(0.22) ** 0.5
+        worn = 0.82 + 0.20 * self.noise(0.22) + 0.07 * self.noise(0.02)
         self.lay(self.box(x0, z0, x1, z1), np.asarray(colour)[None, None] * worn[..., None])
         self.light *= np.where(self.box(x0, z0, x1, z0 + 0.006) | self.box(x1 - 0.006, z0, x1, z1), 0.62, 1.0)[..., None]
         self.alpha[self.box(x0, z0, x1, z1)] = solid

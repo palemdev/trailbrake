@@ -28,10 +28,10 @@ def level(land, xy, wide):
     return middle, np.hypot(by_x, by_y), np.arctan2(by_y, by_x), np.abs(off).max(1)
 
 
-def is_free(land, xy, wide, taken):
+def is_free(land, xy, wide, taken, room=0.5):
     """All of it lies on grass behind the wall, and nothing stands there."""
     reach, cell = REACH * wide, land.cell_of(xy)
-    good = (land.away_from(taken)[cell] > reach + 0.5) & (land.behind[cell] > reach - 1.5)
+    good = (land.away_from(taken)[cell] > reach + room) & (land.behind[cell] > reach - 1.5)
     # The grid of 2 m is enough but for the wall itself.
     beside = land.behind[cell] < reach + 3
     for q in np.arange(8) * np.pi / 4:
@@ -81,7 +81,7 @@ def place(land):
     def bright(xy):
         return (0.90 + 0.22 * wet[land.cell_of(xy)]) * rng.uniform(0.95, 1.05, len(xy))
 
-    left = None
+    left, covered = None, np.zeros(land.shape, bool)
     for wide, off in ((12, 0.24), (6, 0.24)):
         xy = squares(land, wide)
         behind = land.behind[land.cell_of(xy)]
@@ -96,9 +96,22 @@ def place(land):
         xy, fit = xy[good], [one[good] for one in fit]
         if left is None:
             left = np.floor((xy - land.low) / 12) @ [100_000, 1]
+        for by in np.stack(np.meshgrid(*[np.arange(-wide / 2 + 1, wide / 2, 2)] * 2), -1).reshape(-1, 2):
+            covered[land.cell_of(xy + by)] = True
         names = {sort: [land.kind(f"meadow/{sort}_{wide}_{i}") for i in range(len(SLOPES))] for sort in ("tall", "dry", "flowers", "mown")}
         names = np.array([names[sort] for sort in sorts(xy)]).reshape(-1, len(SLOPES))
         out.append(placed(land, names, xy, fit, wide, KIT["TUFTS"], rng.uniform(0.96, 1.08, len(xy)), bright(xy)))
+
+    # What is left beside the walls, such as the strip before the vines.
+    xy = squares(land, 2.5)
+    cell = land.cell_of(xy)
+    xy = xy[(land.behind[cell] > 0) & (land.behind[cell] < 26) & ~covered[cell]]
+    xy = xy[is_free(land, xy, 2.5, taken, 0.0)]
+    fit = level(land, xy, 2.5)
+    good = (fit[3] < 0.25) & (fit[1] < SLOPES[-1] + 0.15)
+    xy, fit = xy[good], [one[good] for one in fit]
+    names = np.tile([land.kind(f"meadow/edge_{i}") for i in range(len(SLOPES))], (len(xy), 1))
+    out.append(placed(land, names, xy, fit, 2.5, KIT["TUFTS"], rng.uniform(0.9, 1.08, len(xy)), bright(xy)))
 
     xy = squares(land, 4)
     behind = land.behind[land.cell_of(xy)]

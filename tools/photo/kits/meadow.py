@@ -176,11 +176,11 @@ class Meadow:
             print("KIT", name, "covers", round(solid[cell].mean(), 2), "is", np.round(both[cell][solid[cell]][:, :3].mean(0), 3), flush=True)
         self.sheet = self.k.as_sheet(both, 1.35)
 
-    def tuft(self, cell, foot, slope, size, tint, rows=1):
+    def tuft(self, cell, foot, slope, size, tint, rows=1, lies=0.24, dark=0.62):
         """A card with one cell, whose foot follows the plane."""
         rng, number = self.k.rng, CELLS.index(cell)
         row, column = divmod(number, 2)
-        turn, lean = rng.uniform(0, 2 * np.pi), rng.normal(0, 0.16)
+        turn, lean = rng.uniform(0, 2 * np.pi), rng.normal(0, 0.12) + lies * rng.choice((-1, 1))
         across, ahead = np.array([np.cos(turn), np.sin(turn), 0]), np.array([-np.sin(turn), np.cos(turn), 0])
         u = np.array([0.004, 0.996])[:: 1 if rng.random() < 0.5 else -1]
         p, uv, sees, n = [], [], [], []
@@ -190,7 +190,7 @@ class Meadow:
                 at = at + ahead * lean * v * size[1]
                 p.append([at[0], at[1], slope * at[0] - 0.03 + TALL * size[1] * v])
                 uv.append([(column + u[side]) / 2, (row + 0.996 - 0.99 * v) / 4])
-                sees.append(0.55 + 0.45 * v)
+                sees.append(dark + (1 - dark) * v)
                 n.append(np.array([0, 0, 1.0]) + 0.2 * ahead * np.sign(lean))
         t = [q for r in range(rows) for q in ([2 * r, 2 * r + 1, 2 * r + 3], [2 * r, 2 * r + 3, 2 * r + 2])]
         return shape(p, uv, unit(np.array(n)), np.array(sees)[:, None], tint, self.sheet, 0, t)
@@ -210,7 +210,7 @@ class Meadow:
         mixed = {"tall": ("green_a", "green_b", "green_a", "dry_a", "green_b"), "dry": ("dry_a", "dry_b", "dry_b", "green_a"),
                  "flowers": ("poppies", "daisies", "green_a", "poppies", "dry_a", "green_b"), "mown": ("mown",)}[sort]
         out, is_mown = [], sort == "mown"
-        for each, larger in ((0.50, 1.0), (1.35, 1.5)) if is_mown else ((1.15, 1.0), (2.3, 1.42)):
+        for each, larger in ((0.75, 1.0), (1.9, 1.5)) if is_mown else ((1.15, 1.0), (2.3, 1.42)):
             count = max(4, round((0.62 * wide) ** 2 * np.pi / each))
             parts = []
             for number, foot in enumerate(self.on_disc(0.60 * wide, count)):
@@ -218,7 +218,9 @@ class Meadow:
                 if is_mown:
                     # Its cell shows it larger.
                     size = size * (0.62, 0.26)
-                parts.append(self.tuft(mixed[number % len(mixed)], foot, slope, size, np.array([1.0, 1.0, 1.0]) * rng.uniform(0.86, 1.14)))
+                parts.append(self.tuft(mixed[number % len(mixed)], foot, slope, size, np.array([1.0, 1.0, 1.0]) * rng.uniform(0.86, 1.14) * (1.25 if is_mown else 1),
+                                       # Cut grass lies, and from above one would see upright cards as dark lines.
+                                       lies=1.6 if is_mown else 0.24, dark=0.9 if is_mown else 0.62))
             out.append(small(parts, TUFTS, slope, wide))
         return [*out, None]
 
@@ -226,16 +228,16 @@ class Meadow:
         """Single blades, stems and flowers between the tufts, close to the road."""
         rng, out = self.k.rng, []
         on = lambda foot: foot + np.array([0, 0, slope * foot[0] - 0.02])
-        for count, larger, rows in ((190, 1.0, 2), (70, 1.5, 1)):
+        for count, larger, rows in ((130, 1.2, 2), (48, 1.8, 1)):
             parts = []
             for foot in self.on_disc(0.60 * wide, count):
                 is_dry = rng.random() < (0.45 if sort == "dry" else 0.15)
                 parts.append(self.leaf(on(foot), rng.uniform(0.28, 0.62), 0.75 * larger, (self.leaf_dry * 0.85 if is_dry else self.leaf_green) * rng.uniform(0.8, 1.15), rows))
             if rows == 2:
-                for foot in self.on_disc(0.60 * wide, 60 if sort == "dry" else 22):
+                for foot in self.on_disc(0.60 * wide, 34 if sort == "dry" else 12):
                     parts += self.seeds(on(foot), rng.uniform(0.5, 0.88), self.dry * rng.uniform(0.85, 1.2), 5)
             if sort == "flowers":
-                for foot in self.on_disc(0.60 * wide, 34):
+                for foot in self.on_disc(0.60 * wide, 20):
                     parts += self.poppy(on(foot), rng.uniform(0.4, 0.68)) if rng.random() < 0.55 else self.daisy(on(foot), rng.uniform(0.3, 0.55))
             out.append(small(parts, BLADES_TIMES, slope, wide))
         return [*out, None]
@@ -278,6 +280,8 @@ def make(k):
         for sort in ("tall", "dry", "flowers", "mown"):
             for wide in (12, 6):
                 kinds[f"{sort}_{wide}_{i}"] = m.patch(sort, slope, wide)
+        # For strips between a wall and the vines.
+        kinds[f"edge_{i}"] = m.patch("dry", slope, 2.5)
         for sort in ("tall", "dry", "flowers"):
             kinds[f"near_{sort}_{i}"] = m.near(sort, slope, 4)
     for letter in "ab":

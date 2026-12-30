@@ -161,7 +161,7 @@ pub(super) fn landmarks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
         let foot = landmark.slab(track, scene).map_or(vec3(x, y, 0.0), |slab| slab.plot.middle);
         let (ahead, left) = landmark.axes();
         let site = Site { foot, ahead, left, size };
-        let mut builder = Builder::new();
+        let (mut builder, mut photo) = (Builder::new(), Builder::new());
         let dice = |use_of: u64| chance(number as i64, use_of as i64, 700);
         match sort {
             Sort::Lighthouse => lighthouse(&site, &mut builder),
@@ -174,13 +174,14 @@ pub(super) fn landmarks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
             Sort::Castle => sights::castle(&site, &mut builder),
             Sort::TownHall => sights::town_hall(&site, &mut builder),
             Sort::CustomsHouse => sights::customs_house(&site, &mut builder),
-            Sort::Hotel => sights::hotel(&site, &mut builder),
+            Sort::Hotel => sights::hotel(&site, &mut builder, &mut photo),
             Sort::Dock => sights::dock(&site, &mut builder),
             Sort::Gantry => sights::gantry(&site, &dice, &mut builder),
             Sort::Silos => sights::silos(&site, &mut builder),
             Sort::Pier => sights::pier(&site, &mut builder),
         }
         builder.finish(pieces);
+        photo.finish_photo(false, pieces);
     }
 }
 

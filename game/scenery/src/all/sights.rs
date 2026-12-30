@@ -1,5 +1,6 @@
 //! Large buildings that there is one of, so that one knows from afar where one is. They are landmarks, as in `harbour`.
 
+use super::Part;
 use super::build::Builder;
 use super::harbour::containers;
 use super::scans::{
@@ -210,8 +211,8 @@ pub(super) fn customs_house(site: &Site, builder: &mut Builder) {
     }
 }
 
-/// Long and white, with balconies along each floor. It looks at the sea.
-pub(super) fn hotel(site: &Site, builder: &mut Builder) {
+/// Long and white, with balconies along each floor. It looks at the sea. `photo` is for what only photographs show.
+pub(super) fn hotel(site: &Site, builder: &mut Builder, photo: &mut Builder) {
     const FLOORS: usize = 5;
     const STOREY: f64 = 3.6;
     let high = 1.0 + STOREY * FLOORS as f64;
@@ -288,8 +289,27 @@ pub(super) fn hotel(site: &Site, builder: &mut Builder) {
         let colour = [[0.08, 0.22, 0.48], [0.62, 0.07, 0.05], [0.75, 0.55, 0.08], [0.10, 0.36, 0.20]][i];
         body.site.bar(builder, [-3.0, across, top], [-3.0, across, top + 5.5], 0.05, WHITE);
         let [a, b, c, d] = [(0.0, 4.0), (2.3, 3.8), (2.3, 5.2), (0.0, 5.4)].map(|(left, up)| body.site.at(-3.0, across + left, top + up));
-        builder.face(&[a, b, c, d], Finish::new(Material::Plain, colour));
-        builder.face(&[b, a, d, c], Finish::new(Material::Plain, colour));
+        builder.as_part(Part::PLAIN, |builder| {
+            builder.face(&[a, b, c, d], Finish::new(Material::Plain, colour));
+            builder.face(&[b, a, d, c], Finish::new(Material::Plain, colour));
+        });
+        flag(&body.site.moved(-3.0, across, top + 4.0), photo);
+    }
+}
+
+/// The hotel's own, in the wind to the left: navy with a band of cream, so that nobody takes it for a marshal's.
+fn flag(site: &Site, builder: &mut Builder) {
+    const NAVY: Finish = Finish::new(Material::Plain, [0.050, 0.070, 0.120]).scanned(CLOTH);
+    const CREAM: Finish = Finish::new(Material::Plain, [0.500, 0.460, 0.370]).scanned(CLOTH);
+    // How far along, to the side and down each fold is.
+    const FOLDS: [(f64, f64, f64); 5] = [(0.0, 0.0, 0.0), (0.6, 0.13, 0.03), (1.2, -0.10, 0.09), (1.75, 0.11, 0.15), (2.3, -0.04, 0.24)];
+    for (low, high, finish) in [(0.0, 0.5, NAVY), (0.5, 0.9, CREAM), (0.9, 1.4, NAVY)] {
+        for pair in FOLDS.windows(2) {
+            let on = |(along, aside, down): (f64, f64, f64), up: f64| site.at(aside, along, up - down);
+            let [a, b, c, d] = [on(pair[0], low), on(pair[1], low), on(pair[1], high), on(pair[0], high)];
+            builder.face(&[a, b, c, d], finish);
+            builder.face(&[b, a, d, c], finish);
+        }
     }
 }
 

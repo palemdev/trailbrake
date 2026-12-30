@@ -25,7 +25,7 @@ The page `drive.html`, on which one drives in the browser, is there once `tools/
 
 The texts are in `website/pages`, and all addresses in `website/site.json`. News and the guide for servers come from the released commit, which that file names too, since `main` is ahead of what people can download. After each release, it gets the new commit.
 
-**With a release** that the website should show, prepare the texts on a branch of their own, and merge it only after the release, since the page tells only of what people can download. The last time was the release `892679b4` of 2026-12-29. The order:
+**With a release** that the website should show, prepare the texts on a branch of their own, and merge it only after the release, since the page tells only of what people can download. The last time was the release `fb6abbef` of 2026-12-30. The order:
 
 1. Film again what looks different, and measure the RTX 3080's times again if the drawing has changed.
 2. After the release, merge no change to the game until the website is online, since the demo is built from the website's commit.

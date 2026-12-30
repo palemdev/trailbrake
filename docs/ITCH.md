@@ -69,7 +69,7 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 
 ## The description
 
-This is the text for the release after `892679b4`. The page still has the one of that release, of 2026-12-29, until the owner agrees to the change: it says "on a wet track" in place of "in the rain", and nothing of the quality "Photo".
+This is the text for the release `fb6abbef` of 2026-12-30. The page still has the one of the release before, `892679b4`, until the owner agrees to the change: it says "on a wet track" in place of "in the rain", and nothing of the quality "Photo".
 
 > **Trailbrake is an early test version of a sim racing game.** Three cars, from an open roadster to a GT3, and three tracks: the fast Falkenbruchring, with its forest and its stadium, the hilly Rabenkamm, and the Möwenkai, a street circuit through a harbour town. A physics engine of its own calculates each car a thousand times a second.
 >

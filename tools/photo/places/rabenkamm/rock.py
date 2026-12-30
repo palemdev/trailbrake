@@ -19,14 +19,14 @@ SPARE = 0.15  # m of land above that for which a piece was made: rock is at leas
 MOST = 1.15  # between the highest and the lowest place of the land in a piece. More would show the bank, or a hollow at an end.
 # The net hangs where the bank on the right is high and people stand on the other side.
 NET = (3896, 3921, -1)
-SCREE = ((3771, 1, "a"), (3806, 1, "c"), (3843, 1, "b"), (3752, -1, "b"), (3786, -1, "a"), (3829, -1, "c"), (3872, -1, "a"), (3934, -1, "c"), (3966, -1, "b"))
+SCREE = ((3771, 1, "a"), (3806, 1, "c"), (3843, 1, "a"), (3752, -1, "a"), (3786, -1, "c"), (3829, -1, "a"), (3872, -1, "c"), (3934, -1, "a"), (3966, -1, "c"))
 # Shape, m along the track, side, m behind the wall, turned by degrees, size.
-LOOSE = (("boulder_a", 3749, 1, 3.4, 20, 1.0), ("boulder_d", 3750.5, 1, 2.3, 80, 1.0), ("boulder_b", 3899, 1, 3.0, 200, 1.0), ("boulder_c", 3902, 1, 5.5, 130, 0.8),
-         ("boulder_b", 3731, -1, 4.0, 60, 1.1), ("boulder_c", 3996.5, -1, 3.6, 10, 0.75), ("boulder_d", 3998.5, -1, 2.6, 240, 1.2), ("boulder_a", 4000, -1, 5.2, 170, 0.9),
+LOOSE = (("boulder_a", 3749, 1, 3.4, 20, 1.0), ("boulder_d", 3750.5, 1, 2.3, 80, 1.0), ("boulder_a", 3899, 1, 3.0, 200, 0.7), ("boulder_c", 3902, 1, 5.5, 130, 0.8),
+         ("boulder_a", 3731, -1, 4.0, 60, 0.77), ("boulder_c", 3996.5, -1, 3.6, 10, 0.75), ("boulder_d", 3998.5, -1, 2.6, 240, 1.2), ("boulder_a", 4000, -1, 5.2, 170, 0.9),
          # The hillside left of Talsohle and before Schmiede.
-         ("ledge_c", 2322, 1, 13, 6, 1.3), ("boulder_b", 2327, 1, 9, 40, 1.2), ("ledge_a", 2331, 1, 17, -5, 1.2), ("boulder_c", 2368, 1, 15, 150, 0.9), ("boulder_d", 2371, 1, 11, 10, 1.3),
-         ("ledge_b", 2404, 1, 10, 8, 1.2), ("ledge_c", 2411, 1, 14, -8, 1.2), ("boulder_a", 2416, 1, 10, 70, 1.0), ("ledge_a", 2462, 1, 16, 10, 1.3), ("boulder_b", 2468, 1, 11, 200, 1.1),
-         ("ledge_b", 2512, 1, 12, -6, 1.1), ("ledge_a", 2518, 1, 16, 4, 1.1), ("boulder_c", 2546, 1, 14, 90, 0.8), ("boulder_d", 2549, 1, 11, 300, 1.1), ("ledge_c", 2588, 1, 12, 5, 1.0))
+         ("ledge_c", 2322, 1, 13, 6, 1.3), ("boulder_a", 2327, 1, 9, 40, 0.84), ("ledge_a", 2331, 1, 17, -5, 1.2), ("boulder_c", 2368, 1, 15, 150, 0.9), ("boulder_d", 2371, 1, 11, 10, 1.3),
+         ("ledge_a", 2404, 1, 10, 8, 0.86), ("ledge_c", 2411, 1, 14, -8, 1.2), ("boulder_a", 2416, 1, 10, 70, 1.0), ("ledge_a", 2462, 1, 16, 10, 1.3), ("boulder_a", 2468, 1, 11, 200, 0.77),
+         ("ledge_a", 2512, 1, 12, -6, 0.79), ("ledge_a", 2518, 1, 16, 4, 1.1), ("boulder_c", 2546, 1, 14, 90, 0.8), ("boulder_d", 2549, 1, 11, 300, 1.1), ("ledge_c", 2588, 1, 12, 5, 1.0))
 
 
 def smooth(a, b, x):

@@ -114,14 +114,14 @@ def second_sheet(k):
     rng, side = k.rng, SIDE
     whole = Drawn(side, side)
     half = side // 2
-    # Ropes, 4.4 m wide and high: meshes of 37 cm that stand on a corner. They go on over all four edges.
+    # Ropes, 4.4 m wide and high: meshes of 55 cm that stand on a corner, as thick as still shows from the road. They go on over all four edges.
     net = Drawn(side, half)
-    cell = half / 12
-    for i in range(-14, 28):
+    cell = half / 8
+    for i in range(-10, 20):
         for sign in (1, -1):
             y = np.linspace(-20, side + 20, 60)
             x = i * cell + sign * y / 2
-            net.line(np.column_stack([x, y]), np.full(60, 1.15), np.array((0.20, 0.195, 0.18)) * rng.uniform(0.85, 1.1))
+            net.line(np.column_stack([x, y]), np.full(60, 2.3), np.array((0.20, 0.195, 0.18)) * rng.uniform(0.85, 1.1))
     whole.colour[:, :half], whole.alpha[:, :half] = net.colour, net.alpha
     # Roots, 1.6 m wide and 2.3 m long, from the top down, thinner on the way.
     low = int(ROOTS[3] * side)
@@ -384,7 +384,7 @@ class Rock(Solids):
             x_all, lines = np.linspace(-2.2, 2.2, columns), []
             for x in x_all:
                 b, z_land, rim = self.column(plan, x)
-                z = np.linspace(rim - 0.05, 0.25, steps)
+                z = np.linspace(rim - 0.45, 0.25, steps)
                 # It is tight, so it touches only what stands out the most.
                 y = np.array([np.interp(one, z_land, b) for one in z]) - 0.72
                 lines.append(np.column_stack([np.full(steps, x), np.maximum(y, 0.30), z + 0.36]))
@@ -401,7 +401,7 @@ class Rock(Solids):
             steel = self.k.colour("galvanised", 0.75)
             sides = 5 if columns == 7 else 3
             sheet = self.k.surface("steel_painted")
-            for row in ((0, steps - 1) if columns > 3 else (0,)):
+            for row in ((0, steps - 1) if columns == 7 else ()):
                 for i in range(columns - 1):
                     parts += self.log(p[i, row], p[i + 1, row], 0.014, sides, sheet, None, steel)
             if columns > 3:
@@ -409,7 +409,7 @@ class Rock(Solids):
                 for i in range(1, columns, 2):
                     for r in (steps // 4, 2 * steps // 3):
                         x, y, z = p[i, r]
-                        parts += self.box((x - 0.10, x + 0.10), (y - 0.03, y + 0.02), (z - 0.10, z + 0.10), sheet, self.k.colour("rust_old"), sees=0.8)
+                        parts += self.box((x - 0.10, x + 0.10), (y - 0.03, y + 0.02), (z - 0.10, z + 0.10), sheet, self.k.colour("iron"), sees=0.8)
                         parts += self.box((x - 0.02, x + 0.02), (y - 0.10, y), (z - 0.02, z + 0.02), sheet, steel, sees=0.8)
             out.append(together(parts))
         return out
@@ -506,10 +506,10 @@ def make(k):
     for number, bank in enumerate(banks()):
         kinds[f"face_{number:02}"] = r.rock_face(number, bank)
         kinds[f"net_{number:02}"] = r.net(number, bank)
-    for letter, size, seed in (("a", (1.5, 1.2, 1.1), 1), ("b", (1.0, 0.9, 0.65), 2), ("c", (2.3, 1.7, 1.5), 3), ("d", (0.6, 0.5, 0.42), 4)):
+    for letter, size, seed in (("a", (1.5, 1.2, 1.1), 1), ("c", (2.3, 1.7, 1.5), 3), ("d", (0.6, 0.5, 0.42), 4)):
         kinds["boulder_" + letter] = r.boulder(size, seed)
-    for letter, wide, deep, high in (("a", 3.6, 1.5, 1.35), ("b", 2.6, 1.2, 1.0), ("c", 4.4, 1.7, 1.6)):
+    for letter, wide, deep, high in (("a", 3.6, 1.5, 1.35), ("c", 4.4, 1.7, 1.6)):
         kinds["scree_" + letter] = r.scree(ord(letter), wide, deep, high, int(wide * 9))
-    for letter, wide, high in (("a", 5.0, 0.95), ("b", 3.4, 0.7), ("c", 6.2, 1.15)):
+    for letter, wide, high in (("a", 5.0, 0.95), ("c", 6.2, 1.15)):
         kinds["ledge_" + letter] = r.ledge(ord(letter), wide, high)
     return kinds

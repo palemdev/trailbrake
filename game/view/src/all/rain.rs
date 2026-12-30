@@ -102,7 +102,12 @@ const AGAIN: f64 = 1024.0;
 /// `Light::cars` begin.
 pub(super) fn on_glass(places: &Places, underside: Vec3, velocity: Vec3, time: f64) -> [f32; 4] {
     let foot = (places.windscreen - underside.x) as f32;
-    [(1.0 + time.rem_euclid(AGAIN)) as f32, velocity.length() as f32, foot, if places.has_wiper { 1.0 } else { 0.0 }]
+    [clock(time), velocity.length() as f32, foot, if places.has_wiper { 1.0 } else { 0.0 }]
+}
+
+/// The time in s that the shader goes by, always above 0. Without rain it is negative there: then only the sea's waves go by it.
+pub(super) fn clock(time: f64) -> f32 {
+    (1.0 + time.rem_euclid(AGAIN)) as f32
 }
 
 /// So far round the lamp one sees its light in the wet air, in m.

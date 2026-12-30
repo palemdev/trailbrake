@@ -6,16 +6,18 @@ same turned round. Places say which one fits. The last shape shows from about 10
 import numpy as np
 
 from lib.files import SIDE, colours
+from lib.growing import BLADES, Growing
 from lib.shapes import coded, shape, together, unit
-from lib.solids import FOOT, Solids
+from lib.solids import FOOT, Solids, same
 
 THREADS = 4
 PLANT, PLANTS = 1.25, 5
 LONG = PLANT * PLANTS
 WIRES = (0.80, 1.25, 1.70)
 SLOPES = {"a": range(0, 50, 5), "b": range(15, 40, 5)}
+STEEP = range(0, 60, 3)  # of the soil, whichever way it falls
 # The lowest leaves. The picture from the side goes on for a quarter of LONG from there.
-LOW = 0.60
+LOW = 0.55
 # On the scan of leaves: the middles of nine, and half of one's size. All look up.
 SCAN, HALF = ("LeafSet025", "LeafSet025_2K-JPG_Color.jpg", "LeafSet025_2K-JPG_Opacity.jpg"), 0.158
 MIDDLES = [(u, v) for u in (0.166, 0.502, 0.835) for v in (0.160, 0.493, 0.826)]
@@ -28,7 +30,7 @@ LEAVES, GRAPES = [(0.5, 0.5), (0.75, 0.5), (0.5, 0.75)], (0.75, 0.75)
 
 def half_wide(z):
     """Of the canopy at some height, in m."""
-    return np.interp(z, (0.55, 0.85, 1.2, 1.7, 2.1), (0.12, 0.24, 0.27, 0.19, 0.04))
+    return np.interp(z, (0.55, 0.85, 1.2, 1.7, 2.1), (0.14, 0.28, 0.31, 0.22, 0.05))
 
 
 class Vines(Solids):
@@ -251,9 +253,57 @@ class Vines(Solids):
                     at = (3 * number + i) * (SIDE // 6)
                     whole[2 * quarter : 3 * quarter, at : at + SIDE // 6] = end
         self.vine_green(whole)
+        whole[3 * quarter :] = self.ground()
         solid = whole[..., 3:] > 0.3
         whole[..., :3] = np.where(solid, whole[..., :3] / np.maximum(whole[..., 3:], 0.3), np.array(colours()["vine"]))
         return self.k.add_sheet(coded(whole[..., :3]), np.minimum(whole[..., 3:] * 1.15, 1))
+
+    def ground(self):
+        """Three round pieces of worn earth with ragged edges, as seen from above, and a tuft of dry weeds from the side."""
+        rng, side, out = self.k.rng, SIDE // 4, []
+        seen = self.k.squared("farm_soil", "Diffuse.jpg")[..., :3]
+        light = np.where(seen <= 0.04045, seen / 12.92, ((seen + 0.055) / 1.055) ** 2.4)
+        light = light.reshape(SIDE // 2, 2, SIDE // 2, 2, 3).mean((1, 3))
+        earth, mud, stone, lawn = (np.array(colours()[name]) for name in ("earth", "mud", "vineyard_stone", "lawn"))
+        light *= (earth + mud) / 2 * 0.72 / light.mean((0, 1))
+        at = np.stack(np.meshgrid(*[np.linspace(-1, 1, side)] * 2), -1)
+        around, away = np.arctan2(at[..., 1], at[..., 0]), np.hypot(at[..., 0], at[..., 1])
+        for number in range(3):
+            part = light[side * (number // 2) :, side * (number % 2) :][:side, :side].copy()
+            crumbs = part.mean(-1) / part.mean()
+            edge = 0.74 + sum(0.10 / k**0.6 * np.sin(k * around + rng.uniform(0, 6.28)) for k in (2, 3, 5, 8, 13, 21, 34))
+            inside = edge - away + 0.16 * (crumbs - 1)
+            for _ in range(26):
+                x, y, a, turn = *rng.uniform(-0.6, 0.6, 2), rng.uniform(0.012, 0.035), rng.uniform(0, 3.1)
+                along, across = (at - (x, y)) @ (np.cos(turn), np.sin(turn)), (at - (x, y)) @ (-np.sin(turn), np.cos(turn))
+                part[np.hypot(along, across * 1.5) < a] = stone * rng.uniform(0.55, 0.95)
+            # Towards the edge there is more and more grass in it.
+            green = np.clip(1 - inside / 0.35, 0, 1)[..., None] * np.clip(1.1 - 0.5 * crumbs, 0.2, 1)[..., None]
+            part = part * (1 - 0.65 * green) + lawn * 0.65 * green
+            out.append(np.dstack([part, np.clip(inside * 9 + 0.5, 0, 1)]))
+        blade = self.k.scan("grass_bermuda_01", "grass_bermuda_01", "jpg")
+        cards = Growing(self.k).cards(26, BLADES, blade, (1, 1, 1), 0.27, 0.8, 1, 0.45, (0.2, 0.05))
+        thing, camera = self.k.set_up(together(cards), "weeds")
+        weeds = self.k.shot(camera, (0, -50, 0.24), (np.pi / 2, 0, 0), 0.5, side, side)
+        self.k.remove(thing)
+        solid = weeds[..., 3] > 0.3
+        weeds[..., :3] *= (0.4 * np.array(colours()["blades_dry"]) + 0.4 * np.array(colours()["grass_dry"])) / np.maximum(weeds[solid][:, :3].mean(0), 1e-4)
+        return np.concatenate([*out, weeds], 1)
+
+    def soil(self, sheet, steep, number):
+        """What one plant stands on, 1.6 m wide. It rises along x."""
+        rng, half = self.k.rng, 0.8
+        u = lambda i: number / 4 + 0.25 * i
+        p = [(x * half, y * half, x * half * steep) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        uv = [(u(i), 0.75 + 0.25 * j) for i, j in ((0.01, 0.99), (0.99, 0.99), (0.99, 0.01), (0.01, 0.01))]
+        parts = [shape(p, uv, unit(np.array([-steep, 0, 1.0])), 0.72, (1, 1, 1), sheet, 1, [[0, 1, 2], [0, 2, 3]])]
+        for _ in range(2):
+            x, y, turn = *rng.uniform(-0.45, 0.45, 2), rng.uniform(0, 3.1)
+            way = 0.2 * np.array([np.cos(turn), np.sin(turn), 0])
+            foot, up = np.array([x, y, x * steep - 0.05]), np.array([0, 0, 0.38])
+            uv = [(0.7525, 0.988), (0.9975, 0.988), (0.9975, 0.76), (0.7525, 0.76)]
+            parts.append(shape([foot - way, foot + way, foot + way + up, foot - way + up], uv, (0, 0, 1), np.array([0.5, 0.5, 0.9, 0.9])[:, None], (1, 1, 1), sheet, 0, [[0, 1, 2], [0, 2, 3]]))
+        return together(parts)
 
     def far(self, plants, sheet, strip):
         """Both sides, cards across for who looks along the row, and leaves on top."""
@@ -271,22 +321,24 @@ class Vines(Solids):
                     n.append((0, side, up)), sees.append(open_)
             c = len(columns)
             t = [q for r in range(2) for i in range(c - 1) for q in ([r * c + i, r * c + i + 1, r * c + c + i + 1], [r * c + i, r * c + c + i + 1, r * c + c + i])]
-            parts.append(shape(p, uv, unit(np.array(n, float)), np.array(sees)[:, None], (1, 1, 1), sheet, 0, t))
+            parts.append(shape(p, uv, unit(np.array(n, float)), np.array(sees)[:, None], (0.88, 0.9, 0.9), sheet, 0, t))
         for x, young, *_ in plants:
             if young:
                 continue
-            x += rng.uniform(-0.2, 0.2)
-            half, z, left = END / 2, LOW + LONG / 4, rng.integers(6) * (SIDE // 6) / SIDE
-            below = lambda z: 0.5 + 0.25 * np.clip((LOW + LONG / 4 - z) / (LONG / 4), 0.012, 0.988)
-            p = [(x - 0.05, -half, LOW), (x + 0.05, half, LOW), (x + 0.05, half, z), (x - 0.05, -half, z)]
-            uv = [(left + u * 0.166, below(z)) for u, z in ((0.01, LOW), (0.99, LOW), (0.99, z), (0.01, z))]
-            n = unit(np.array([(0, -0.6, 0.3), (0, 0.6, 0.3), (0, 0.4, 0.9), (0, -0.4, 0.9)]))
-            parts.append(shape(p, uv, n, np.array([0.5, 0.5, 0.9, 0.9])[:, None], (0.9, 0.9, 0.9), sheet, 0, [[0, 1, 2], [0, 2, 3]]))
+            for by in (-0.31, 0.31):
+                at, wide = x + by + rng.uniform(-0.12, 0.12), 0.31 * END
+                z, left = LOW + LONG / 4, rng.integers(6) * (SIDE // 6) / SIDE
+                below = lambda z: 0.5 + 0.25 * np.clip((LOW + LONG / 4 - z) / (LONG / 4), 0.012, 0.988)
+                lean = rng.uniform(-0.12, 0.12)
+                p = [(at - lean, -wide, LOW), (at + lean, wide, LOW), (at + lean, wide, z), (at - lean, -wide, z)]
+                uv = [(left + u * 0.166, below(z)) for u, z in ((0.01, LOW), (0.99, LOW), (0.99, z), (0.01, z))]
+                n = unit(np.array([(0, -0.6, 0.5), (0, 0.6, 0.5), (0, 0.4, 0.9), (0, -0.4, 0.9)]))
+                parts.append(shape(p, uv, n, np.array([0.35, 0.35, 0.68, 0.68])[:, None], (0.72, 0.74, 0.74), sheet, 0, [[0, 1, 2], [0, 2, 3]]))
             # Leaves on top, which break its even line.
             for by in (-0.31, 0.31):
                 face = unit(np.array([rng.normal(0, 0.25), rng.normal(0, 0.3), 1.0]))
                 at = np.array([x + by, rng.uniform(-0.04, 0.04), rng.uniform(1.70, 1.84)])
-                parts.append(self.quad(at, (rng.choice((-1, 1)), 0, 0), face, 0.32, SPRAYS[rng.integers(3)], self.sprays, 0.9, (0.95, 0.95, 0.95), normal=(0, 0, 1.0), wide=0.8))
+                parts.append(self.quad(at, (rng.choice((-1, 1)), 0, 0), face, 0.32, SPRAYS[rng.integers(3)], self.sprays, 0.62, (0.8, 0.82, 0.82), normal=(0, 0, 1.0), wide=0.8))
         brown = self.k.colour("bark", 0.9)
         for x, _, stem, thick in plants:
             parts.append(self.tube(stem[[0, 6]], np.max(thick) * 1.2, 3, self.bark, brown, 0.55))
@@ -296,7 +348,7 @@ class Vines(Solids):
         """It leans out to +x against the wires, which an anchor in the ground holds."""
         grey = self.k.colour("planks_grey", 0.9)
         top, foot = np.array([0.42, 0, 1.92]), np.array([-0.12, 0, FOOT])
-        parts = self.log(foot, top, 0.048 if fine else 0.052, 8 if fine else 4, self.wood, self.wood if fine else None, grey)
+        parts = self.log(foot, top, 0.048 if fine else 0.052, 8 if fine else 4, self.wood, self.wood if fine else None, colour=grey)
         if fine:
             zinc = self.k.colour("zinc", 0.8)
             line = lambda a, b: self.tube([a, b], 0.003, 3, self.steel, zinc)
@@ -327,5 +379,9 @@ def make(k):
         for slope in SLOPES[letter]:
             kinds[f"row_{letter}_{slope:02}"] = [sloped(parts, slope / 100) for parts in three]
         print("KIT vines", letter, "triangles", [len(together(parts)[1]) for parts in three], flush=True)
-    kinds["end_post"] = [v.end_post(True), v.end_post(False), v.end_post(False)]
+    kinds["end_post"] = [v.end_post(fine) for fine in (True, False, False)]
+    k.dice(200)
+    for number, steep in enumerate(STEEP):
+        for letter in "ab":
+            kinds[f"soil_{letter}_{steep:02}"] = same(v.soil(sheet, steep / 100, (number + "ab".index(letter)) % 3))
     return kinds

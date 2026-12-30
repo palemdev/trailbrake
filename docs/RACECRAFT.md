@@ -313,7 +313,7 @@ None of them went in. What makes the opponents harder to pass comes with the gri
 
 ### The aggressive prototype
 
-Built on 2026-12-30 on the branch `racecraft-aggressive`. The owner approved the second version below the same day. They wanted opponents who don't brake for a person, turn in, and may cause a crash. So a person who races gets no room as a present (`Rival::is_fought`). That is anybody at more than 8 m/s who drives the right way round and doesn't slide. Whoever laps an opponent still gets room. Among themselves the opponents still give each other room and brake for each other, but three things have changed: they dive past each other, don't defend against each other, and may close the door on one who isn't beside them yet, at more than 30 m/s (`DOOR_SPEED`).
+Built on 2026-12-30 on the branch `racecraft-aggressive`. The owner approved the second version below the same day. They wanted opponents who don't brake for a person, turn in, and may cause a crash. So a person who races gets no room as a present (`Rival::is_fought`). That is anybody at more than 8 m/s who drives the right way round and doesn't slide. Whoever laps an opponent still gets room. Among themselves the opponents still give each other room and brake for each other, but three things have changed: they dive past each other, don't defend against each other, and may close the door on one who isn't beside them yet, at more than 30 m/s (`DOOR_SPEED`), so neither at the start nor in slow bends.
 
 - **Beside a person it doesn't lift,** and turns in as if nobody were there.
 - **Behind a person it brakes only for their bumper,** as late as it can, and in the first version it always pushed a little.
@@ -349,7 +349,7 @@ In `races fight`, 14 races a kind on fresh seeds, first version / second: hits a
 
 Tried and dropped: reckoning that a person on the brakes goes on with that for 0.8 to 1.5 s, also with cars on their way past left out. It cost nearly all attacks. So whoever brakes hard or early for no reason still gets hit: in `rude` 4 of 8 trials instead of 8, but at up to 7.9 m/s, and `strangers` stays at 5.2 m/s. `limits` breaks the same three limits, with 6 contacts a race, up to 7.2 m/s and 11 hits from behind.
 
-**What the owner allowed for the merge,** on 2026-12-30: the stranger of `races limits` may be hit from behind 6 times a race, and at up to 10 m/s. Between opponents all limits stay. The 15 tests now ask for the new driving: no room for a person who races, but still for whoever slides, crawls or stands. Of two opponents on the oval, the quicker one has two laps to get past instead of one, since in about a third of the races it needs the second.
+**What the owner allowed for the merge,** on 2026-12-30: the stranger of `races limits` may be hit from behind 6 times a race, and at up to 10 m/s. Between opponents all limits stay. The 15 tests now ask for the new driving: no room for a person who races, but still for whoever slides, crawls or stands. Of two opponents on the oval, the quicker one has two laps to get past instead of one, since in about a third of the races it needs the second. Behind a person who brakes to a stop, an opponent has 15 s to get past instead of 8: after a bump it stands right behind them, and goes back first.
 
 They changed for opponents too where the driving did: closing the door on one 9 m behind is no longer dear, only on one 4.5 m behind, and they don't defend against each other.
 

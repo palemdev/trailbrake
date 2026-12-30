@@ -26,6 +26,11 @@ fn oval() -> Circuit {
 /// How hard an opponent may hit a person who races, in m/s, as in `races limits`.
 const HARD: f64 = 10.0;
 
+/// The same for the person as they drive now: less if they are slow or stand.
+fn hard(contest: &Contest) -> f64 {
+    if contest.field().states()[0].chassis.velocity.length() < 8.0 { 6.0 } else { HARD }
+}
+
 /// A person on the last place of the grid, behind opponents with these shares.
 fn start(shares: &[f64], laps: u32) -> Start {
     let mut seats = vec![Seat::Person(car())];
@@ -40,7 +45,7 @@ fn drive(contest: &mut Contest) {
     contest.step(&[own]);
 }
 
-/// Two opponents and a person, from the grid to the end. All finish, only the person is touched and not hard, the quicker opponent gets past the
+/// Two opponents and a person, from the grid to the end. All finish, only the person is touched, and at less than `hard`, the quicker opponent gets past the
 /// other one, and afterwards the person's car is driven on. Now and then the quicker one is held up for both laps, and
 /// for the first one in about a third of the races. So it may happen once.
 #[test]
@@ -53,7 +58,8 @@ fn a_whole_race() {
         while contest.field().phase() != Phase::Over {
             drive(&mut contest);
             let mut touches = contest.field().together().touches().iter();
-            assert!(touches.all(|touch| touch.cars.contains(&0) && touch.speed < HARD) && contest.field().time() < 120_000);
+            let most = hard(&contest);
+            assert!(touches.all(|touch| touch.cars.contains(&0) && touch.speed < most) && contest.field().time() < 120_000);
         }
         let is_home =
             |contest: &Contest, seat: usize| matches!(contest.field().runners()[seat].fate(), Fate::Finished(_));
@@ -348,7 +354,7 @@ fn it_reverses_only_with_room() {
     assert!(shifts_down(&at(15.0, 0.0)) && shifts_down(&at(6.0, 4.0)));
 }
 
-/// It never hits a car hard that brakes as hard as it can, whether that is quick or slow, nor one that is slow already, and
+/// It hits a car that brakes as hard as it can at less than `HARD`, and never touches one that is slow already. And it
 /// gets past it within 15 s: after a bump it may stand right behind it, and has to go back first to get round.
 #[test]
 fn it_brakes_for_the_car_ahead() {
@@ -1521,10 +1527,10 @@ fn it_keeps_its_way_ahead_of_an_opponent() {
     let caps = circuit.caps(0.9);
     let lap = circuit.plan(&circuit.limits, 0.9);
     let book = Book { circuit: &circuit, limits: &circuit.limits, lap: &lap, caps: &caps };
-    let (distance, speed) = (400.0, 38.0);
+    let distance = 400.0;
     // Its worths with a car `behind` m behind on this lane, which gets to it after 2 s and stays there.
     // It has only begun to go to `begins`, if there is one.
-    let worths_at = |behind: f64, lane: usize, comes: bool, is_guess: bool, wide: f64, laps: bool, begins: Option<usize>| {
+    let worths_at = |speed: f64, behind: f64, lane: usize, comes: bool, is_guess: bool, wide: f64, laps: bool, begins: Option<usize>| {
         let its = circuit.targets[lane][circuit.station(distance)];
         let mut told = Future { is_guess, wide, ..Future::standing(0, its) };
         for step in 0..STEPS {
@@ -1554,7 +1560,7 @@ fn it_keeps_its_way_ahead_of_an_opponent() {
         desk.choose(&book, &own, &mut way, &mut lap.clone(), Shortlist::None);
         desk.scores.map(|score| score.unwrap())
     };
-    let worths_of = |lane, comes, is_guess, wide, laps, begins| worths_at(9.0, lane, comes, is_guess, wide, laps, begins);
+    let worths_of = |lane, comes, is_guess, wide, laps, begins| worths_at(38.0, 9.0, lane, comes, is_guess, wide, laps, begins);
     let worths = |lane: usize, comes: bool, is_guess: bool| worths_of(lane, comes, is_guess, 0.0, false, None);
     let (near, comes) = (worths(4, false, false)[4], worths(4, true, false)[4]);
     assert!((near - comes).abs() < 5.0, "{near} {comes}");
@@ -1564,11 +1570,15 @@ fn it_keeps_its_way_ahead_of_an_opponent() {
     let hazard = worths_of(4, false, true, 0.2, false, None)[4] - worths_of(4, true, true, 0.2, false, None)[4];
     assert!(hazard > 60.0, "{hazard}");
     // It closes the door on an opponent who isn't beside it yet, but not right in front of their nose.
-    let across = |behind: f64, begins: Option<usize>| {
-        let worth = |comes: bool| worths_at(behind, 2, comes, false, 0.0, false, begins)[2];
+    let across_at = |speed: f64, behind: f64, begins: Option<usize>| {
+        let worth = |comes: bool| worths_at(speed, behind, 2, comes, false, 0.0, false, begins)[2];
         worth(false) - worth(true)
     };
+    let across = |behind: f64, begins: Option<usize>| across_at(38.0, behind, begins);
     assert!(across(9.0, None).abs() < 5.0 && across(CLOSE_BEHIND, None) > 60.0, "{} {}", across(9.0, None), across(CLOSE_BEHIND, None));
+    // Nor below `DOOR_SPEED`, as at the start.
+    let (slow, quick) = (across_at(29.0, 7.0, None), across_at(31.0, 7.0, None));
+    assert!(slow > 60.0 && quick.abs() < 5.0, "{slow} {quick}");
     // Nor does it keep a way yet to which it has only begun to move, and a leader counts.
     let begun = across(CLOSE_BEHIND, Some(2));
     let leads = worths_of(4, false, false, 0.0, true, None)[4] - worths_of(4, true, false, 0.0, true, None)[4];
@@ -1806,7 +1816,7 @@ fn a_field_stays_together() {
 }
 
 /// A person in front of four opponents brakes as hard as possible, at twelve places. The opponents never hit each other
-/// hard. They may hit the person, whom they don't expect to do that, but not harder than `HARD`.
+/// hard. They may hit the person, whom they don't expect to do that, but only at less than `hard`.
 #[test]
 fn a_row_of_cars_brakes() {
     let circuit = oval();
@@ -1821,8 +1831,9 @@ fn a_row_of_cars_brakes() {
                 own.input = ControlInput { throttle: 0.0, brake: 1.0, ..own.input };
             }
             contest.step(&[own]);
+            let most = hard(&contest);
             for touch in contest.field().together().touches().iter().filter(|touch| touch.speed >= 2.0) {
-                assert!(touch.cars.contains(&0) && touch.speed < HARD, "{touch:?} in tick {tick}, braking from {from}");
+                assert!(touch.cars.contains(&0) && touch.speed < most, "{touch:?} in tick {tick}, braking from {from}");
             }
         }
     }

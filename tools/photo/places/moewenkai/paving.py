@@ -97,13 +97,13 @@ def laid(land, name, middle, way, long, deep, y=0.0, bright=(0.94, 1.06), on=("p
     flat = spots.reshape(-1, 2)
     high, paved = land.height(flat).reshape(len(middle), -1), land.is_made_of(flat, *on).reshape(len(middle), -1).all(1)
     names = np.broadcast_to(name, len(middle))
-    kinds, step = zip(*(leaning(*one) for one in zip(names, (high * along).sum(1) / (along**2).sum())))
+    kinds, step, turned = zip(*(leaning(*one) for one in zip(names, (high * along).sum(1) / (along**2).sum())))
     kinds, step = np.array([land.kind(one) for one in kinds]), np.array(step)
     over = high - step[:, None] * along[None]
     good = paved & (np.ptp(over, axis=1) < bumpy)
     # As high as its highest place asks for, or it would be below the ground there.
     foot = over.max(1) - 0.3 * np.ptp(over, axis=1)
-    rows = land.rows(kinds, middle, 1.0, 0.0, np.arctan2(way[:, 1], way[:, 0]), bright)
+    rows = land.rows(kinds, middle, 1.0, 0.0, np.arctan2(way[:, 1], way[:, 0]) + np.pi * np.array(turned), bright)
     rows[:, 3] = foot
     # Patches and covers lie where chance has put them, and the others on lines that have to be right.
     return rows[good] if names[0] in ("edge", "runnel") else land.fitting(rows[good])
@@ -150,13 +150,10 @@ def place(land):
             taken.extend((one, room) for one in good)
             return np.array(good, float)
 
-        for name, step, deep, room in (("wide", 85, 1.3, 1.6), ("trench", 48, 0.7, 1.6)):
-            s = free(every(land, kerb.long, step), room)
-            out.append(laid(land, name, *beside(s, land.rng.uniform(0.2 + deep / 2, 0.6 + deep / 2, len(s))), 2.6, deep, 0.0, (0.88, 1.12)))
+        s = free(every(land, kerb.long, 60), 1.6)
+        out.append(laid(land, "wide", *beside(s, land.rng.uniform(0.85, 1.25, len(s))), 2.6, 1.3, 0.0, (0.88, 1.12)))
         s = free(every(land, kerb.long, 26), 0.5)
-        out.append(dotted(land, land.rng.choice(["cover_ribs", "cover_filled", "cover_square"], len(s)), *beside(s, land.rng.uniform(0.6, 1.5, len(s)))))
-        s = free(every(land, kerb.long, 13), 0.2)
-        out.append(dotted(land, land.rng.choice(["cap_round", "cap_oval"], len(s)), *beside(s, land.rng.uniform(0.3, 1.5, len(s)))))
+        out.append(dotted(land, land.rng.choice(["cover_ribs", "cover_filled"], len(s)), *beside(s, land.rng.uniform(0.6, 1.5, len(s)))))
     for start, end, side, back in OPEN:
         way = Way(land, start, end, side, back)
         out.append(laid(land, "runnel", *way.pieces(LONG), LONG, GUTTER))

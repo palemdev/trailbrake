@@ -136,12 +136,14 @@ pub struct Trainer {
     lessons: u32,
     now: PracticeNow,
     standing: Option<Standing>,
+    /// The attempt after this one may get another start.
+    is_to_vary: bool,
     reviewer: Reviewer,
 }
 
 impl Trainer {
     pub fn new(folder: Folder) -> Trainer {
-        Trainer { agent: Agent::new(folder), present: Present::NONE, next: None, coming: Vec::new(), lessons: 0, now: PracticeNow::Off, standing: None, reviewer: Reviewer::default() }
+        Trainer { agent: Agent::new(folder), present: Present::NONE, next: None, coming: Vec::new(), lessons: 0, now: PracticeNow::Off, standing: None, is_to_vary: false, reviewer: Reviewer::default() }
     }
 
     /// Once per frame: what the session has said of exercises since the last time, and how the exercise stands.
@@ -172,6 +174,7 @@ impl Trainer {
         for number in dropped {
             self.hear_dropped(host, number);
         }
+        self.vary(host);
         self.take_next(host);
     }
 

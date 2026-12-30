@@ -25,8 +25,8 @@ If your game keeps its files in another folder than usual, add `--data FOLDER`, 
 
 1. Drive a few laps, and leave the game running.
 2. Tell the agent what you want, such as "Where do I lose the most time?" or "I keep running wide in Köhlerkehre. Give me something to practise."
-3. The game says when an exercise has come. Begin it with the button in the pause or on the start screen. While an exercise runs, the next one begins by itself after your present attempt.
-4. Drive. After each attempt, the game says in a line how it went. After five attempts, or once you reach a goal, the car waits and you get a review: where the time went, and what your agent has to say. The control that begins an exercise (X, or A on the gamepad) asks for one at any time.
+3. The game says when an exercise has come. Begin it with the button in the pause or on the start screen. While an exercise runs, a new one begins after your present attempt.
+4. Drive. The car goes up to the corner by itself, and then you take over. After each attempt it waits, and you get a review: where the time went, and what your agent has to say. The next attempt begins when you press "Next attempt".
 5. The agent follows along by itself for as long as you drive. If it has stopped, write to it.
 
 You can ask for more than one corner, too:

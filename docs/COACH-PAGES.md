@@ -173,3 +173,4 @@ On the branch `coach-pages`, from 2026-12-30. It has the blocks `text`, `numbers
 - **Curves of short dashes look clean,** also steep ones, at 1080p and at 4K. The graphics code is as before.
 - **The tool's description** takes 4.4 KB, about 1,100 tokens, beside 12 KB for all others.
 - **To look at it:** `tools/rbuild build //game/hud/lab //backend:shaders`, and then `tools/offscreen --beside bazel-bin/game/hud/lab/lab bazel-bin/backend/shaders content/cars/roadster.car FOLDER boards` draws the sample pages at five window sizes.
+- **After the owner's test drive,** also on 2026-12-30, each attempt has a review, so a page can stand beside each one. [PRACTICE-AGENT.md](PRACTICE-AGENT.md) says more at its end.

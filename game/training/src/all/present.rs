@@ -1,7 +1,7 @@
 //! The exercise that runs, and what comes after it.
 
 use coach::{Attempt, Goal, Miss, Then};
-use exercise::Outcome;
+use exercise::{Outcome, Stage};
 use session::{Beginning, Follows, Lesson, PracticeNow};
 use telling::notice::LONG;
 use telling::practice::{self, Them};
@@ -13,7 +13,7 @@ use super::{Coming, Host, Next, Present, Starts, State, Step, Trainer, LEAST_STA
 const OTHER: &str = "The player went on with another exercise.";
 
 const NEXT_COMES: &str = "The next exercise comes after this attempt";
-const AGENTS_NEXT: &str = "Your agent's new exercise comes after this attempt";
+const AGENTS_NEXT: &str = "Your coach's new exercise comes after this attempt";
 
 impl Trainer {
     /// An exercise begins, or the present one goes on from another start.
@@ -70,7 +70,7 @@ impl Trainer {
         if is_news {
             self.introduce(host);
         }
-        self.vary(host);
+        self.is_to_vary = true;
         self.prepare(host, false);
     }
 
@@ -82,8 +82,13 @@ impl Trainer {
         }
     }
 
-    /// The next attempt gets another start, if there are several and nothing else is to come.
-    fn vary(&mut self, host: &mut impl Host) {
+    /// The next attempt gets another start, if there are several and nothing else is to come. Only once this one is being
+    /// driven: a pause in the lead-in, as for a review, leads to what waits, and this start would be left out.
+    pub(super) fn vary(&mut self, host: &mut impl Host) {
+        let is_driven = matches!(&self.now, PracticeNow::On(now) if !matches!(now.stage, Stage::LeadIn { .. }));
+        if !is_driven || !std::mem::take(&mut self.is_to_vary) {
+            return;
+        }
         if self.present.starts.len() < 2 || !self.coming.is_empty() {
             return;
         }
@@ -197,7 +202,7 @@ impl Trainer {
     }
 
     /// A new plan of the agent's that waits already takes the place of all that would follow this exercise.
-    fn is_replaced(&self) -> bool {
+    pub(super) fn is_replaced(&self) -> bool {
         self.coming.iter().any(|(_, coming)| matches!(coming, Coming::Agent { .. }))
     }
 

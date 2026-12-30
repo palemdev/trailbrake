@@ -5,11 +5,11 @@
 //
 // Each line of the file is a time in ms since the game's first look at its events, what happens, and two numbers:
 //   axis AXIS VALUE | button BUTTON DOWN | key SCANCODE DOWN | mouse RIGHT DOWN | point X Y | click BUTTON DOWN |
-//   wheel RIGHT AWAY | type CODE 0 | unplug 0 0 | small DOWN 0 | focus HAS 0 | quit 0 0 | until 0 0
+//   wheel RIGHT AWAY | type CODE 0 | unplug 0 0 | small DOWN 0 | focus HAS 0 | quit 0 0 | until NUMBER 0
 // and what game/base.c says for its steering wheel, which is there too if BASE names a file.
 // `mouse` is a push, and `point` a place in the window, where clicks are then. The gamepad is there before the game asks
 // for one. `small` minimises the window or brings it back, which no
-// desktop without a panel can do. `until` waits for a file FILE.go, and what follows is as much later.
+// desktop without a panel can do. `until` waits for a file FILE.goNUMBER, and what follows is as much later.
 //
 // It also writes down when the pointer is shown, hidden or captured, since no picture has it.
 #define _GNU_SOURCE
@@ -132,9 +132,9 @@ static void act(const Act *it) {
     SDL_PushEvent(&event);
 }
 
-static bool may_go_on(void) {
+static bool may_go_on(int number) {
     char path[4096];
-    snprintf(path, sizeof path, "%s.go", getenv("HANDS"));
+    snprintf(path, sizeof path, "%s.go%d", getenv("HANDS"), number);
     return access(path, F_OK) == 0;
 }
 
@@ -156,7 +156,7 @@ void SDL_PumpEvents(void) {
     const Uint64 now = SDL_GetTicks();
     while (next < count && acts[next].at <= (int)(now - began)) {
         if (strcmp(acts[next].what, "until") == 0) {
-            if (!may_go_on()) break;
+            if (!may_go_on(acts[next].a)) break;
             began = now - (Uint64)acts[next++].at;
             continue;
         }

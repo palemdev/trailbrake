@@ -64,8 +64,7 @@ impl Pause {
             Item::button(AGAIN, "Start again").with_help("Back to the start, in the same drive."),
             Item::button(RECOVER, "Back on the track").with_help("Where the car was last on the road. This lap won't count."),
         ];
-        items.extend(agents(AGENT, game));
-        items.extend(entry(COACH, game.shelf()));
+        let coachs: Vec<Item> = entry(COACH, game.shelf()).into_iter().chain(agents(AGENT, game)).collect();
         if game.laps.has_track() {
             items.push(laps::entry(LAPS));
         }
@@ -80,6 +79,8 @@ impl Pause {
         if game.is_in_practice() {
             items.insert(3, Item::button(END_PART, "End practice").with_help("Back to the weekend. You can come back until qualifying begins."));
         }
+        // What a notice sends the player here for comes first.
+        items.splice(1..1, coachs);
         add_force(&mut items, game);
         if game.laps.has_track() {
             items.push(Item::text(&how_to(&settings::presses(game.device, &game.names, Control::Practise))));
@@ -153,7 +154,7 @@ impl Pause {
             Item::button(FASTER, "Faster").with_help(&help(FASTER_HELP, Control::TractionControl)),
             Item::button(SLOWER, "Slower").with_help(&help(FASTER_HELP, Control::Abs)),
             Item::button(END_PRACTICE, "End the exercise").with_help("The car goes to the start with new tyres. The attempts are gone then."),
-            pages::review::entry(REVIEW, &help("Your best attempt since the last one, and where the time went.", Control::Practise), game.trainer()),
+            pages::review::entry(REVIEW, &help("Your last attempt, and where the time went.", Control::Practise), game.trainer()),
             attempts::entry(ATTEMPTS),
             Item { why_not, ..setups::entry(SETUP, game) },
             Item::button(SETTINGS, "Settings").with_help("The driving aids count again after the exercise."),

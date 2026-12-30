@@ -105,7 +105,7 @@ steering, gear and offset by place. With `other` it also says how much time is l
 player takes over there, again and again. It may have a goal, several exercises in a row, and a start that differs from attempt to attempt. Says whether the game could make it, and if not, what would be possible."),
             tool("results", "Results", true, schema("", &[], of_attempt),
                 "What became of an exercise: every attempt with its time, where braking began, the lowest and the last speed, whether it counts for the goal, and why it failed. With `attempt` \
-also how it was driven. The player gets a review from the game after a reached goal, after every five attempts, or by a button: with `review` and `wait` you hear of it."),
+also how it was driven. After each attempt the car waits, and the player gets a review of it until they press a button for the next one: with `review` and `wait` you hear of it."),
             tool("say", "Say something", false, schema("", &["text"], vec![("text", words("Up to 240 characters."))]),
                 "Shows the player a short text in the game. While a review is open, it stands there, and otherwise in front of the picture, also while they drive, so use it sparingly then. \
 Always say where a corner is besides its name."),

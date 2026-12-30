@@ -12,6 +12,8 @@ impl Ticks {
     /// They reach at least from `least` to `most`, in at most about `most_steps` steps.
     pub fn around(least: f64, most: f64, most_steps: usize) -> Ticks {
         let (least, most) = if least.is_finite() && most.is_finite() && least <= most { (least, most) } else { (0.0, 1.0) };
+        // Nothing at all, such as a brake that nobody touched, lies at the bottom.
+        let most = if least == 0.0 && most == 0.0 { 1.0 } else { most };
         // One value alone is in the middle.
         let room = if most - least > 1e-6 * least.abs().max(most.abs()).max(1e-3) { 0.0 } else { 0.5 * most.abs().max(1.0) };
         let (least, most) = (least - room, most + room);

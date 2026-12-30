@@ -1,5 +1,5 @@
-//! A look back at the last attempts while the car stands: the best of them against the first drive from the same start, and
-//! where the time went. The game opens it as the next lead-in begins.
+//! A look back at each attempt while the car stands: against the first drive from the same start, and where the time went.
+//! The game opens it as the next lead-in begins, so nothing goes on before the player wants it.
 
 use coach::{Goal, Within};
 use exercise::{Braking, End, Outcome, Stage};
@@ -7,12 +7,10 @@ use laps::Stretch;
 use session::PracticeNow;
 use tb_types::DT;
 use telling::notice::SHORT;
-use telling::practice::{self, gap_of, Them};
+use telling::practice::{self, Them};
 
-use super::{Host, Trainer};
+use super::{Coming, Host, Trainer};
 
-/// One comes after so many attempts without one. Those that the player began anew don't count.
-const MOST_ATTEMPTS: u32 = 5;
 /// What is left of the piece after its last corner is a part of its own from this length on, in m.
 const TAIL: f64 = 15.0;
 /// A shorter part has too few places to say anything of its speed, in m.
@@ -40,14 +38,13 @@ impl Part {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
     Goal,
-    /// After so many attempts.
-    Attempts(u32),
+    /// Each one has a review, but for those that the player began anew.
+    Attempt,
     Asked,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Review {
-    /// The quickest attempt since the review before, or the last one if none got to the end.
     pub attempt: Outcome,
     /// The first drive from its start.
     pub first: Outcome,
@@ -70,12 +67,9 @@ pub struct Review {
 pub(super) struct Reviewer {
     /// The first drive from the present start.
     first: Option<Outcome>,
-    /// The best one since the last review, as a review of it.
-    best: Option<Review>,
-    count: u32,
     /// The player has asked for one while they drove.
     is_wanted: bool,
-    /// The last one, which waits for the next lead-in if it is due.
+    /// Of the last attempt. It waits for the next lead-in if it is due.
     pub(super) review: Option<Review>,
     is_due: bool,
     /// Another exercise has begun since it was made.
@@ -108,34 +102,17 @@ fn parts_of(corners: &[Within], length: f64) -> Vec<Part> {
     parts
 }
 
-/// Whether the one is worth more of a look than the other: one that got to the end, and of those the one with less time lost
-/// to its first drive, as two may have had different starts. Else the later one.
-fn is_better(one: &Review, than: &Review) -> bool {
-    let loss = |review: &Review| (review.attempt.end == End::Done).then(|| gap_of(&review.attempt.mark, &review.first.mark));
-    match (loss(one), loss(than)) {
-        (Some(one), Some(than)) => one < than,
-        (one, than) => one.is_some() || than.is_none(),
-    }
-}
-
 impl Reviewer {
     /// Attempts from here on have this first drive.
     pub(super) fn begin(&mut self, first: &Outcome, is_variant: bool) {
         self.first = Some(*first);
         if !is_variant {
-            (self.best, self.count, self.is_wanted, self.is_past, self.is_untold) = (None, 0, false, true, true);
+            (self.is_wanted, self.is_past, self.is_untold) = (false, true, true);
         }
     }
 
     pub(super) fn end(&mut self) {
         *self = Reviewer::default();
-    }
-
-    fn make(&mut self, why: Why) -> Option<&Review> {
-        let best = self.best.take()?;
-        (self.count, self.is_wanted, self.is_due, self.is_past, self.is_untold) = (0, false, true, false, false);
-        self.review = Some(Review { why, ..best });
-        self.review.as_ref()
     }
 }
 
@@ -149,9 +126,9 @@ impl Trainer {
     pub(super) fn look_back(&mut self, host: &mut impl Host, attempt: &Outcome) {
         let (PracticeNow::On(now), Some(first)) = (&self.now, self.reviewer.first) else { return };
         if attempt.end == End::Restarted {
-            // Perhaps to get to it sooner. Without another attempt it waits for the next one.
-            if self.reviewer.is_wanted {
-                self.make_review(host, Why::Asked);
+            // Perhaps to get to the one of the attempt before it sooner.
+            if std::mem::take(&mut self.reviewer.is_wanted) {
+                self.reviewer.is_due = self.reviewer.review.is_some();
             }
             return;
         }
@@ -166,27 +143,15 @@ impl Trainer {
             }
         }
         let is_agents = self.agent.present().is_some();
-        let (them, why) = (self.them(), Why::Asked);
+        let is_wanted = std::mem::take(&mut self.reviewer.is_wanted);
+        let is_reached = self.standing.is_some_and(|standing| standing.is_reached_now);
+        let why = if is_reached { Why::Goal } else if is_wanted { Why::Asked } else { Why::Attempt };
+        let them = self.them();
         let review = Review { attempt: *attempt, first, them, why, parts, start, length, goal: self.goal().map(|(goal, _)| *goal), words: None, is_agents };
-        if self.reviewer.best.as_ref().is_none_or(|best| is_better(&review, best)) {
-            self.reviewer.best = Some(review);
-        }
-        self.reviewer.count += 1;
-        if self.standing.is_some_and(|standing| standing.is_reached_now) {
-            self.make_review(host, Why::Goal);
-        } else if self.reviewer.is_wanted {
-            self.make_review(host, Why::Asked);
-        } else if self.reviewer.count >= MOST_ATTEMPTS {
-            self.make_review(host, Why::Attempts(self.reviewer.count));
-        }
-    }
-
-    fn make_review(&mut self, host: &mut impl Host, why: Why) {
-        if let Some(review) = self.reviewer.make(why) {
-            let number = review.attempt.number;
-            host.log(&format!("Exercise: review of attempt {number}"));
-            self.agent.review(number);
-        }
+        self.reviewer.review = Some(review);
+        (self.reviewer.is_due, self.reviewer.is_past, self.reviewer.is_untold) = (true, false, false);
+        host.log(&format!("Exercise: review of attempt {}", attempt.number));
+        self.agent.review(attempt.number);
     }
 
     /// The player's button while they drive. It opens as soon as the car drives by itself again.
@@ -196,9 +161,7 @@ impl Trainer {
             self.reviewer.is_wanted = true;
             return host.show(String::from("The review comes after this attempt"), SHORT);
         }
-        if self.reviewer.best.is_some() {
-            self.make_review(host, Why::Asked);
-        } else if self.reviewer.review.is_some() {
+        if self.reviewer.review.is_some() {
             self.reviewer.is_due = true;
         } else {
             host.show(String::from("There is no attempt to look back at yet"), SHORT);
@@ -207,12 +170,11 @@ impl Trainer {
 
     /// Whether the pause can open one.
     pub fn has_review(&self) -> bool {
-        self.reviewer.best.is_some() || self.reviewer.review.is_some()
+        self.reviewer.review.is_some()
     }
 
-    /// By the pause: that of the attempts since the last one, or else that again.
-    pub fn open_review(&mut self, host: &mut impl Host) {
-        self.make_review(host, Why::Asked);
+    /// By the pause.
+    pub fn open_review(&mut self) {
         self.reviewer.is_due = false;
     }
 
@@ -225,6 +187,18 @@ impl Trainer {
     /// Whether another exercise has begun since, which has its own attempts.
     pub fn is_review_past(&self) -> bool {
         self.reviewer.is_past
+    }
+
+    /// What the player gets as they go on.
+    pub fn follows(&self) -> &'static str {
+        let is_other = |coming: &Coming| matches!(coming, Coming::Step { step, .. } if step.at != self.present.step.at);
+        if self.is_replaced() {
+            "Start your coach's new exercise"
+        } else if self.reviewer.is_past || self.coming.iter().any(|(_, coming)| is_other(coming)) {
+            "Next exercise"
+        } else {
+            "Next attempt"
+        }
     }
 
     pub fn review(&self) -> Option<&Review> {
@@ -245,7 +219,7 @@ impl Review {
         let them = self.them.name();
         let end = self.attempt.end;
         if let End::Failed(reason) = end {
-            return format!("{}. None of the attempts got to the end, so there is no time to compare. Begin a little slower, and add speed once it works.", practice::reason_text(reason));
+            return format!("{}. You didn't get to the end, so there is no time to compare. Begin a little slower, and add speed once it works.", practice::reason_text(reason));
         }
         if self.parts.iter().all(|part| part.drives.is_none()) {
             return String::from("There is no first drive to compare it with.");
@@ -365,17 +339,6 @@ mod tests {
         assert!(later.sentence(false).ends_with("at A: 0.40 s. You were down to 72 km/h, and the computer to 108 km/h."));
         assert_eq!(of(30.0, [same, same]), "You are nowhere slower than the computer.");
         let failed = review(outcome(3, End::Failed(Reason::OffTrack), 100, 30.0), first, [same, same]);
-        assert!(failed.sentence(false).starts_with("Off the track. None of the attempts"));
-    }
-
-    #[test]
-    fn the_quickest_that_got_to_the_end_is_looked_at() {
-        let same = [(5000.0, 40.0); 2];
-        let of = |end: End, ticks: u64, first: u64| review(outcome(1, end, ticks, 0.0), outcome(0, End::Done, first, 0.0), [same, same]);
-        let failed = || of(End::Failed(Reason::OffTrack), 10, 10_000);
-        assert!(is_better(&of(End::Done, 10_100, 10_000), &of(End::Done, 10_200, 10_000)));
-        // From a slower start, more time is no worse.
-        assert!(is_better(&of(End::Done, 11_100, 11_050), &of(End::Done, 10_100, 10_000)));
-        assert!(is_better(&of(End::Done, 20_000, 10_000), &failed()) && !is_better(&failed(), &of(End::Done, 20_000, 10_000)) && is_better(&failed(), &failed()));
+        assert!(failed.sentence(false).starts_with("Off the track. You didn't get to the end"));
     }
 }

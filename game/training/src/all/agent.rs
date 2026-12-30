@@ -227,7 +227,7 @@ impl Agent {
     fn keep_page(&mut self, host: &mut impl Host, name: &str, page: Page) {
         let sheets = host.sheets(&page);
         if !host.is_reviewing() {
-            let text = format!("Your coach has a page for you, in the pause and on the start screen: {}", page.title);
+            let text = format!("New from your coach: {}. Pause to look at it.", page.title.trim_end_matches('.'));
             let seconds = reading_time(&text);
             host.show(text, seconds);
         }
@@ -350,7 +350,8 @@ impl Trainer {
         let wishes = told.plan.exercises.first().map_or(1, |exercise| exercise.wishes().len());
         let some = if starts.len() < wishes { format!(" Of {wishes} starts in that range, {} can be driven.", starts.len()) } else { String::new() };
         if matches!(self.now, PracticeNow::On(_)) {
-            self.agent.say(host, &told.name, State::Waiting, Some(format!("It is ready, and begins after the present attempt.{some}")));
+            let when = if host.is_reviewing() { "as soon as the player goes on from the review" } else { "after the present attempt" };
+            self.agent.say(host, &told.name, State::Waiting, Some(format!("It is ready, and begins {when}.{some}")));
             let lesson = self.number(first, Coming::Agent { told, starts, is_next: true });
             host.practise_next(lesson);
             return;
@@ -360,7 +361,7 @@ impl Trainer {
         // In a race it waits until that is over, without a word.
         if !host.has_no_exercises() {
             let what = if told.length() > 1 { format!("{} exercises", told.length()) } else { String::from("an exercise") };
-            let text = format!("Your agent has {what} for you, in the pause and on the start screen: {}.", told.title());
+            let text = format!("Your coach has {what} for you: {}. Pause to start it.", told.title().trim_end_matches('.'));
             let text = told.message.as_ref().map_or(text.clone(), |message| format!("{text} {message}"));
             let seconds = reading_time(&text);
             host.show(text, seconds);
@@ -384,7 +385,7 @@ impl Trainer {
         let is_for_now = |told: &Told| !host.is_changing() && told.made_for == host.made_for(told.made_for.set.is_some());
         if !self.agents_exercise().is_some_and(is_for_now) {
             let is_coming = self.agent.ready.is_some() || self.agent.job.is_some() || !self.agent.plans.is_empty();
-            let text = if is_coming { "Your agent's exercise isn't ready for this car yet" } else { "Your agent's exercise was for another car" };
+            let text = if is_coming { "Your coach's exercise isn't ready for this car yet" } else { "Your coach's exercise was for another car" };
             host.show(String::from(text), LONG);
             return false;
         }

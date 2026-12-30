@@ -221,7 +221,7 @@ impl Game<'_> {
     }
 
     pub fn open_review(&mut self) {
-        self.train(|trainer, game| trainer.open_review(game));
+        self.train(|trainer, _| trainer.open_review());
     }
 
     pub fn close_review(&mut self) {

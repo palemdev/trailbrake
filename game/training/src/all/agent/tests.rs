@@ -127,7 +127,7 @@ fn a_wish_is_refused_once_a_new_plan_waits() {
     let mut program = Program::default();
     trainer.faster(&mut program, 1.0);
     trainer.go_on(&mut program);
-    assert!(trainer.next.is_none() && program.shown == ["Your agent's new exercise comes after this attempt"; 2], "{:?}", program.shown);
+    assert!(trainer.next.is_none() && program.shown == ["Your coach's new exercise comes after this attempt"; 2], "{:?}", program.shown);
 }
 
 /// The goal is reached by the attempt in which the player has pressed "Next exercise".
@@ -178,27 +178,25 @@ fn reported(trainer: &Trainer) -> Option<u32> {
 }
 
 #[test]
-fn a_review_comes_after_five_attempts_of_the_best() {
+fn each_attempt_has_its_review() {
     let (mut trainer, mut program) = (trainer("stay"), Program::default());
     // The goal of this plan is a clean attempt, so it is reached before.
     trainer.agent.running = None;
     trainer.reviewer.begin(&outcome(0, End::Done, 100), false);
-    drives(&mut trainer, &mut program, &[300, 200, 250, 400]);
-    let restarted = [PracticeNote::Attempt(outcome(9, End::Restarted, 1))];
-    let now = trainer.now;
-    trainer.pass(&mut program, restarted.iter(), &now);
-    assert!(trainer.review().is_none() && !trainer.takes_review() && trainer.has_review());
-    drives(&mut trainer, &mut program, &[500]);
-    assert!(reviewed(&trainer) == Some((200, Why::Attempts(5))) && trainer.takes_review() && !trainer.takes_review());
+    assert!(!trainer.has_review());
+    for ticks in [300, 200] {
+        drives(&mut trainer, &mut program, &[ticks]);
+        assert!(reviewed(&trainer) == Some((ticks as u32, Why::Attempt)) && trainer.takes_review() && !trainer.takes_review());
+    }
     let names: Vec<(String, Option<f64>)> = trainer.review().unwrap().parts.iter().map(|part| (part.name.clone(), part.lost())).collect();
     assert!(names == [(String::from("Kanzel"), Some(50.0))], "{names:?}");
-    // The next one is only about what came since.
-    drives(&mut trainer, &mut program, &[600]);
+    // Who begins anew wants to drive.
+    let now = trainer.now;
+    trainer.pass(&mut program, [PracticeNote::Attempt(outcome(9, End::Restarted, 1))].iter(), &now);
+    assert!(!trainer.takes_review() && trainer.has_review());
+    // The same again by the button.
     trainer.ask_for_review(&mut program);
-    assert!(reviewed(&trainer) == Some((600, Why::Asked)) && trainer.takes_review());
-    // The same again, if nothing came.
-    trainer.ask_for_review(&mut program);
-    assert!(reviewed(&trainer) == Some((600, Why::Asked)) && trainer.takes_review() && program.shown.is_empty());
+    assert!(reviewed(&trainer) == Some((200, Why::Attempt)) && trainer.takes_review() && program.shown.is_empty());
 }
 
 #[test]
@@ -207,28 +205,57 @@ fn a_review_that_is_asked_for_waits_for_the_attempt() {
     trainer.agent.running = None;
     trainer.reviewer.begin(&outcome(0, End::Done, 100), false);
     trainer.ask_for_review(&mut program);
-    let PracticeNow::On(now) = &mut trainer.now else { unreachable!() };
-    now.stage = Stage::Driving { ticks: 1 };
+    is_at(&mut trainer, Stage::Driving { ticks: 1 });
     trainer.ask_for_review(&mut program);
     assert!(program.shown == ["There is no attempt to look back at yet", "The review comes after this attempt"] && trainer.review().is_none());
     drives(&mut trainer, &mut program, &[300]);
     // Not while they drive.
     assert!(reviewed(&trainer) == Some((300, Why::Asked)) && !trainer.takes_review());
-    let PracticeNow::On(now) = &mut trainer.now else { unreachable!() };
-    now.stage = Stage::LeadIn { left: 1 };
+    is_at(&mut trainer, Stage::LeadIn { left: 1 });
     assert!(trainer.takes_review());
-    // Who gives an attempt up to get there sooner gets it at once.
-    drives(&mut trainer, &mut program, &[310]);
-    let PracticeNow::On(now) = &mut trainer.now else { unreachable!() };
-    now.stage = Stage::Driving { ticks: 1 };
+    // Who gives an attempt up to get there sooner gets the one before it.
+    is_at(&mut trainer, Stage::Driving { ticks: 1 });
     trainer.ask_for_review(&mut program);
     let now = trainer.now;
     trainer.pass(&mut program, [PracticeNote::Attempt(outcome(5, End::Restarted, 1))].iter(), &now);
-    assert!(reviewed(&trainer) == Some((310, Why::Asked)));
+    is_at(&mut trainer, Stage::LeadIn { left: 1 });
+    assert!(reviewed(&trainer) == Some((300, Why::Asked)) && trainer.takes_review());
     // It ends with the exercise.
     let now = trainer.now;
     trainer.pass(&mut program, [PracticeNote::Ended].iter(), &now);
     assert!(trainer.review().is_none() && !trainer.has_review());
+}
+
+/// The review before each attempt pauses the lead-in, and a pause leads on to what waits.
+#[test]
+fn another_start_waits_until_this_one_is_driven() {
+    let (mut trainer, mut program) = (trainer("stay"), Program::default());
+    let now = trainer.now;
+    trainer.is_to_vary = true;
+    trainer.pass(&mut program, [].iter(), &now);
+    assert!(trainer.is_to_vary);
+    is_at(&mut trainer, Stage::Driving { ticks: 1 });
+    let now = trainer.now;
+    trainer.pass(&mut program, [].iter(), &now);
+    assert!(!trainer.is_to_vary);
+}
+
+/// The button says what comes.
+#[test]
+fn a_new_exercise_follows_the_review() {
+    let mut trainer = trainer("stay");
+    let mut follows = |coming: Coming| {
+        trainer.coming = vec![(1, coming)];
+        trainer.follows()
+    };
+    assert!(follows(Coming::Variant) == "Next attempt" && follows(Coming::Step { step: Step { at: 1, faster: 0.0 }, starts: Vec::new() }) == "Next exercise");
+    let told = Told { name: String::from("newer"), message: None, made_for: MadeFor { car: (String::new(), 0), set: None }, plan: plan("next") };
+    assert!(follows(Coming::Agent { told, starts: Vec::new(), is_next: true }) == "Start your coach's new exercise");
+}
+
+fn is_at(trainer: &mut Trainer, stage: Stage) {
+    let PracticeNow::On(now) = &mut trainer.now else { unreachable!() };
+    now.stage = stage;
 }
 
 /// The agent hears of it, and the player reads what the next exercise is about once they have closed it.
@@ -265,7 +292,7 @@ fn a_page_waits_until_it_is_opened() {
     trainer.agent.take_plan(&mut program, String::from("one"), page(), &now);
     program.is_reviewing = true;
     trainer.agent.take_plan(&mut program, String::from("two"), page(), &now);
-    assert!(program.shown.len() == 1 && program.shown[0].ends_with("Look"), "{:?}", program.shown);
+    assert!(program.shown.len() == 1 && program.shown[0].contains("Look"), "{:?}", program.shown);
     let is_read = |trainer: &Trainer| trainer.shelf().unwrap().pages().map(|kept| kept.is_read).collect::<Vec<bool>>();
     assert!(is_read(&trainer) == [false, false]);
     trainer.read_page(&mut program, 1);

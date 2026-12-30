@@ -268,3 +268,10 @@ On 2026-12-29 the owner drove an agent's exercises for the first time. They like
 - **`results` with `review` and `wait`** comes back when the game shows the next review, and says so once. So the agent follows along without being asked. It is told to stop after about 5 minutes without an attempt.
 - **A goal for a speed or a braking point needs a time too.** The descriptions say so, and `set_exercise` reminds the agent.
 - **No review opens in a scripted drive,** which has no pages. The log has a line for each.
+
+On 2026-12-30 the owner tried it again, and asked that the next attempt doesn't begin by itself. They also hadn't known what to do, or when something would come.
+
+- **Each attempt has its review,** and the car waits there until the player presses "Next attempt". One that the player began anew has none. So the agent also hears of each attempt.
+- **What the agent sends meanwhile** begins as the player goes on, and the button says so: "Start your coach's new exercise".
+- **The notices say what to do,** such as "Pause to start it", and in the pause the coach's things come first. The player reads "your coach" everywhere, and "AI agent" only in the settings.
+- **Another start** of a range is given to the session only once the present attempt is driven, since a pause in the lead-in leads on to what waits.

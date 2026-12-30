@@ -1,4 +1,4 @@
-//! The review of an exercise: the best of the last attempts against the first drive, beside a picture of where the time went
+//! The review of an attempt against the first drive, beside a picture of where the time went
 //! or a page of the coach's.
 
 use coach::{Kept, Shelf};
@@ -31,7 +31,9 @@ pub fn entry(id: Id, help: &str, trainer: Option<&Trainer>) -> Item {
 /// `attempts` is the button for all of them, whose id is `ATTEMPTS`.
 pub fn page(trainer: Option<&Trainer>, reader: &Reader, attempts: Item, is_mph: bool) -> Page {
     let shelf = trainer.and_then(|trainer| trainer.shelf());
-    let mut items = vec![Item::button(CONTINUE, "Continue").large().with_help("On to the next attempt.")];
+    let next = trainer.map_or("Next attempt", |trainer| trainer.follows());
+    let help = "The car drives up to the start by itself, and then you take over. It waits here until you want to.";
+    let mut items = vec![Item::button(CONTINUE, next).large().with_help(help)];
     let present = reader.present(shelf).filter(|_| reader.has_room());
     items.extend(present.and_then(|_| reader.turning(SHEET, shelf)));
     items.extend(changing(present, shelf));
@@ -40,8 +42,7 @@ pub fn page(trainer: Option<&Trainer>, reader: &Reader, attempts: Item, is_mph: 
     if let Some(review) = trainer.and_then(|trainer| trainer.review()) {
         title = match review.why {
             Why::Goal => String::from("Goal reached"),
-            Why::Attempts(count) => format!("After {count} attempts"),
-            Why::Asked => title,
+            Why::Attempt | Why::Asked => format!("Attempt {}", review.attempt.number),
         };
         text = review.sentence(is_mph);
         // What the coach says comes first, since it is about this player.
@@ -67,7 +68,7 @@ pub fn page(trainer: Option<&Trainer>, reader: &Reader, attempts: Item, is_mph: 
     let is_past = trainer.is_some_and(|trainer| trainer.is_review_past());
     items.push(Item { why_not: is_past.then(|| String::from("The next exercise has begun, so they are gone.")), ..attempts });
     items.push(Item::button(END_PRACTICE, "End the exercise").with_help("The car goes to the start with new tyres. The attempts are gone then."));
-    Page { text, place: Place::Wide, back: Some(String::from("Continue")), ..side(&title, items) }
+    Page { text, place: Place::Wide, back: Some(String::from(next)), ..side(&title, items) }
 }
 
 /// Between the review's own picture and the coach's newest page, once there is one.

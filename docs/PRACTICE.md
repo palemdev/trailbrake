@@ -133,7 +133,7 @@ What else can happen:
 | Attempts | The last eight beside the picture, with time or reason. A page in the pause has the last 200, with best, median, and how many failed or were restarted. |
 | The piece | It lights up on the map, with the names of its corners below it. Before the first attempt they also stand large in the picture. |
 | Verdict | One line after each attempt, until the next one begins: "Slowest so far, but the fastest at the end: braked 43 m earlier than in attempt 2". It goes against the best attempt before, or the first drive. With ranges of starts, only against the first drive from the same one. |
-| Review | A page with the car standing still, as the next lead-in begins: the best attempt since the last review against the first drive, with the piece as a picture, where each braked, and the time lost in each corner. After five attempts, after a reached goal, or when the player presses the exercise's button. |
+| Review | A page with the car standing still, as the next lead-in begins: the last attempt against the first drive, with the piece as a picture, where each braked, and the time lost in each corner. After each attempt since 2026-12-30, and the next one begins only when the player presses a button. Before that, it came after five attempts. |
 
 There is no lap time, sector or lap's ghost during an exercise. The ghost keeps its switch in the settings, and the list gets one as well. The cockpit's steering wheel turns with the car in the lead-in.
 

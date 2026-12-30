@@ -178,6 +178,7 @@ fn the_lines_behind_a_curve_are_at_even_numbers() {
     assert_eq!(of(3.0, 5.0), "3.0 3.5 4.0 4.5 5.0");
     // One value alone, such as a gear that stays, and what no curve should have.
     assert_eq!(of(4.0, 4.0), "2 3 4 5 6");
+    assert_eq!(of(0.0, 0.0), "0.0 0.5 1.0");
     for (least, most) in [(f64::NAN, 1.0), (f64::INFINITY, f64::NEG_INFINITY), (-1e300, 1e300), (0.0, 0.0), (1e-300, 2e-300)] {
         let ticks = Ticks::around(least, most, 4);
         assert!(ticks.count >= 2 && ticks.count < 20 && ticks.share(0.5 * most).is_finite(), "{ticks:?}");

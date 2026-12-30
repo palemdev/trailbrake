@@ -6,7 +6,7 @@ down their middle.
 import numpy as np
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 
-from kits.paving import GUTTER, LONG, leaning
+from kits.paving import GUTTER, LONG, SHORT, leaning
 
 KITS = ("paving",)
 # m behind the wall, where the kerb begins and the gutter ends: where the asphalt ends, but within these
@@ -91,27 +91,24 @@ def laid(land, name, middle, way, long, deep, y=0.0, bright=(0.94, 1.06), on=("p
     spots = middle[:, None] + way[:, None] * along[None, :, None] + back[:, None] * across[None, :, None]
     flat = spots.reshape(-1, 2)
     high, paved = land.height(flat).reshape(len(middle), -1), land.is_made_of(flat, *on).reshape(len(middle), -1).all(1)
-    slope = (high * along).sum(1) / (along**2).sum()
-    step = np.clip(np.round(slope * 100), -9, 9) / 100
+    names = np.broadcast_to(name, len(middle))
+    kinds, step = zip(*(leaning(*one) for one in zip(names, (high * along).sum(1) / (along**2).sum())))
+    kinds, step = np.array([land.kind(one) for one in kinds]), np.array(step)
     over = high - step[:, None] * along[None]
     good = paved & (np.ptp(over, axis=1) < BUMPY)
     # As high as its highest place asks for, or it would be below the ground there.
     foot = over.max(1) - 0.3 * np.ptp(over, axis=1)
-    kinds = np.array([land.kind(leaning(name, one)) for one in step])
     rows = land.rows(kinds, middle, 1.0, 0.0, np.arctan2(way[:, 1], way[:, 0]), bright)
     rows[:, 3] = foot
-    # Patches lie where chance has put them, and the others on lines that have to be right.
-    return land.fitting(rows[good]) if name in ("wide", "trench") else rows[good]
+    # Patches and covers lie where chance has put them, and the others on lines that have to be right.
+    return rows[good] if names[0] in ("edge", "runnel") else land.fitting(rows[good])
 
 
-def dotted(land, names, middle, way, reach, on=("paving",)):
-    """Covers: level, with the middle on the ground. Where it is steep across one, there is none."""
-    middle, way = np.asarray(middle, float).reshape(-1, 2), np.asarray(way, float).reshape(-1, 2)
-    round_it = [land.height(middle + np.array([np.cos(q), np.sin(q)]) * reach) for q in np.arange(4) * np.pi / 2]
-    rows = land.rows([land.kind("paving/" + name) for name in names], middle, 1.0, 0.0, np.arctan2(way[:, 1], way[:, 0]), (0.92, 1.08))
-    rows[:, 3] = np.maximum(rows[:, 3], np.max(round_it, 0) - 0.012)
-    # They lie where chance has put them, so what would be in a house is left out.
-    return land.fitting(rows[(np.ptp(round_it, axis=0) < 0.09) & land.is_made_of(middle, *on)])
+def dotted(land, names, middle, way, on=("paving",)):
+    """Covers and the like, each with a name of its own."""
+    if not len(names):
+        return np.zeros((0, 8))
+    return laid(land, names, middle, way, max(SHORT[one][0] for one in names), max(SHORT[one][1] for one in names), 0.0, (0.92, 1.08), on)
 
 
 def every(land, long, step):
@@ -139,7 +136,7 @@ def place(land):
             return point + away * np.reshape(back, (-1, 1)), np.column_stack([away[:, 1], -away[:, 0]])
 
         s = every(land, kerb.long, 24)
-        out.append(dotted(land, ["drain"] * len(s), *beside(s, np.full(len(s), -GUTTER / 2)), 0.2, ("asphalt", "paving")))
+        out.append(dotted(land, ["drain"] * len(s), *beside(s, np.full(len(s), -GUTTER / 2)), ("asphalt", "paving")))
         # What lies on the pavement keeps apart from what lies there already.
         taken = []
 
@@ -152,20 +149,20 @@ def place(land):
             s = free(every(land, kerb.long, step), room)
             out.append(laid(land, name, *beside(s, land.rng.uniform(0.2 + deep / 2, 0.6 + deep / 2, len(s))), 2.6, deep, 0.0, (0.88, 1.12)))
         s = free(every(land, kerb.long, 26), 0.5)
-        out.append(dotted(land, land.rng.choice(["cover_ribs", "cover_filled", "cover_square"], len(s)), *beside(s, land.rng.uniform(0.6, 1.5, len(s))), 0.35))
+        out.append(dotted(land, land.rng.choice(["cover_ribs", "cover_filled", "cover_square"], len(s)), *beside(s, land.rng.uniform(0.6, 1.5, len(s)))))
         s = free(every(land, kerb.long, 13), 0.2)
-        out.append(dotted(land, land.rng.choice(["cap_round", "cap_oval"], len(s)), *beside(s, land.rng.uniform(0.3, 1.5, len(s))), 0.12))
+        out.append(dotted(land, land.rng.choice(["cap_round", "cap_oval"], len(s)), *beside(s, land.rng.uniform(0.3, 1.5, len(s)))))
     for start, end, side, back in OPEN:
         way = Way(land, start, end, side, back)
         out.append(laid(land, "runnel", *way.pieces(LONG), LONG, GUTTER))
         s = every(land, way.long, 30)
         point, away, _ = way.at(s)
         along = np.column_stack([away[:, 1], -away[:, 0]])
-        out.append(dotted(land, ["drain"] * len(s), point, along, 0.2))
+        out.append(dotted(land, ["drain"] * len(s), point, along))
         s = every(land, way.long, 38)
         point, away, _ = way.at(s)
         along = np.column_stack([away[:, 1], -away[:, 0]])
-        out.append(dotted(land, land.rng.choice(["cover_ribs", "cover_filled"], len(s)), point - away * land.rng.uniform(1.2, 2.6, (len(s), 1)), along, 0.35))
+        out.append(dotted(land, land.rng.choice(["cover_ribs", "cover_filled"], len(s)), point - away * land.rng.uniform(1.2, 2.6, (len(s), 1)), along))
         out.append(laid(land, "wide", point + away * land.rng.uniform(1.5, 3.0, (len(s), 1)) + along * 6, along, 2.6, 1.3, 0.0, (0.88, 1.12)))
     for lane in land.scene["lanes"]:
         foot, along, away = land.beside(lane["at"], int(lane["side"]), KERB[1] + 0.2)
@@ -174,6 +171,6 @@ def place(land):
         out.append(laid(land, "runnel", foot + away * far, np.repeat(away[None], len(far), 0), LONG, GUTTER))
         some = np.array([7.0, 21.0, 36.0])
         some = some[some < lane["deep"] - 6][:, None]
-        out.append(dotted(land, ["drain"] * len(some), foot + away * some, np.repeat(away[None], len(some), 0), 0.2))
-        out.append(dotted(land, land.rng.choice(["cover_ribs", "cover_filled"], len(some)), foot + away * (some + 4) + along * 1.5, np.repeat(away[None], len(some), 0), 0.35))
+        out.append(dotted(land, ["drain"] * len(some), foot + away * some, np.repeat(away[None], len(some), 0)))
+        out.append(dotted(land, land.rng.choice(["cover_ribs", "cover_filled"], len(some)), foot + away * (some + 4) + along * 1.5, np.repeat(away[None], len(some), 0)))
     return out

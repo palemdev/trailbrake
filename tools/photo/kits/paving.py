@@ -14,13 +14,20 @@ GUTTER, STONE = 0.375, 0.14  # how wide they are
 HIGH = 0.035  # the kerb, above the ground
 FLAT = 0.014  # what lies on the ground, above it
 # Colours of colours.txt, in light: these sheets are painted, so nothing multiplies them.
-IRON, DARK, CONCRETE = np.array([0.062, 0.060, 0.058]), np.array([0.012, 0.012, 0.012]), np.array([0.175, 0.155, 0.122])
+IRON, DARK, CONCRETE = np.array([0.090, 0.086, 0.080]), np.array([0.012, 0.012, 0.012]), np.array([0.175, 0.155, 0.122])
 DUST = np.array([0.150, 0.130, 0.100])
 
 
+# What is short needs only every second of the slopes. Its size in m along x and y.
+SHORT = {"cover_ribs": (0.8, 0.8), "cover_filled": (0.8, 0.8), "cover_square": (0.7, 0.7), "drain": (0.5, 0.34), "cap_round": (0.24, 0.24), "cap_oval": (0.24, 0.24)}
+
+
 def leaning(name, slope):
-    """The name of the piece for a slope, as a part of 1."""
-    return f"paving/{name}_{int(np.clip(round(slope * 100), SLOPES[0], SLOPES[-1])):+03d}"
+    """The name of the piece for a slope, as a part of 1, and how much it really leans."""
+    step = 2 if name in SHORT else 1
+    most = SLOPES[-1] // step * step
+    cm = int(np.clip(round(slope * 100 / step) * step, -most, most))
+    return f"paving/{name}_{cm:+03d}", cm / 100
 
 
 # ---- The sheets
@@ -188,7 +195,7 @@ def of_asphalt(k):
     k.dice(42)
     out, rng = Sheet(), k.rng
     scan = light(k.squared("clean_asphalt", "Diffuse.jpg")[..., :3])
-    scan = scan / scan.mean((0, 1)) * np.array([0.088, 0.084, 0.078])
+    scan = scan / scan.mean((0, 1)) * np.array([0.125, 0.118, 0.107])
     for name, top, high in (("patch_wide", 0, 512), ("patch_trench", 540, 276)):
         x, y = np.meshgrid(np.arange(SIDE), np.arange(high))
         from_edge = np.minimum(np.minimum(x, SIDE - 1 - x), np.minimum(y, high - 1 - y)) / SIDE * 2.6
@@ -197,7 +204,7 @@ def of_asphalt(k):
         cover = np.clip(ragged / 0.006 + 0.5, 0, 1)
         colour = scan[top : top + high] * (0.75 + 0.5 * noise(rng, high, SIDE, 170))[..., None]
         tar = np.clip(1 - np.abs(ragged - 0.018) / 0.018, 0, 1) * np.clip(noise(rng, high, SIDE, 60) * 2.4 - 0.6, 0, 0.85)
-        colour = colour * (1 - tar[..., None]) + np.array([0.020, 0.020, 0.021]) * tar[..., None]
+        colour = colour * (1 - tar[..., None]) + np.array([0.035, 0.034, 0.033]) * tar[..., None]
         dust = np.clip((noise(rng, high, SIDE, 110) - 0.45) * 1.8, 0, 0.45)[..., None]
         out.put(name, 0, top, colour * (1 - dust) + 0.9 * DUST * dust, cover)
     out.number = k.add_sheet(coded(np.clip(out.colour, 0, 1)), out.cover[..., None])
@@ -220,8 +227,8 @@ def leaned(one, slope):
 
 
 def kerb(s, fine, y0=0.0):
-    """Stones of granite, each of which has settled a little. The rounded edge is to the front."""
-    stone, out = s.k.surface("stone_granite"), []
+    """Stones of granite, each of which has settled a little. The rounded edge is to the front. The sheet of granite has the joints of a wall."""
+    stone, out = s.k.surface("concrete_clean"), []
     count = 3 if fine else 1
     s.k.dice(43)
     for i in range(count):
@@ -256,18 +263,6 @@ def runnel(iron, slope):
     return leaned(lying(iron, "gutter", LONG, GUTTER, FLAT), slope)
 
 
-def lid(s, iron, name, wide, deep, rim, sides):
-    """A cover with an edge that goes into the ground, so that on a slope it never hangs in the air."""
-    out = [lying(iron, name, wide, deep, 0.024)]
-    q = np.arange(sides) / sides * 2 * np.pi + (np.pi / 4 if sides == 4 else 0)
-    x, y = (wide / 2 * rim * np.cos(q), deep / 2 * rim * np.sin(q)) if sides > 4 else (wide / 2 * rim * np.sign(np.cos(q)), deep / 2 * rim * np.sign(np.sin(q)))
-    steel, dark = s.k.surface("rust"), s.k.colour("iron", 0.8)
-    for i in range(sides):
-        j = (i + 1) % sides
-        out.append(s.face([(x[i], y[i], -0.06), (x[j], y[j], -0.06), (x[j], y[j], 0.0235), (x[i], y[i], 0.0235)], steel, dark, sees=0.7))
-    return together(out)
-
-
 def make(k):
     # Here and not above, since the places read this file's numbers without Blender.
     from lib.solids import Solids, low
@@ -281,7 +276,7 @@ def make(k):
         out[f"runnel_{cm:+03d}"] = [runnel(iron, at)] * 2 + [None]
         out[f"wide_{cm:+03d}"] = [leaned(lying(asphalt, "patch_wide", 2.6, 1.3, FLAT + 0.004), at)] * 2 + [None]
         out[f"trench_{cm:+03d}"] = [leaned(lying(asphalt, "patch_trench", 2.6, 0.7, FLAT + 0.004), at)] * 2 + [None]
-    for name, wide, deep, rim, sides in (("cover_ribs", 0.8, 0.8, 0.975, 14), ("cover_filled", 0.8, 0.8, 0.975, 14), ("cover_square", 0.7, 0.7, 0.975, 4),
-                                         ("drain", 0.5, 0.34, 0.97, 4), ("cap_round", 0.24, 0.24, 0.89, 8), ("cap_oval", 0.24, 0.24, 0.6, 4)):
-        out[name] = [lid(s, iron, name, wide, deep, rim, sides), lying(iron, name, wide, deep, 0.024), None]
+        if cm % 2 == 0:
+            for name, (wide, deep) in SHORT.items():
+                out[f"{name}_{cm:+03d}"] = [leaned(lying(iron, name, wide, deep, FLAT + 0.006), at)] * 2 + [None]
     return out

@@ -33,6 +33,8 @@ LIES = {
 # Between the middles of both feet, how far the lower one is below the higher one, and what is above the road.
 GANTRY = {"rabenkamm": 17.6, "moewenkai": 18.664}
 BRIDGE = {"rabenkamm": 43.164, "moewenkai": 19.14}
+# How far the ground at its left leg and at its right one is below the higher of both.
+GANTRY_LOW = {"rabenkamm": (0.295, 0.0), "moewenkai": (0.0, 0.295)}
 GANTRY_CLEAR, BRIDGE_CLEAR = 5.6, 6.4
 BRANDS, NAME = 8, 6
 LEFT_NAME = {"rabenkamm": "RABENKAMM", "moewenkai": "MÖWENKAI"}
@@ -54,7 +56,7 @@ def worn(k, colour, seed, dirt=1.0):
     rng = np.random.default_rng(seed)
     high, wide = colour.shape[:2]
     light = colour[..., :3] @ np.array([0.2126, 0.7152, 0.0722])
-    c = 0.72 * (light[..., None] + 0.78 * (colour[..., :3] - light[..., None])) + 0.016
+    c = 0.70 * (light[..., None] + 0.68 * (colour[..., :3] - light[..., None])) + 0.016
 
     def noise(across, down):
         raw = rng.standard_normal((down + 2, across + 2))
@@ -108,7 +110,7 @@ def pictures(k):
     seats = np.dstack([np.where(grip, 0.03, grey)] * 3)
     # 4 by 1 m of wire mesh, with 6 cm from wire to wire, a little stronger than real, or it is gone from afar.
     y, x = np.mgrid[:256, :1024]
-    wire = (np.minimum((x + y) % 16, (x - y) % 16) < 3)
+    wire = (np.minimum((x + y) % 16, (x - y) % 16) < 2)
     mesh = np.full((256, 1024, 3), 0.20) * np.where(wire, 1.0, 0.8)[..., None]
     # A horn, a lamp that is off, a grating, and a sign.
     y, x = np.mgrid[:128, :128]
@@ -144,7 +146,7 @@ class Works:
     def __init__(self, s):
         self.s, self.k, self.pictures = s, s.k, pictures(s.k)
         k = s.k
-        self.steel, self.sheet, self.chipped = k.surface("steel_painted"), k.surface("steel_corrugated"), k.surface("steel_chipped")
+        self.steel, self.sheet, self.rust = k.surface("steel_painted"), k.surface("steel_corrugated"), k.surface("rust")
         self.concrete, self.stained, self.plastic = k.surface("concrete_clean"), k.surface("concrete_stained"), k.surface("plastic_worn")
         self.zinc = k.colour("galvanised")
 
@@ -286,7 +288,8 @@ class Works:
                     if level:
                         out.append(s.face(low, self.plastic, paint, None, light))
         # Below the rows: one sees it from behind, between the frames.
-        out.append(s.face([(half, 0.1, front - 0.25), (-half, 0.1, front - 0.25), (-half, depth, height - 0.25), (half, depth, height - 0.25)], self.stained, k.colour("concrete_stained", 0.8), None, 0.28))
+        below = rise + 0.10
+        out.append(s.face([(half, 0.1, front - below), (-half, 0.1, front - below), (-half, depth, height - below), (half, depth, height - below)], self.stained, k.colour("concrete_stained", 0.8), None, 0.28))
         # The back: sheets above, open below, with a band of dirt where they end.
         low = 2.7
         out += self.panel((half, depth, low), (-half, depth, low), (-half, depth, top), (half, depth, top), self.sheet, k.colour("steel_blue_pale"), 0.85, 0.35)
@@ -294,7 +297,7 @@ class Works:
         # The roof falls to the back: sheets, what one sees from below, and its edge.
         y0, y1, z0, z1 = 0.12 * depth, depth + 0.4, top + 0.9, top
         out.append(s.face([(-half, y0, z0), (half, y0, z0), (half, y1, z1), (-half, y1, z1)], self.sheet, k.colour("steel_grey", 1.05), None, 1.0))
-        out.append(s.face([(half, y0, z0 - 0.06), (-half, y0, z0 - 0.06), (-half, y1, z1 - 0.06), (half, y1, z1 - 0.06)], self.sheet, k.colour("steel_white", 0.75), None, 0.45))
+        out.append(s.face([(half, y0, z0 - 0.06), (-half, y0, z0 - 0.06), (-half, y1, z1 - 0.06), (half, y1, z1 - 0.06)], self.sheet, k.colour("steel_white", 0.85), None, 0.55))
         out += self.panel((-half, y0, z0 - 0.38), (half, y0, z0 - 0.38), (half, y0, z0 + 0.02), (-half, y0, z0 + 0.02), self.steel, blue, 0.95, 0.4)
         out += self.bar((-half, y1 + 0.07, z1 - 0.06), (half, y1 + 0.07, z1 - 0.06), 0.14, k.colour("zinc", 0.8), sees=0.8)
         roof = lambda y: z0 + (z1 - z0) * (y - y0) / (y1 - y0)
@@ -306,15 +309,16 @@ class Works:
         for n in range(2):
             x = span(0, u)[0] + u * (n + 0.25) / 2 * 1.0 if side > 0 else half - u * (n + 0.25) / 2
             back = depth - 0.35
-            out += self.bar((x, back, height - 0.2), (x, back, top - 0.2), 0.20, white, self.chipped, 0.55)
-            out += self.bar((x, back, roof(back) - 0.32), (x, 0.13 * depth, roof(0.13 * depth) - 0.30), 0.20, white, self.chipped, 0.45)
+            out += self.bar((x, back, height - 0.2), (x, back, top - 0.2), 0.20, white, self.steel, 0.55)
+            out += self.bar((x, back, roof(back) - 0.32), (x, 0.13 * depth, roof(0.13 * depth) - 0.30), 0.20, white, self.steel, 0.45)
             out += self.bar((x, back, height + 0.6), (x, 0.55 * depth, roof(0.55 * depth) - 0.36), 0.11, white, self.steel, 0.45)
             # Below: columns, the beam that carries the rows, and braces.
-            column = lambda y: front - 0.35 + (height - front) * y / depth
+            column = lambda y: front - below - 0.12 + (height - front) * y / depth
             for y in (0.5 * depth, depth - 0.25) if level else (depth - 0.25,):
-                out += self.bar((x, y, -0.6), (x, y, column(y) - 0.1), 0.24, grey, self.chipped, 0.45)
+                out += self.bar((x, y, -0.6), (x, y, column(y) - 0.1), 0.24, grey, self.steel, 0.45)
+                out += self.bar((x, y, -0.6), (x, y, 0.3), 0.25, k.colour("rust"), self.rust, 0.4)
             if level:
-                out += self.bar((x, 0.2, front - 0.42), (x, depth - 0.1, column(depth - 0.1) - 0.05), 0.22, grey, self.chipped, 0.3)
+                out += self.bar((x, 0.2, column(0.2)), (x, depth - 0.1, column(depth - 0.1)), 0.22, grey, self.steel, 0.3)
                 out += self.bar((x, depth - 0.25, 0.3), (x, 0.5 * depth, column(0.5 * depth) - 0.3), 0.09, grey, sees=0.4)
                 next_ = x + side * u / 2
                 if n == 0:
@@ -370,15 +374,15 @@ class Works:
         k, half, high = self.k, GANTRY[track] / 2, 1.6
         base, deep, grey = GANTRY_CLEAR, 0.45, k.colour("galvanised", 0.9)
         out = []
-        for x in (-half, half):
+        for x, low in zip((-half, half), GANTRY_LOW[track]):
             for y in (-deep, deep):
-                out += self.bar((x, y, -0.6), (x, y, base + high), 0.12, grey, sees=0.75)
+                out += self.bar((x, y, -0.6 - low), (x, y, base + high), 0.12, grey, sees=0.75)
             count = 7 if level else 4
             for i in range(count):
                 z0, z1 = base * i / count, base * (i + 1) / count
                 y = deep if i % 2 else -deep
                 out += self.bar((x, -y, z0), (x, y, z1), 0.05, grey) + self.bar((x, -deep, z1), (x, deep, z1), 0.05, grey)
-            out += self.s.box((x - 0.3, x + 0.3), (-0.75, 0.75), (-0.6, 0.10), self.concrete, k.colour("concrete_old"))
+            out += self.s.box((x - 0.3, x + 0.3), (-0.75, 0.75), (-0.6 - low, 0.10 - low), self.concrete, k.colour("concrete_old"))
         for y in (-deep, deep):
             for z in (base + 0.05, base + high - 0.05):
                 out += self.bar((-half - 0.06, y, z), (half + 0.06, y, z), 0.11, grey)
@@ -469,7 +473,8 @@ class Works:
         x0, x1, y0, y1 = x - 0.95, x + 0.95, -1.85, 1.85
         for a in (x0, x1):
             for b in (y0, y1):
-                out += self.bar((a, b, -0.6), (a, b, top + 2.45), 0.16, white, self.chipped, 0.75)
+                out += self.bar((a, b, -0.6), (a, b, top + 2.45), 0.16, white, self.steel, 0.75)
+                out += self.bar((a, b, -0.6), (a, b, 0.35), 0.17, k.colour("rust"), self.rust, 0.6)
         flights = 4
         rise = top / flights
         for n in range(flights):
@@ -494,6 +499,11 @@ class Works:
         # Mesh on the long sides, in pieces of 4 by 1 m, and a roof.
         sheets = int((top + 1.2) // 1.0)
         for a in (x0 - 0.06, x1 + 0.06):
+            if level < 2:
+                # From further away a mesh would close up.
+                for n in range(2, sheets + 2):
+                    out += self.bar((a, y0, n), (a, y1, n), 0.045, grey, sees=0.7)
+                continue
             for n in range(2, sheets + 1):
                 out += self.show("mesh", [(a, y0, n - 0.02), (a, y1, n - 0.02), (a, y1, n + 0.98), (a, y0, n + 0.98)], 0.8, part=(0, 0.93), both=True)
         roof = [(x0 - 0.25, y0 - 0.25, top + 2.5), (x1 + 0.25, y0 - 0.25, top + 2.5), (x1 + 0.25, y1 + 0.25, top + 2.62), (x0 - 0.25, y1 + 0.25, top + 2.62)]
@@ -603,7 +613,7 @@ class Works:
         grey = k.colour("galvanised", 0.9)
         out += self.bar((0, 0, -0.6), (0, 0, 3.6), 0.16, grey) + self.bar((0, 0, 3.6), (0, 0, 7.0), 0.11, grey)
         for sign in (-1, 1):
-            out += self.bar((0, 0, 6.6 + 0.12 * sign), (sign * 0.45, -0.05, 6.6 + 0.12 * sign), 0.06, grey)
+            out += self.bar((0, 0, 6.6 + 0.12 * sign), (sign * 0.52, -0.09, 6.6 + 0.12 * sign), 0.06, grey)
             out += self.horn((sign * 0.85, -0.32, 6.52 + 0.12 * sign), (sign * 0.8, -0.55, -0.18), 0.30)
         out += s.box((-0.2, 0.2), (0.08, 0.3), (0.9, 1.6), self.steel, k.colour("steel_grey"), sees=0.75)
         if level:

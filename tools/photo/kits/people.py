@@ -19,7 +19,7 @@ except ImportError:
     # The places use what is below `make`, without Blender.
     bpy = None
 
-from lib.files import SIDE
+from lib.files import AS_IT_IS, SIDE
 from lib.shapes import coded, shape, together, unit
 
 THREADS = 2
@@ -1004,9 +1004,9 @@ def everyone():
         "sits_lap": person(False, 0.12, EUROPE, 0.45, 0.42, 1.68, "pale", "long", "blond", "face_woman", pose(LAP, LAP, CLOSED, CLOSED, lean=-6, bend=4, look=(-14, 2, 4)), **sit,
                            top=("stripes", 0.55, 0.02), low=("chino", 0.62), collar=-0.02, paints=dict(top="canvas_white", low="paint_sand", shoes="canvas_white"), glasses=True),
         "sits_crossed": person(True, 0.55, EUROPE, 0.5, 0.80, 1.76, "fair", "receding", "grey", "face_old", pose(*CROSSED, SPREAD, SPREAD, lean=-12, bend=6, look=(20, 4, 0)), **sit,
-                               top=("check", 0.75, -0.03), low=("chino", 1.86), hat="cap", paints=dict(top="cloth_red", low="hessian", shoes="door_brown", hat="cloth_green")),
+                               top=("check", 0.75, -0.03), low=("chino", 1.86), hat="cap", paints=dict(top="paint_brick_red", low="hessian", shoes="door_brown", hat="canvas")),
         "sits_claps": person(False, 0.45, AFRICA, 0.5, 0.68, 1.66, "brown", "curly", "black", "face_woman", pose(CLAP, CLAP, SEATED, CLOSED, lean=2, bend=8, look=(-6, 0, -5)), **sit,
-                             top=("flowers", 0.6, -0.06), low=("denim", 1.80), collar=-0.02, paints=dict(top="cloth_yellow", low="denim", shoes="cloth_red")),
+                             top=("flowers", 0.6, -0.06), low=("denim", 1.80), collar=-0.02, paints=dict(top="paint_straw", low="denim", shoes="canvas_white")),
         "sits_films": person(True, 0.05, ASIA, 0.45, 0.40, 1.74, "tan", "short", "black", "face_man", pose(LAP, FILM, SEATED, FORWARD, lean=-4, bend=8, look=(-10, -4, 0)), **sit,
                              top=("print", 0.70, -0.04), low=("chino", 0.85), holds=("phone",), paints=dict(top="steel_graphite", low="paint_olive", shoes="steel_white")),
         "sits_drinks": person(True, 0.35, AFRICA, 0.7, 0.60, 1.84, "dark", "crop", "black", "face_beard", pose(LAP, HOLD, SPREAD, SEATED, lean=-8, bend=6, look=(26, 2, 6)), **sit,
@@ -1014,14 +1014,14 @@ def everyone():
         "sits_shades": person(False, 0.75, EUROPE, 0.4, 0.60, 1.60, "pale", "bob", "white", "face_old", pose(LAP, SHADE, CLOSED, CLOSED, lean=-2, bend=14, look=(12, 2, 0)), **sit,
                               top=("polo", 0.9, -0.05), low=("chino", 1.80), paints=dict(top="paint_salmon", low="paint_sand", shoes="canvas")),
         "sits_cheers": person(True, 0.0, EUROPE, 0.55, 0.45, 1.79, "tan", "short", "dark", "face_beard", pose(CHEER, KNEES, SPREAD, SEATED, lean=0, bend=6, look=(-8, -10, 0)), **sit,
-                              top=("tee", 0.55, -0.02), low=("denim", 0.92), glasses=True, hat="cap", paints=dict(top="steel_orange", low="denim", shoes="canvas_white", hat="paint_navy")),
+                              top=("tee", 0.55, -0.02), low=("denim", 0.92), glasses=True, hat="cap", paints=dict(top="steel_grey", low="denim", shoes="canvas_white", hat="paint_navy")),
         "sits_talks": person(False, 0.25, ASIA, 0.45, 0.45, 1.63, "tan", "tail", "black", "face_woman", pose(LAP, KNEES, CLOSED, FORWARD, lean=0, bend=10, twist=14, look=(38, 2, 6)), **sit,
-                             top=("tee", 0.35, 0.03), low=("denim", 1.75), collar=-0.02, paints=dict(top="paint_ice_blue", low="steel_graphite", shoes="cloth_red")),
+                             top=("tee", 0.35, 0.03), low=("denim", 1.75), collar=-0.02, paints=dict(top="paint_ice_blue", low="steel_graphite", shoes="canvas_white")),
         "sits_sunhat": person(False, 0.6, EUROPE, 0.4, 0.72, 1.65, "fair", "bob", "brown", "face_old", pose(LAP, LAP, CLOSED, CLOSED, lean=-8, bend=4, look=(-22, 4, 0)), **sit,
                               top=("flowers", 0.5, 0.0), skirt=("chino", 0.40, 0.02), collar=-0.02, hat="sun", glasses=True, paints=dict(top="cloth_blue", skirt="canvas", shoes="canvas", hat="straw")),
         # ---- Who watch on their feet
         "stands_cap": person(True, 0.30, EUROPE, 0.55, 0.62, 1.81, "fair", "short", "brown", "face_beard", pose(CROSSED[0], CROSSED[1], WIDE, EASY, tilt=-3, look=(18, 6, 0)),
-                             top=("polo", 0.62, -0.06), low=("denim", 1.90), hat="cap", paints=dict(top="cloth_red", low="denim", shoes="steel_white", hat="steel_graphite")),
+                             top=("polo", 0.62, -0.06), low=("denim", 1.90), hat="cap", paints=dict(top="paint_navy", low="denim", shoes="steel_white", hat="steel_graphite")),
         "stands_cup": person(False, 0.18, AFRICA, 0.45, 0.50, 1.70, "brown", "bun", "black", "face_woman", pose(HIP, HOLD, STRAIGHT, EASY, tilt=4, look=(-20, 2, 5)),
                              top=("stripes", 0.45, 0.02), low=("denim", 1.78), collar=-0.02, holds=("cup",), paints=dict(top="canvas_white", low="denim", shoes="canvas_white")),
         "stands_phone": person(True, 0.0, ASIA, 0.45, 0.35, 1.75, "tan", "short", "black", "face_man", pose(POCKET, FILM, EASY, STRAIGHT, bend=4, look=(-8, 0, 0)),
@@ -1031,7 +1031,7 @@ def everyone():
         "stands_shades": person(False, 0.05, EUROPE, 0.5, 0.42, 1.73, "fair", "tail", "red", "face_woman", pose(DOWN, SHADE, EASY, STRAIGHT, tilt=-3, look=(24, 2, 0)),
                                 top=("tee", 0.0, 0.05), low=("denim", 0.42), paints=dict(top="paint_chalk", low="denim", shoes="cloth_blue")),
         "stands_rail": person(True, 0.45, AFRICA, 0.6, 0.75, 1.86, "dark", "bald", "black", "face_man", pose(RAIL, RAIL, WIDE, WIDE, bend=14, look=(-26, -8, 0)),
-                              top=("tee", 0.70, -0.08), low=("chino", 0.95), glasses=True, paints=dict(top="paint_yellow", low="steel_graphite", shoes="steel_white")),
+                              top=("tee", 0.70, -0.08), low=("chino", 0.95), glasses=True, paints=dict(top="paint_sand", low="steel_graphite", shoes="steel_white")),
         # ---- Marshals
         "marshal_bottle": person(True, 0.35, EUROPE, 0.6, 0.58, 1.82, "fair", "short", "dark", "face_man", pose(HIP, DOWN, WIDE, EASY, look=(22, 2, 0)), overall="vest", holds=("extinguisher",), hat="cap",
                                paints=dict(top="plastic_orange", shoes="rubber", hat="plastic_orange")),
@@ -1042,7 +1042,7 @@ def everyone():
         # ---- Mechanics
         "mechanic_hips": person(True, 0.20, EUROPE, 0.65, 0.48, 1.80, "fair", "short", "blond", "face_man", pose(HIP, HIP, WIDE, STRAIGHT, look=(-16, 4, 0)), overall="team", hat="cap",
                                 paints=dict(top="cloth_blue", shoes="rubber", hat="cloth_blue")),
-        "mechanic_crossed": person(True, 0.40, ASIA, 0.6, 0.60, 1.76, "olive", "crop", "black", "face_beard", pose(*CROSSED, EASY, WIDE, look=(14, 6, 0)), overall="team", paints=dict(top="cloth_red", shoes="rubber")),
+        "mechanic_crossed": person(True, 0.40, ASIA, 0.6, 0.60, 1.76, "olive", "crop", "black", "face_beard", pose(*CROSSED, EASY, WIDE, look=(14, 6, 0)), overall="team", paints=dict(top="paint_navy", shoes="rubber")),
         "mechanic_waits": person(False, 0.10, EUROPE, 0.55, 0.45, 1.71, "tan", "bun", "dark", "face_woman", pose(BACK, BACK, STRAIGHT, EASY, tilt=-3, look=(8, 2, 0)), overall="team", glasses=True,
                                  paints=dict(top="steel_graphite", shoes="rubber")),
         # ---- Photographers
@@ -1052,15 +1052,15 @@ def everyone():
                                      top=("tee", 0.55, -0.02), low=("chino", 0.95), hat="cap", paints=dict(top="paint_slate_blue", low="canvas", shoes="steel_graphite", hat="canvas", bag="steel_graphite")),
         # ---- Passers-by
         "passer_dress": person(False, 0.15, EUROPE, 0.42, 0.42, 1.70, "tan", "long", "brown", "face_woman", pose(DOWN, HIP, STRAIGHT, EASY, tilt=3, look=(16, 2, 4)), holds=("bag",), glasses=True,
-                               top=("flowers", 0.0, 0.08), skirt=("flowers", 0.40, 0.22), collar=-0.03, paints=dict(top="cloth_red", skirt="cloth_red", shoes="canvas", bag="hessian")),
+                               top=("flowers", 0.0, 0.08), skirt=("flowers", 0.40, 0.22), collar=-0.03, paints=dict(top="paint_rose", skirt="paint_rose", shoes="canvas", bag="hessian")),
         "passer_pockets": person(True, 0.12, AFRICA, 0.6, 0.42, 1.83, "dark", "curly", "black", "face_man", pose(POCKET, POCKET, EASY, STRAIGHT, tilt=-3, look=(-20, 2, 0)),
                                  top=("check", 1.0, -0.06), low=("chino", 1.86), paints=dict(top="paint_ice_blue", low="canvas", shoes="steel_white")),
         "passer_pack": person(True, 0.50, EUROPE, 0.5, 0.66, 1.78, "pale", "bald", "grey", "face_beard", pose(DOWN, SHADE, STRAIGHT, WIDE, bend=2, look=(10, -2, 0)), holds=("backpack",),
-                              top=("polo", 0.62, -0.05), low=("chino", 0.92), paints=dict(top="paint_slate_blue", low="hessian", shoes="door_brown", bag="cloth_red")),
+                              top=("polo", 0.62, -0.05), low=("chino", 0.92), paints=dict(top="paint_slate_blue", low="hessian", shoes="door_brown", bag="paint_navy")),
         "passer_lady": person(False, 0.80, ASIA, 0.4, 0.55, 1.57, "fair", "bob", "grey", "face_old", pose(HOLD, DOWN, STRAIGHT, STRAIGHT, bend=8, look=(-14, 2, 0)), holds=("bag",), hat="sun",
                               top=("polo", 0.8, 0.0), skirt=("chino", 0.52, 0.10), paints=dict(top="paint_rose", skirt="paint_grey_blue", shoes="paint_umber", hat="canvas", bag="door_brown")),
         "passer_talks": person(False, 0.40, EUROPE, 0.45, 0.62, 1.68, "olive", "curly", "dark", "face_woman", pose(HOLD, HIP, EASY, STRAIGHT, twist=8, look=(20, 0, 5)),
-                               top=("stripes", 0.7, 0.0), low=("chino", 1.70), paints=dict(top="canvas_white", low="cloth_green", shoes="canvas")),
+                               top=("stripes", 0.7, 0.0), low=("chino", 1.70), paints=dict(top="canvas_white", low="paint_olive", shoes="canvas")),
     }
     for number, spec in enumerate(people.values()):
         spec["seed"] = 100 + number
@@ -1129,18 +1129,20 @@ class People:
 
     # ---- The crowd: a block of eight seats, times all rows of a stand
 
-    def crowd(self):
-        """Each who sits, thin and only from the front, with its shade."""
+    def crowd(self, count):
+        """Each who sits, in so many triangles and only from the front, with its shade."""
         out = {}
         for name in self.specs:
             if name.startswith("sits_"):
-                parts = self.figures[name].thinned(250, only_front=True)
+                parts = self.figures[name].thinned(count, only_front=True)
                 out[name] = parts, self.shaded(parts, 20)
         return out
 
-    TOPS = ("cloth_blue", "cloth_red", "canvas_white", "steel_graphite", "paint_ice_blue", "paint_sage", "cloth_yellow", "paint_salmon", "steel_white", "paint_navy", "paint_brick_red", "canvas", "steel_orange", "cloth_green", "paint_grey_blue", "paint_chalk", "paint_slate_blue", "paint_rose")
-    LOWS = ("denim", "denim", "denim", "paint_sand", "hessian", "steel_graphite", "paint_olive", "paint_navy", "canvas", "paint_umber")
-    HATS = ("canvas_white", "cloth_red", "paint_navy", "steel_graphite", "cloth_green", "straw")
+    # As on a stand in summer: mostly white, grey, beige, denim and dark blue. One in four wears a colour, a pale or dark one. Orange is for marshals.
+    TOPS = ("canvas_white",) * 3 + ("steel_white",) * 3 + ("paint_chalk",) * 3 + ("canvas",) * 2 + ("paint_sand",) * 2 + ("paint_grey_blue",) * 2 + ("steel_grey",) * 2 + ("steel_graphite",) * 2 + ("paint_navy",) * 3 + ("denim",) * 2 + ("paint_slate_blue",) * 2 + (
+        "paint_ice_blue", "paint_rose", "paint_sage", "paint_straw", "paint_brick_red", "paint_green", "paint_salmon", "paint_yellow", "paint_bottle", "paint_oxblood")
+    LOWS = ("denim",) * 4 + ("paint_sand", "hessian", "steel_graphite", "paint_olive", "paint_navy", "canvas", "paint_umber")
+    HATS = ("canvas_white", "canvas", "paint_navy", "steel_graphite", "paint_sand", "straw")
 
     def seated(self, name, last):
         """One of the crowd, in colours by chance that fit it."""
@@ -1153,7 +1155,8 @@ class People:
         return self.colours(spec, **paint), top
 
     def blocks(self):
-        crowd, out = self.crowd(), {}
+        # Nobody but a camera is so near to a stand that it shows its near shape. The game shows the thin one from some 12 m on.
+        crowd, thin, out = self.crowd(220), self.crowd(60), {}
         names = list(crowd)
         far = np.zeros((SIDE, SIDE, 4), np.float32)
         # Twelve pictures of eight people beside each other, for whoever is far away.
@@ -1165,28 +1168,37 @@ class People:
             kept.append(row)
             whole = together([shape(p, uv, n, s, c, self.sheet, 1, t) for p, uv, n, s, c, t in row])
             thing, camera = self.k.set_up(whole, f"row{number}")
+            # The colours as they are, with the shade of each part, and light from above, which a flat card can't have itself. The game
+            # lights all of it once more, and what `set_up` adds for trees made people far too dark. Measured in the game, sun and
+            # shade are as bright as with the middle shape.
+            above = 0.62 + 0.62 * np.clip(whole[0][:, 5:8] @ np.array([0.25, -0.45, 0.86]), -0.5, 1)
+            shown = np.column_stack([whole[0][:, 9:12] / AS_IT_IS * whole[0][:, 8:9] * above[:, None], np.ones(len(whole[0]))])
+            thing.data.color_attributes["shown"].data.foreach_set("color", shown.astype(np.float32).ravel())
             seen = self.k.shot(camera, (0, -50, high_m / 2), (np.pi / 2, 0, 0), wide_m, SIDE // 2, high)
             bpy.data.objects.remove(thing)
             far[number // 2 * high : number // 2 * high + high, number % 2 * SIDE // 2 : (number % 2 + 1) * SIDE // 2] = seen
         picture = self.k.as_sheet(far, 1.15)
         for kind, (rows, tread, rise, wide, count) in STANDS.items():
             for number in range(count):
-                near, cards = [], []
+                near, middle, cards = [], [], []
                 for r in range(rows):
                     # As much of the sky as the game's own rows see from under the roof.
                     open_ = 0.86 - 0.36 * r / rows
                     y, z = (r + 0.55) * tread, r * rise
-                    row, _ = self.row(crowd, names, None, wide)
-                    near += [shape(p + (0, y, z), uv, n, s * open_, c, self.sheet, 1, t) for p, uv, n, s, c, t in row]
+                    # The same people in both.
+                    before = self.k.rng.bit_generator.state
+                    for whom, into in ((thin, middle), (crowd, near)):
+                        self.k.rng.bit_generator.state = before
+                        row, _ = self.row(whom, names, None, wide)
+                        into += [shape(p + (0, y, z), uv, n, s * open_, c, self.sheet, 1, t) for p, uv, n, s, c, t in row]
                     one, flip = int(self.k.rng.integers(12)), self.k.rng.random() < 0.5
                     left, top = one % 2 * 0.5 + 0.002, one // 2 * high / SIDE + 0.002
                     u = (left + 0.496, left) if flip else (left, left + 0.496)
                     v = (top + high / SIDE - 0.004, top)
                     half = wide / 2
                     place = [(-half, y - 0.15, z), (half, y - 0.15, z), (half, y - 0.05, z + high_m), (-half, y - 0.05, z + high_m)]
-                    cards.append(shape(place, [(u[0], v[0]), (u[1], v[0]), (u[1], v[1]), (u[0], v[1])], unit(np.array((0, -0.75, 0.66))), 0.95 * open_, np.ones(3) * self.k.rng.uniform(0.9, 1.1), picture, 1, [[0, 1, 2], [0, 2, 3]]))
-                fine = together(near)
-                out[f"crowd_{kind}_{'abc'[number]}"] = [fine, fine, together(cards)]
+                    cards.append(shape(place, [(u[0], v[0]), (u[1], v[0]), (u[1], v[1]), (u[0], v[1])], unit(np.array((0, -0.75, 0.66))), open_, np.ones(3), picture, 1, [[0, 1, 2], [0, 2, 3]]))
+                out[f"crowd_{kind}_{'abc'[number]}"] = [together(near), together(middle), together(cards)]
         return out
 
     def row(self, crowd, names, last, wide=BLOCK):

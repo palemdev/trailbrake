@@ -520,3 +520,19 @@ fn boards_stand_side_by_side_also_in_a_bend() {
         assert!(pieces.len() == 2 && pieces.iter().any(|piece| piece.flags & Draw::LEAVES != 0 && piece.shape.vertices.len() == 4));
     }
 }
+
+/// A house right behind another one isn't seen, and one that looks over it is.
+#[test]
+fn a_house_hides_what_is_behind_it() {
+    let track = oval();
+    let line = &track.parts().lay.line;
+    let frame = line.frame_at(100.0);
+    // Outside of the oval, which turns to the left, so that all of the road is in front.
+    let out = vec3(-frame.ahead_y, frame.ahead_x, 0.0);
+    let along = vec3(frame.ahead_x, frame.ahead_y, 0.0);
+    let at = |away: f64| vec3(frame.x, frame.y, frame.height) - out * away;
+    let block = |away: f64, long: f64| sight::Block { middle: at(away), sides: [along * long, out * 5.0], top: frame.height + 10.0 };
+    let sight = sight::Sight::new(line, vec![block(20.0, 2000.0), block(40.0, 5.0)]);
+    let sees = |own: usize, away: f64, high: f64| sight.sees(own, at(away), along * 5.0, out, high);
+    assert!(sees(0, 15.0, 10.0) && !sees(1, 35.0, 10.0) && sees(1, 35.0, 60.0));
+}

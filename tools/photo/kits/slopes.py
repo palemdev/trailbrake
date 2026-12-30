@@ -435,7 +435,11 @@ class Slopes(Solids):
         near = self.wood(tree, 46, 0.016, 8, sees) + spare + self.crown(tree, clouds, word, cards[0], size, light)
         middle = self.wood(tree, 12, 0.05, 4, sees) + spare + self.crown(tree, clouds, word, int(cards[1] * 1.35), size * 1.45, light)
         full = self.wood(tree, 80, 0.013, 6, sees) + spare + self.crown(tree, clouds, word, int(cards[0] * 1.25), size * 0.86, light)
-        return self.done(name, near, middle, full)
+        shapes = self.done(name, near, middle, full)
+        if tall < 8:
+            # So small a tree is seen like this from 28 m on, and there two crossed pictures would show that they are.
+            shapes[2] = together(self.wood(tree, 3, 0.02, 3, sees) + self.crown(tree, clouds, word, cards[1] // 2, size * 1.9, light))
+        return shapes
 
     def birch(self, name, seed, stems, tall, wide, foot, cards):
         """Slender, with a white stem to the top, thin boughs that rise and twigs that hang."""

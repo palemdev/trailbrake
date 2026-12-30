@@ -224,6 +224,26 @@ fn a_shore_cuts_through_triangles() {
     }
 }
 
+/// Kits make the beach beside the huts, on the left from 2750 to 2955 m, and the quay's edge goes only there.
+#[test]
+fn the_quay_goes_with_the_beach() {
+    let track = parse_track(include_str!("moewenkai.track")).unwrap();
+    let scene = read_scene(include_str!("moewenkai.scene"), track.info().length).unwrap();
+    let mut pieces = Vec::new();
+    sea::sea(&track.parts(), &scene, &mut pieces);
+    let mut count = 0;
+    for piece in &pieces {
+        for (corners, _) in piece.shape.indices.chunks_exact(3).zip(piece.parts()).filter(|(_, part)| *part == Part::HUTS) {
+            let [x, y, z] = piece.shape.vertices[corners[0] as usize].position.map(|part| part as f64);
+            let at = track.place(piece.origin + vec3(x, y, z), &mut Segment::UNKNOWN.clone()).unwrap();
+            assert!(at.offset > 0.0 && (2715.0..2990.0).contains(&at.distance), "{at:?}");
+            count += 1;
+        }
+    }
+    // Four of the edge each 12 m. This shore happens to have no bollards: each would be right between two pieces of its edge.
+    assert!((60..90).contains(&count), "{count}");
+}
+
 /// Houses stand behind the walls of whichever road is near, on land, and with some room.
 #[test]
 fn houses_stand_clear_of_roads_and_the_sea() {

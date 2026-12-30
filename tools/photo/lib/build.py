@@ -25,7 +25,6 @@ import numpy as np
 from lib import files
 from lib.files import GROUND, OWN, SIDE, Wrong
 
-SHARED = Path(os.environ.get("PHOTO_SURFACES", Path.home() / ".cache/trailbrake/photo-tracks/surfaces"))
 # What a track's land.py may say, if it says nothing else.
 SCANS_OF_GROUND = ("leafy_grass", "forest_floor", "gravel_floor", "asphalt_track")
 # Of each kit and each track so many results stay, and none that somebody used in the last hour.
@@ -122,22 +121,34 @@ def ground(work, programs, scans, names):
     return kept(work / "ground", name, make) / "ground.images"
 
 
-def surfaces(work, programs, scans):
-    """The shared ones, 12 to 59, packed. The raw ones stay in SHARED, since kits need them for pictures from afar."""
+def raw_surfaces(work, scans, are_needed):
+    """The folder with the shared surfaces as pixels, which kits need for pictures from afar. Each state of their script and scans
+    has its own, so that builds from an older and a newer commit don't take them away from each other."""
     code = files.told(HERE / "surfaces.py", HERE / "surfaces.txt", HERE / "sources.txt")
     # surfaces.py takes one folder, and fetches into it what is missing there. New scans go to the last one.
-    folder = scans.folders[-1]
-    marks = lambda: [files.mark(path) if (path := folder / row[0]).exists() else None for row in files.table("sources.txt")]
-    stamp = SHARED / "made.json"
-    with alone(work / "surfaces" / "raw.lock"):
-        paths = [SHARED / f"{number:02}.raw" for number in range(GROUND, OWN)]
-        known = json.loads(stamp.read_text()) if stamp.exists() else {}
-        if known.get("code") != code or known.get("scans") != marks() or not all(path.exists() for path in paths[: len(files.surfaces())]):
-            say("making the shared surfaces")
-            SHARED.mkdir(parents=True, exist_ok=True)
-            stamp.unlink(missing_ok=True)
-            run([ROOT / "tools/simrun", "--threads", 4, "--name", "photo-surfaces", "--", sys.executable, "-I", HERE / "surfaces.py", folder, SHARED])
-            stamp.write_text(json.dumps({"code": code, "scans": marks()}))
+    source = scans.folders[-1]
+    name = lambda: files.name_of([code, [files.mark(path) if (path := source / row[0]).exists() else None for row in files.table("sources.txt")]])
+    folder = work / "raw"
+    before = name()
+    if not are_needed:
+        return folder / before
+
+    def make(new):
+        say("making the shared surfaces")
+        run([ROOT / "tools/simrun", "--threads", 4, "--name", "photo-surfaces", "--", sys.executable, "-I", HERE / "surfaces.py", source, new])
+        shutil.copyfile(new / "overview.jpg", new / "overview.new")
+        (new / "overview.new").replace(work / "surfaces.jpg")
+
+    found = kept(folder, before, make)
+    # It may have fetched scans, and then the next build would look for another name.
+    if (after := name()) != before and not (folder / after).exists():
+        found = found.rename(folder / after)
+    return found
+
+
+def surfaces(work, programs, raw):
+    """The same packed for the game, 12 to 59."""
+    paths = [raw / f"{number:02}.raw" for number in range(GROUND, OWN)]
 
     def make(new):
         for path in paths:
@@ -149,7 +160,7 @@ def surfaces(work, programs, scans):
                 grey.tofile(new / path.name)
         pack(programs, new, new / "surfaces.images")
 
-    return kept(work / "surfaces", files.name_of([files.mark(path) if path.exists() else None for path in paths]), make) / "surfaces.images"
+    return kept(work / "surfaces", raw.name + programs.name[:8], make) / "surfaces.images"
 
 
 # ---- Kits
@@ -168,30 +179,30 @@ def budgets():
     return found, found.pop("any other")
 
 
-def is_fresh(folder, scans):
+def is_fresh(folder, scans, raw):
     """Whether all that a kit was made from is still the same."""
     try:
         made = json.loads((folder / "made.json").read_text())
     except (OSError, ValueError):
         return False
-    here = lambda name: SHARED / name.split("/")[1] if name.startswith("surfaces/") else scans.find(name)
+    here = lambda name: raw / name.split("/")[1] if name.startswith("surfaces/") else scans.find(name)
     return (all((HERE / name).exists() and files.told(HERE / name) == told for name, told in made["code"].items())
             and all((files.mark(path) if (path := here(name)) and path.exists() else None) == mark for name, mark in made["scans"].items()))
 
 
-def kit(work, programs, scans, name):
+def kit(work, programs, scans, raw, name):
     script, folder = HERE / "kits" / f"{name}.py", work / "kits" / name
     threads = files.constants(script).get("THREADS", 2)
     with alone(folder / "lock"):
         for one in folder.iterdir():
-            if one.is_dir() and is_fresh(one, scans):
+            if one.is_dir() and is_fresh(one, scans, raw):
                 os.utime(one)
                 return files.Kit(name, one)
         started = time.time()
         new = Path(tempfile.mkdtemp(prefix="new-", dir=folder))
         try:
             run([ROOT / "tools/simrun", "--threads", threads, "--name", f"photo-{name}", "--", "blender", "-b", "--factory-startup", "--disable-autoexec",
-                 "-P", HERE / "lib/make.py", "--", script, ":".join(map(str, scans.folders)), SHARED, new], folder / "log.txt")
+                 "-P", HERE / "lib/make.py", "--", script, ":".join(map(str, scans.folders)), raw, new], folder / "log.txt")
             log = (folder / "log.txt").read_text()
             if "KIT done" not in log:
                 raise Wrong(f"kits/{name}.py: " + (log.split("KIT WRONG", 1)[1].split("\nBlender ")[0].strip() if "KIT WRONG" in log else f"see {folder}/log.txt"))
@@ -295,11 +306,12 @@ def main():
     from lib.land import Land
 
     programs = tools(work)
-    shared = surfaces(work, programs, scans) if has_surfaces else None
+    raw = raw_surfaces(work, scans, has_surfaces)
+    shared = surfaces(work, programs, raw) if has_surfaces else None
     with ThreadPoolExecutor(12) as pool:
         exported = pool.submit(export, work, programs, track)
         floor = pool.submit(ground, work, programs, scans, plan.get("GROUND", SCANS_OF_GROUND))
-        made = {name: pool.submit(kit, work, programs, scans, name) for name in sorted(wanted)}
+        made = {name: pool.submit(kit, work, programs, scans, raw, name) for name in sorted(wanted)}
         land = Land(exported.result(), track.with_name(track.name + ".scene"), track.name)
         floor = floor.result()
         kits, bad = {}, []

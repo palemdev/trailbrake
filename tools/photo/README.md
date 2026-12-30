@@ -34,7 +34,7 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 - **Chance** is `k.rng`, after `k.dice(NUMBER)`. Never take other chance or the time, or a build differs from the last one.
 - **`fine`:** the middle shape should have a quarter of the triangles or fewer. Only something as simple as the bench can't save that much.
 
-**Shared surfaces first.** `k.surface("rust")` is one of [surfaces.txt](surfaces.txt), and costs no sheet. `~/.cache/trailbrake/photo-tracks/surfaces/overview.jpg` shows them all. Its size on a wall is right by itself. Its colour is `k.colour("rust")`, or a paint of [colours.txt](colours.txt), to which all keep: `k.colour("NAME", 0.8)` is a fifth darker. The track's `land.py` needs `SURFACES = True`, as the two new ones have.
+**Shared surfaces first.** `k.surface("rust")` is one of [surfaces.txt](surfaces.txt), and costs no sheet. `surfaces.jpg` in WORK shows them all. Its size on a wall is right by itself. Its colour is `k.colour("rust")`, or a paint of [colours.txt](colours.txt), to which all keep: `k.colour("NAME", 0.8)` is a fifth darker. The track's `land.py` needs `SURFACES = True`, as the two new ones have.
 
 **Sheets of your own** are few, since a track can have 128, and 60 of them are ground and shared surfaces. The build refuses a kit that uses more than this:
 

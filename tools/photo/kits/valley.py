@@ -431,7 +431,9 @@ class Valley(Solids):
             # From the south to the north, as one looks at it from the track with the north on the left.
             p[i] = line + np.column_stack([bulge * wide * (2 * a) ** 2, -a * wide, np.zeros(len(line))])
             uv[i] = np.column_stack([np.full(len(line), left + 0.004 + (a + 0.5) * (right - left - 0.008)), top + 0.004 + there * (bottom - top - 0.008)])
-        c, t = grid(p, uv, 0.95, (bright,) * 3, self.white, 1, (-1, 0, 0.2))
+        # Brighter and darker along its way, and darker at its sides, where one sees the wet rock through it.
+        light = bright * (0.72 + 0.28 * wave(far * long, int(1000 * shift) + 7, 0.7)) * (1 - 0.55 * np.abs(2 * across[:, None]))
+        c, t = grid(p, uv, 0.95, np.repeat(np.maximum(light, 0.08)[..., None], 3, -1) * np.array((0.96, 1.0, 1.02)), self.white, 1, (-1, 0, 0.2))
         # Light comes from all sides in foam, so it looks up more than its place says.
         c[:, 5:8] = unit(c[:, 5:8] * 0.6 + np.array([-0.35, 0, 0.75]))
         return c, t
@@ -470,7 +472,7 @@ class Valley(Solids):
             x = np.minimum(x, np.convolve(np.pad(x, 1, "edge"), (0.3, 0.4, 0.3), "valid")) - 0.12 - 0.10 * rng.random()
             wide = (0.50 - 0.16 * abs(aside)) * (1 + 0.45 * wave(z, 740 + i, 0.9)) * (0.85 + 0.35 * (1 - smooth(middle, upper, z)))
             part = MASS if i % 3 else THREADS_
-            out.append(self.sheet_of_water(np.column_stack([x, y, ground + z]), np.maximum(wide, 0.12), part, rng.uniform(0, 1), 4.0, rng.uniform(0.72, 1.05), 0.12, 3))
+            out.append(self.sheet_of_water(np.column_stack([x, y, ground + z]), np.maximum(wide, 0.12), part, rng.uniform(0, 1), 4.0, rng.uniform(0.45, 1.0), 0.12, 3))
         # Where it lands.
         for z, wide, count in ((upper, 2.6, 3), (middle, 4.0, 5)):
             for i in range(count):

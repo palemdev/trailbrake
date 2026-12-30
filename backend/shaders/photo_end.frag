@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define PHOTO
 #include "photo.glsl"
 #include "tones.glsl"
 // Brings the world into the screen's range: each sample for itself, and only then their mean. The other way round, one bright

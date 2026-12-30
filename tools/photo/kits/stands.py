@@ -151,6 +151,8 @@ class Works:
         self.steel, self.sheet, self.rust = k.surface("steel_painted"), k.surface("steel_corrugated"), k.surface("rust")
         self.concrete, self.stained, self.plastic = k.surface("concrete_clean"), k.surface("concrete_stained"), k.surface("plastic_worn")
         self.zinc = k.colour("galvanised")
+        # Bars thinner than this have three sides instead of four.
+        self.slim = 0.045
 
     def show(self, name, corners, sees=0.9, paint=(1, 1, 1), part=(0, 1), normal=None):
         """A picture on a face: lower left, lower right, upper right, upper left. `part` is from where to where of its width."""
@@ -178,7 +180,7 @@ class Works:
         along = (b - a) / max(np.linalg.norm(b - a), 1e-9)
         side = np.cross(along, (0, 0, 1.0) if abs(along[2]) < 0.9 else (1.0, 0, 0))
         side /= np.linalg.norm(side)
-        up, sheet, n = np.cross(side, along), sheet or self.steel, 3 if thick < 0.045 else 4
+        up, sheet, n = np.cross(side, along), sheet or self.steel, 3 if thick < self.slim else 4
         q = (np.arange(n + 1) + 0.5) / n * 2 * np.pi
         out = np.cos(q)[:, None] * side + np.sin(q)[:, None] * up
         half = thick / 2 / np.cos(np.pi / n)
@@ -475,8 +477,11 @@ class Works:
         k, s, half, up, high, deep = self.k, self.s, BRIDGE[track] / 2, BRIDGE_CLEAR, 1.7, 1.4
         white, grey, blue = k.colour("steel_white", 0.85), k.colour("steel_grey", 0.9), k.colour("steel_blue")
         out, end = [], half + 0.95
+        # From afar without what nobody on the road sees: it costs 0.1 ms else. They all come from where y is negative.
+        self.slim = 0.045 if level == 2 else 0.17
         # The floor, and what one sees of it from the road.
-        out.append(s.face([(-end, -deep, up + 0.28), (end, -deep, up + 0.28), (end, deep, up + 0.28), (-end, deep, up + 0.28)], self.stained, k.colour("concrete_old"), None, 0.7))
+        if level == 2:
+            out.append(s.face([(-end, -deep, up + 0.28), (end, -deep, up + 0.28), (end, deep, up + 0.28), (-end, deep, up + 0.28)], self.stained, k.colour("concrete_old"), None, 0.7))
         out.append(s.face([(-end, deep, up + 0.14), (end, deep, up + 0.14), (end, -deep, up + 0.14), (-end, -deep, up + 0.14)], self.sheet, k.colour("steel_grey", 0.8), None, 0.4))
         bays = max(4, round(2 * half / 2.6))
         bays += bays % 2
@@ -490,12 +495,12 @@ class Works:
                     z = (up + 0.2, up + high) if (i < bays / 2) else (up + high, up + 0.2)
                     out += self.bar((x, y, z[1]), (x + 2 * half / bays, y, z[0]), 0.08, blue, sees=0.7)
             # Mesh above the girder, so that nobody drops anything on the road.
-            for i in range(round(2 * half / 4)):
+            for i in range(round(2 * half / 4) if level == 2 or y < 0 else 0):
                 wide = 2 * half / round(2 * half / 4)
                 x0 = -half + i * wide
                 out += self.show("mesh", [(x0, y, up + high), (x0 + wide, y, up + high), (x0 + wide, y, up + high + 1.0), (x0, y, up + high + 1.0)], 0.85)
             out += self.bar((-end, y, up + high + 1.0), (end, y, up + high + 1.0), 0.06, grey)
-        for i in range(bays + 1 if level else 0):
+        for i in range(0, bays + 1 if level else 0, 3 - level):
             x = -half + 2 * half * i / bays
             out += self.bar((x, -deep, up + 0.06), (x, deep, up + 0.06), 0.12, grey, sees=0.35)
         # The same boards as before, before the girders.
@@ -508,9 +513,11 @@ class Works:
                 shown = brand + (1 if right > 0 else 0)
                 out += self.show(track if shown % BRANDS == NAME else shown % BRANDS, corners, 0.9)
                 # From behind, for whoever stands on it.
-                out.append(s.face([(a, b - way * 0.03, c) for a, b, c in corners[::-1]], self.steel, k.colour("steel_grey", 0.7), None, 0.5))
+                if level == 2:
+                    out.append(s.face([(a, b - way * 0.03, c) for a, b, c in corners[::-1]], self.steel, k.colour("steel_grey", 0.7), None, 0.5))
         for way in (-1, 1):
             out += self.stairs(way * half, way, up + 0.28, level)
+        self.slim = 0.045
         return together(out)
 
     def stairs(self, x, way, top, level):
@@ -548,7 +555,7 @@ class Works:
         for a in (x0 - 0.06, x1 + 0.06):
             if level < 2:
                 # From further away a mesh would close up.
-                for n in range(2, sheets + 2):
+                for n in range(2, sheets + 2, 2):
                     out += self.bar((a, y0, n), (a, y1, n), 0.045, grey, sees=0.7)
                 continue
             for n in range(2, sheets + 1):

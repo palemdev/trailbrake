@@ -17,7 +17,7 @@ THINGS = [
     ("sections", 475.0, 411.4, 66), ("welding", 474.5, 402.4, 62), ("trolley", 479.6, 406.2, 20), ("baulks", 471.0, 395.6, 12), ("baulks", 474.3, 395.2, 7), ("skip", 471.6, 388.6, 84),
     # East of it, up to the wall
     ("propeller", 496.0, 408.4, 62), ("anchor", 494.4, 399.6, 118), ("anchor", 497.8, 398.0, 124), ("chain", 503.0, 396.8, 100), ("block", 508.6, 391.2, 66), ("panel", 496.6, 388.4, 74),
-    ("keel", 495.8, 381.6, 88), ("drums", 503.6, 383.6, 70), ("barriers", 493.6, 415.8, 64), ("trolley", 512.6, 385.0, 160), ("welding", 509.4, 382.0, 250),
+    ("keel", 495.8, 381.6, 88), ("drums", 503.6, 383.6, 70), ("barriers", 492.0, 414.6, 64), ("trolley", 512.8, 396.2, 160), ("welding", 504.8, 402.8, 62),
     # Beside the ship
     ("keel", 474.4, 366.0, 90), ("bench", 499.0, 365.2, 80), ("bottles", 501.8, 372.0, 95), ("trolley", 473.6, 358.0, 200), ("skip", 502.0, 361.0, 4), ("barriers_red", 487.0, 376.4, 88),
     ("plates_b", 512.4, 344.0, 6), ("plates_a", 512.2, 334.0, 2), ("cabin_green", 513.0, 322.0, 12),
@@ -37,7 +37,7 @@ STAINS = [
     ("rust", 511.0, 437.0, 220, 0.9), ("oil", 518.4, 441.0, 40, 1.0), ("rust", 524.8, 441.0, 100, 0.8),
 ]
 # Concrete where the map has grass: from x, from y, and how many slabs of 11 m to the east and to the north.
-FLOORS = [(465.5, 303.5, 4, 7), (509.5, 303.5, 2, 6)]
+FLOORS = [(465.5, 303.5, 4, 7), (509.5, 303.5, 2, 5)]
 
 
 def rows_of(land, name, x, y, front, size=1.0, sunk=0.02):

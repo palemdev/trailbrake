@@ -365,12 +365,12 @@ class Port(Solids):
 
     def stack(self, letters, seed, is_front, hidden=0):
         """From below to above, as three shapes. Nobody comes so near to the rows behind that their first shape shows.
-        The front of so many, from below, is `hidden`."""
-        out = []
+        The front of so many, from below, is `hidden`. One alone may stand on others, and has little dirt from the ground."""
+        out, alone = [], not is_front and len(letters) == 1
         for look in ((1.5, 1.5, 3) if is_front else (3, 2, 3)):
             f = Faces(self.k)
             for level, letter in enumerate(letters):
-                self.container(f, look, PITCH * level, letter, 1000 * seed + level, letters[level - 1] if level else None, level, level == len(letters) - 1, level < hidden)
+                self.container(f, look, PITCH * level, letter, 1000 * seed + level, letters[level - 1] if level else None, -1 if alone else level, level == len(letters) - 1, level < hidden)
             out.append(f.done())
         return out
 
@@ -730,11 +730,13 @@ class Port(Solids):
 # From below to above: r red, b blue, g green, y yellow, w grey, o oxide. The first ones are those of the front row, one for each
 # place, with the colours that the game has there. The others stand behind, and places/moewenkai/port.py takes the most like one.
 FRONT = ("wy", "oo", "w", "byw", "r", "gy", "ob")
-# Of the lower ones in the rows behind, so many have no front, since others stand before them.
-BEHIND = {(2, 0): "rw wg yr gg ow", (2, 2): "rw wg yr gg ow", (3, 0): "yoy gbb gww", (3, 2): "oww grg ggw", (3, 3): "oro byy gww grg yoy", (4, 0): "yyby bowr", (4, 2): "ryyy yybo rgyg",
-          (4, 4): "yyby ryyy rgyg", (5, 2): "brrow bywbr bgbgw rogrb", (5, 5): "brrow bywbr rogrb", (6, 0): "rbbbwr ryoygo", (6, 4): "byorwg"}
+# One container for each colour in the rows behind, and a second one for the colours that stand there most.
+BEHIND = ("r", "b", "g", "y", "w", "o", "r2", "g2", "w2", "y2")
+# Those that have others 16 cm before them, without fronts.
+HIDDEN = ("gb", "ow", "ryb")
 # The tanks' radius in m, and how high their edge is above the basin.
-TANKS = ((5.98, 11.64), (8.31, 11.64), (7.46, 11.40), (8.13, 11.41))
+# The fourth is like the second, only 2% smaller.
+TANKS = ((5.98, 11.64), (8.31, 11.64), (7.46, 11.40))
 # For drafts: only names that begin like one of these.
 ONLY = None
 
@@ -742,8 +744,8 @@ ONLY = None
 def make(k):
     s = Port(k)
     kinds = {f"front{i}_{letters}": lambda i=i, letters=letters: s.stack(letters, i + 1, True) for i, letters in enumerate(FRONT)}
-    rows = [(hidden, letters) for (_, hidden), some in BEHIND.items() for letters in some.split()]
-    kinds |= {f"behind{hidden}_{letters}": lambda i=i, hidden=hidden, letters=letters: s.stack(letters, i + 101, False, hidden) for i, (hidden, letters) in enumerate(rows)}
+    kinds |= {f"behind_{name}": lambda i=i, name=name: s.stack(name[0], i + 101, False) for i, name in enumerate(BEHIND)}
+    kinds |= {f"hidden_{letters}": lambda i=i, letters=letters: s.stack(letters, i + 121, False, len(letters)) for i, letters in enumerate(HIDDEN)}
     three = lambda one, *rest: [one(level, *rest) for level in range(3)]
     # What nobody comes near to begins with its second shape.
     two = lambda one, *rest: [one(level, *rest) for level in (1, 1, 2)]

@@ -272,7 +272,7 @@ On 2026-12-29 the owner drove an agent's exercises for the first time. They like
 On 2026-12-30 the owner tried it again, and asked that the next attempt doesn't begin by itself. They also hadn't known what to do, or when something would come.
 
 - **Each attempt has its review,** and the car waits there until the player presses "Next attempt". One that the player began anew has none. If they look at a review out of a pause in the middle of an attempt, the button says "Go on with this attempt". So the agent also hears of each attempt.
-- **What the agent sends meanwhile** begins as the player goes on, and the button says so: "Start your coach's new exercise".
+- **What the agent sends meanwhile** begins as the player goes on, and the button says so: "Go to your coach's new exercise".
 - **The notices say what to do,** such as "Pause to start it", and in the pause the coach's things come first. Whoever is in a menu already isn't told to pause. The player reads "your coach" everywhere. The settings say "AI agent", and the page "From your coach" says that the two are the same.
 - **Another start** of a range is given to the session only once the present attempt is driven, since a pause in the lead-in leads on to what waits.
 

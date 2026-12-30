@@ -291,10 +291,14 @@ impl Folder {
         }
     }
 
-    /// The oldest go first, each with its result.
+    /// The oldest go first, each with its result. Each word and page of the agent's is one too, so a long session has many,
+    /// and the exercise that they are about stays.
     fn tidy(&mut self, store: &Store, plans: &mut Vec<String>) {
         let too_many = plans.len().saturating_sub(MOST_PLANS).min(MOST_DELETED);
-        for name in plans.drain(..too_many) {
+        let is_begun = |name: &String| self.begun.iter().any(|(_, begun, _)| begun == name);
+        let old: Vec<String> = plans.iter().filter(|name| !is_begun(name)).take(too_many).cloned().collect();
+        plans.retain(|name| !old.contains(name));
+        for name in old {
             let _ = store.delete(&PLAN, &path(&name));
             let _ = store.delete(&REPORT, &path(&name));
         }

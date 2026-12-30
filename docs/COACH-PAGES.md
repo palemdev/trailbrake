@@ -1,6 +1,6 @@
 # Pages and charts from the player's AI agent
 
-Status: a plan of 2026-12-30, which the owner asked for that day. The owner took the decisions in section 8 the same day, and asked for step 1 as a prototype. That is built, and section 10 says how. Steps 2 and 3 aren't begun. It goes on from [PRACTICE-AGENT.md](PRACTICE-AGENT.md), whose decisions hold here too.
+Status: a plan of 2026-12-30, which the owner asked for that day. The owner took the decisions in section 8 the same day, and asked for step 1 as a prototype. That is built, and section 10 says how. Of step 2, only the page before an exercise is there. The rest of it and step 3 aren't begun. It goes on from [PRACTICE-AGENT.md](PRACTICE-AGENT.md), whose decisions hold here too.
 
 ## Overview
 
@@ -112,7 +112,7 @@ The owner's decision of 2026-12-28 is that the agent gets lots of freedom. Three
 | 3. Pages that follow along | The agent makes a page once, with "the last attempt" in place of a number. While it waits for the next review, its program fills in the newest attempt by itself. So the chart is there about a second after the review, before the agent has written a word. **Test version.** | A script that drives two attempts and reads both pages |
 
 - **Each step is reviewed and merged by itself,** and is of use without the next one.
-- **None of it is in the release that is being prepared.**
+- **Step 1 is announced in the next release,** with the page before an exercise. The owner said so on 2026-12-30.
 - **Checks:** the real program already sets an exercise in the part `agent` of `game/check.sh`. It sends a page as well there, so no part is added. The aim is less than 3 s more in total.
 - **Before the owner tries step 1,** a real agent gets three recorded drives with a known mistake, and we look at the pages that it makes. That shows whether the tool's description is good enough.
 
@@ -169,7 +169,7 @@ On the branch `coach-pages`, from 2026-12-30. It has the blocks `text`, `numbers
 - **White is the player.** Attempt 0 is mostly the computer's, so it is blue unless the agent says something else.
 - **The agent hears "the player sees it now"** only once the page was really drawn. A page that 20 newer ones push off the shelf unread counts as missed.
 - **The unit** of speeds is the player's. `overview` tells the agent which one that is.
-- **A page opens by itself only beside a review.** One that the player hasn't opened before stands beside the next review. On the page "From your coach" a newer one waits in the list, so that it doesn't take away what the player reads.
+- **A page opens by itself only beside a review, or beside what to do in an exercise before it begins.** One that the player hasn't opened before stands beside the next review. On the page "From your coach" a newer one waits in the list, so that it doesn't take away what the player reads.
 - **Curves of short dashes look clean,** also steep ones, at 1080p and at 4K. The graphics code is as before.
 - **The tool's description** takes 4.4 KB, about 1,100 tokens, beside 12 KB for all others.
 - **To look at it:** `tools/rbuild build //game/hud/lab //backend:shaders`, and then `tools/offscreen --beside bazel-bin/game/hud/lab/lab bazel-bin/backend/shaders content/cars/roadster.car FOLDER boards` draws the sample pages at five window sizes.

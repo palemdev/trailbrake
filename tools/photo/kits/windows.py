@@ -3,7 +3,7 @@
 Nobody can look through a wall, so what is behind the glass is painted: curtains, blinds, plants, dark rooms. The frames, sills and
 shutters before it are real. From afar a window is that same picture as a card, so it stays as bright as it was.
 
-Names are SIZE_LOOK_ROWS_VARIANT, such as `town_green_3_a`. SIZES, LOOKS and DOORS below have the parts, and places/moewenkai/windows.py
+Names are SIZE_LOOK_ROWS, such as `town_plaster_3`. SIZES, LOOKS and DOORS below have the parts, and places/moewenkai/windows.py
 chooses by the size of the old ones. `band` and `bay` are parts of long strips of glass, set beside each other. A column's foot is the middle of its lowest window's lower edge, on the wall's face at y = 0.
 
 In the sheets, alpha 1 is what is solid and GLASS a pane, which mirrors the sky.
@@ -398,6 +398,15 @@ LOOKS = {
     "city": ("cornice",), "cityside": ("stone",), "slim": ("stone",), "store": ("brick",), "villa": ("sea", "green", "red", "wood"), "villaside": ("wood",), "loft": ("iron",), "band": ("iron",), "bay": ("iron",),
 }
 SHUTTERS = {"green": "wood_green", "red": "wood_red", "blue": "wood_blue", "brown": "door_brown", "sea": "wood_blue"}
+
+
+def rows_of(name, look):
+    """How many windows above each other there is a shape for. Longer columns are made of several, since the game takes only so many kinds."""
+    if name == "slim" or name == "town" and look in SHUTTERS:
+        return 1, 2
+    return (1, 2, 4) if name == "cityside" else range(1, SIZES[name][4] + 1)
+
+
 # A door is a painter's number, its paint, how wide and high it is, and how high the light above it.
 DOORS = {
     "door_green": (0, "door_green", 1.04, 2.07, 0.28), "door_red": (1, "door_red", 1.04, 2.07, 0.28), "door_blue": (1, "door_blue", 1.04, 2.07, 0.28),
@@ -591,26 +600,22 @@ def make(k):
     k.dice(1414)
     s = Windows(k)
     out = {}
-    for name, (kind, _, _, _, most) in SIZES.items():
+    for name in SIZES:
         for number, look in enumerate(LOOKS[name]):
-            for rows in range(1, most + 1):
-                for v in range(2 if rows == 1 and name in ("town", "side", "city", "store", "loft") or rows == 2 and name in ("town", "city") else 1):
-                    seed = 7 * number + 3 * rows + 5 * v
-                    # Windows above each other have different cells, of one row of the sheet or of two like it.
-                    if name in ("city", "cityside", "slim"):
-                        row = (seed % 2) * 6
-                        cells = [row + (seed + 5 * i) % 6 for i in range(rows)]
-                    elif name == "villa":
-                        cells = [12 + (seed + 5 * i) % 6 for i in range(rows)]
-                    elif name in ("store", "band", "bay"):
-                        cells = [(seed + v) % 2 * 4 + (seed + 3 * i) % 4 for i in range(rows)]
-                    elif name == "loft":
-                        cells = [8 + seed % 8]
-                    elif look == "timber" or name == "back":
-                        cells = [18 + v * 3 + (seed + i) % 3 for i in range(rows)] if v else [(seed + 7 * i) % 18 for i in range(rows)]
-                    else:
-                        cells = [(seed + 7 * i) % 18 for i in range(rows)]
-                    out[f"{name}_{look}_{rows}_{'ab'[v]}"] = s.column(name, look, cells)
+            for rows in rows_of(name, look):
+                # All shapes of a look have pictures of their own, so that places/moewenkai/windows.py can keep equal ones apart.
+                some = [rows * (rows - 1) // 2 + i for i in range(rows)]
+                if name in ("city", "cityside", "slim"):
+                    cells = [(3 * len(name) + 5 * i) % 12 for i in some]
+                elif name == "villa":
+                    cells = [12 + (number + 5 * i) % 6 for i in some]
+                elif name in ("store", "band", "bay"):
+                    cells = [rows % 2 * 4 + (3 * rows + 3 * i) % 4 for i in range(rows)]
+                elif name == "loft":
+                    cells = [8]
+                else:
+                    cells = [(5 * number + 7 * i) % 18 for i in some]
+                out[f"{name}_{look}_{rows}"] = s.column(name, look, cells)
     for name, door in DOORS.items():
         out[name] = s.door(*door)
     return out

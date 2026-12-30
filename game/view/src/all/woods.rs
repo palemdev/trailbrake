@@ -52,6 +52,9 @@ pub struct Tree {
     pub size: f64,
     /// Its colours are times this.
     pub tint: [f64; 3],
+    /// It lies flat on a wall that looks this way, such as a window. Whoever is behind the wall doesn't see it, and it throws no
+    /// shadow.
+    pub front: Option<Vec3>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -83,6 +86,8 @@ struct Square {
     low: f64,
     /// Only for a camera high above it.
     is_inside: bool,
+    /// All of them lie on walls.
+    is_flat: bool,
     /// The height of its lowest foot in the world.
     ground: f64,
 }
@@ -93,7 +98,7 @@ const SQUARE: f64 = 32.0;
 impl Groves {
     fn new(kinds: &[Kind], mut trees: Vec<Tree>) -> Groves {
         let sort = |tree: &Tree| kinds.get(tree.kind).map(|kind| (kind.is_low(), kind.is_inside()));
-        let key = |tree: &Tree| ((tree.foot.x / SQUARE).floor() as i64, (tree.foot.y / SQUARE).floor() as i64, sort(tree));
+        let key = |tree: &Tree| ((tree.foot.x / SQUARE).floor() as i64, (tree.foot.y / SQUARE).floor() as i64, sort(tree), tree.front.is_some());
         trees.sort_by_key(key);
         let mut squares: Vec<Square> = Vec::new();
         let (mut from, mut last) = (0, None);
@@ -129,7 +134,8 @@ impl Square {
         }
         let middle = (least + most) * 0.5;
         let is_inside = own.iter().all(|tree| kinds.get(tree.kind).is_some_and(Kind::is_inside));
-        Square { from, to, middle, radius: (most - least).length() * 0.5, low: if has_high { 0.0 } else { low }, is_inside, ground: least.z }
+        let is_flat = own.iter().all(|tree| tree.front.is_some());
+        Square { from, to, middle, radius: (most - least).length() * 0.5, low: if has_high { 0.0 } else { low }, is_inside, is_flat, ground: least.z }
     }
 }
 
@@ -241,6 +247,16 @@ const SMALL: u32 = Draw::MAPS[0] | Draw::MAPS[Light::CABIN];
 const FINE: usize = 2;
 const STRIP: f64 = 8.0;
 
+/// What lies on a wall counts as seen until the camera is so far behind the wall, in m, and also by this share of its distance.
+/// Frames stick out, and from far off one sees them past the corner of a house.
+const BEHIND: f64 = 0.5;
+const ASLANT: f64 = 0.35;
+
+/// Whether the camera only sees the back of the wall on which this lies. `place` is from the camera.
+fn is_behind(tree: &Tree, place: Vec3, views: &Views) -> bool {
+    tree.front.is_some_and(|front| place.dot(front) > views.apart() + BEHIND + ASLANT * place.length())
+}
+
 /// A tree that is in the picture or in a shadow map.
 struct Shown<'a> {
     tree: &'a Tree,
@@ -285,7 +301,7 @@ pub(super) fn draws(
             if square.is_inside && views.eye.position.z < square.ground + ABOVE[0] {
                 continue;
             }
-            let has_shadow = !square.is_inside && shadows.is_some_and(|shadows| shadows.flags(square.middle, square.radius) != 0);
+            let has_shadow = !square.is_inside && !square.is_flat && shadows.is_some_and(|shadows| shadows.flags(square.middle, square.radius) != 0);
             if has_shadow || views.hidden(place, square.radius) != NOWHERE {
                 trees.extend(woods.photo.trees.get(square.from..square.to).unwrap_or(&[]));
             }
@@ -300,11 +316,14 @@ pub(super) fn draws(
         }
         let (height, reach) = (kind.height * tree.size, kind.reach * tree.size);
         let place = tree.foot - views.eye.position;
+        if is_behind(tree, place, views) {
+            continue;
+        }
         let middle = place + UP * (0.5 * height);
         let radius = (0.25 * height * height + reach * reach).sqrt();
         let mut maps = match shadows {
-            Some(shadows) => shadows.flags(tree.foot + UP * (0.5 * height), radius),
-            None => 0,
+            Some(shadows) if tree.front.is_none() => shadows.flags(tree.foot + UP * (0.5 * height), radius),
+            _ => 0,
         };
         if quality == Quality::Photo && kind.is_lawn() {
             maps = 0;
@@ -366,9 +385,13 @@ pub(super) fn draws(
     let is_unseen = |flags: u32| flags & NOWHERE == NOWHERE;
     // The nearest ones come first, since they hide the others. Those that aren't seen come last, since they would break
     // up the rows of equal draws, which the backend draws at once.
-    shown.sort_by(|a, b| is_unseen(a.flags).cmp(&is_unseen(b.flags)).then(a.distance.total_cmp(&b.distance)));
+    // Only their keys are moved about, which is much less than the entries.
+    let mut order: Vec<(bool, f64, usize)> = shown.iter().enumerate().map(|(i, one)| (is_unseen(one.flags), one.distance, i)).collect();
+    order.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    // Each is two at most, while one shape fades into the next.
+    draws.reserve(2 * shown.len());
     let mut lists: Vec<Vec<Draw>> = vec![Vec::new(); woods.kinds.len() * DISTANCES];
-    for (number, Shown { tree, kind, place, flags, shape, faded, .. }) in shown.into_iter().enumerate() {
+    for (number, &Shown { tree, kind, place, flags, shape, faded, .. }) in order.iter().filter_map(|&(.., i)| shown.get(i)).enumerate() {
         if number == FIRST || number == SECOND {
             finish(&mut lists, draws);
         }

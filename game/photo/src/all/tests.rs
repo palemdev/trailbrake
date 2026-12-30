@@ -29,11 +29,14 @@ fn a_file_of_plants_is_read_or_refused() {
     let good = [2.0, 10.0, 20.0, 1.0, 0.5, 1.1, 1.0, 0.0];
     let read = read_plants(&bytes(&[track, good].concat()), 3).unwrap();
     assert!(read.length == 3500.0 && !read.are_all && read.has_scans && read.plants.len() == 1 && read.plants[0].kind == 2 && read.plants[0].foot.y == 20.0);
-    for (at, bad) in [(0, 3.0), (0, -1.0), (0, f32::NAN), (1, f32::INFINITY), (4, f32::NAN), (5, 0.0), (5, f32::NAN), (6, -1.0)] {
+    for (at, bad) in [(0, 3.0), (0, -1.0), (0, f32::NAN), (1, f32::INFINITY), (4, f32::NAN), (5, 0.0), (5, f32::NAN), (6, -1.0), (7, 0.5), (7, f32::NAN)] {
         let mut row = good;
         row[at] = bad;
         assert!(read_plants(&bytes(&[track, row].concat()), 3).is_err());
     }
+    let mut window = good;
+    window[7] = 1.0;
+    assert!(!read.plants[0].is_flat && read_plants(&bytes(&[track, window].concat()), 3).unwrap().plants[0].is_flat);
     let mut other = track;
     other[4] = 8214.0;
     assert!(read_plants(&bytes(&other), 3).unwrap().left_out == 8214 && read.left_out == 0);

@@ -207,7 +207,7 @@ fn a_tree_across_a_frame_has_one_shape() {
     let tree = |i: usize| {
         let (angle, distance) = (2.399963 * i as f64, 12.0 + 0.4 * i as f64);
         let foot = vec3(distance * angle.cos(), distance * angle.sin(), 0.0);
-        Tree { kind: 0, foot, turn: 0.0, size: 1.0, tint: [1.0; 3] }
+        Tree { kind: 0, foot, turn: 0.0, size: 1.0, tint: [1.0; 3], front: None }
     };
     viewer.set_woods(Woods { kinds, trees: (0..900).map(tree).collect(), photo: Default::default(), has_kits: false });
     let picture = inside(&mut viewer, Some(DESK));

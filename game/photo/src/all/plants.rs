@@ -19,6 +19,8 @@ pub struct Plants {
     pub length: f64,
     /// No tree of the other qualities stays beside them.
     pub are_all: bool,
+    /// The sheets `Images::SCANS` are surfaces that can lie on walls. Else they are the plants' own.
+    pub has_scans: bool,
     pub plants: Vec<Plant>,
 }
 
@@ -37,7 +39,7 @@ pub fn read_plants(bytes: &[u8], kinds: usize) -> Result<Plants, &'static str> {
         }
         all
     });
-    let (length, are_all) = rows.next().map_or((0.0, false), |row| (row[1], row[2] > 0.5));
+    let (length, are_all, has_scans) = rows.next().map_or((0.0, false, false), |row| (row[1], row[2] > 0.5, row[3] > 0.5));
     let mut plants = Vec::new();
     for [kind, x, y, z, turn, size, brightness, _] in rows {
         let all_good = [x, y, z, turn].iter().all(|number| number.abs() < 1e5) && size > 0.0 && size < 10.0 && (0.0..4.0).contains(&brightness);
@@ -46,5 +48,5 @@ pub fn read_plants(bytes: &[u8], kinds: usize) -> Result<Plants, &'static str> {
         }
         plants.push(Plant { kind: kind as usize, foot: vec3(x, y, z), turn, size, brightness });
     }
-    Ok(Plants { length, are_all, plants })
+    Ok(Plants { length, are_all, has_scans, plants })
 }

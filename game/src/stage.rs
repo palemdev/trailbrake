@@ -5,7 +5,7 @@ use crate::bodywork::{Body, CarShapes};
 use crate::files::{self, Built, Making, NewCar};
 use crate::options::Options;
 use crate::paint::Paints;
-use crate::painter::{graphics, plant, upload, upload_looks, upload_pools, Painter, Seen, Watch};
+use crate::painter::{graphics, plant, upload, upload_looks, upload_photo, upload_pools, Painter, Seen, Watch};
 use crate::play::scene_of;
 use crate::sound;
 use hud::Race;
@@ -97,9 +97,10 @@ impl Stage {
     }
 
     pub fn show_track(&mut self) -> Result<(), String> {
-        let Some(Built { track, mut pieces, trees, posts, pools, looks: Some(looks) }) = self.built.take() else { return Ok(()) };
+        let Some(Built { track, mut pieces, trees, posts, pools, looks: Some(looks), photo }) = self.built.take() else { return Ok(()) };
         let (looks, _) = upload_looks(&mut self.backend, looks)?;
-        let woods = plant(&looks, &track, trees, &mut pieces);
+        let photo = upload_photo(&mut self.backend, photo)?;
+        let woods = plant(&looks, &photo, &track, trees, &mut pieces);
         let mut scenery = Vec::new();
         while let Some(piece) = pieces.pop() {
             let mesh = upload(&mut self.backend, &piece.shape)?;
@@ -107,7 +108,7 @@ impl Stage {
         }
         let pools = upload_pools(&mut self.backend, pools)?;
         let outline = files::outline_of(&self.set.track);
-        self.painter.show_track(self.set.track.clone(), scenery, woods, posts, pools, outline);
+        self.painter.show_track(self.set.track.clone(), scenery, woods, photo, posts, pools, outline);
         Ok(())
     }
 

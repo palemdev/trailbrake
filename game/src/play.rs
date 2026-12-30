@@ -296,9 +296,9 @@ fn begin(game: &mut Game, pages: &mut Pages, waits: bool) -> Result<(), String> 
 
 impl Round {
     fn take_track(&mut self, loaded: Loaded) {
-        let Loaded { track, scenery, woods, posts, pools, looks, .. } = loaded;
+        let Loaded { track, scenery, woods, photo, posts, pools, looks, .. } = loaded;
         self.painter.has_photo = looks.has_photo();
-        self.painter.show_track(track.track.clone(), scenery, woods, posts, pools, track.preview.outline.clone());
+        self.painter.show_track(track.track.clone(), scenery, woods, photo, posts, pools, track.preview.outline.clone());
         self.track = Some(track);
     }
 }
@@ -382,7 +382,7 @@ impl Next<'_> {
                 let tracks = &self.options.tracks;
                 complain(&message);
                 complaint = Some(format!("{} can't be shown, so this is {}", tracks.name(number), tracks.name(before)));
-                let looks = LooksFrom::Card { has_woods: self.looks.has_woods() };
+                let looks = LooksFrom::Card { folder: self.options.images.clone(), has_woods: self.looks.has_woods() };
                 let progress = Progress::new();
                 let making = files::start_track(tracks.path(before), &self.options.cars, self.options.weather, looks, &progress);
                 let name = String::from(tracks.name(before));

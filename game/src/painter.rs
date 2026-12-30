@@ -9,7 +9,7 @@ use pages::arrange::Desk;
 use session::{OtherCar, Reading};
 use tb_backend::{Backend, Error};
 use tb_types::{Aids, CarInfo, Finish, Headset, Images, LapTimes, Material, Mesh, Phase, Quad, Quality, Shape, Texture, Weather};
-use crate::files::{NewLooks, NewPlants, NewTrack};
+use crate::files::{NewLooks, NewPhoto, NewTrack};
 use scenery::{post_for, ImageFile, Piece, Post, Tree, TreeShape};
 use track::Track;
 use view::{Angle, Dash, Fit, Ghost, Head, Kind, Middle, Monitors, Other, Picture, Placed, Puddle, Shot, Sign, Viewer, Woods, World};
@@ -46,7 +46,19 @@ pub struct Looks {
     has_sheets: bool,
     /// Empty if trees are plain.
     kinds: Vec<Kind>,
-    photo: Option<(Vec<Kind>, NewPlants)>,
+    /// The photographed one, without which nobody is offered the quality "photo".
+    has_sky: bool,
+}
+
+/// What it has of one track alone, for the quality "photo".
+#[derive(Default)]
+pub struct Photo {
+    kinds: Vec<Kind>,
+    trees: Vec<view::Tree>,
+    are_all: bool,
+    has_scans: bool,
+    /// See `photo::wear`. 0 without any sheets.
+    wear: f32,
 }
 
 impl Looks {
@@ -55,7 +67,7 @@ impl Looks {
     }
 
     pub fn has_photo(&self) -> bool {
-        self.photo.is_some()
+        self.has_sky
     }
 }
 
@@ -76,6 +88,7 @@ pub struct Painter {
     track: Option<Track>,
     scenery: Vec<Placed>,
     woods: Woods,
+    photo: Photo,
     outline: Vec<Vec3>,
     /// Cameras beside the track.
     posts: Vec<Post>,
@@ -119,7 +132,7 @@ pub struct Painter {
     pub watched: Option<&'static str>,
     /// That the graphics card draws with.
     pub quality: Quality,
-    /// This copy of the game has the files for the quality "photo", whatever the track.
+    /// This copy of the game has the files for the quality "photo", which any track then has the light of.
     pub has_photo: bool,
     /// For viewers of a race.
     captions: Captions,
@@ -171,6 +184,7 @@ impl Painter {
             track: None,
             scenery: Vec::new(),
             woods: Woods::default(),
+            photo: Photo::default(),
             outline: Vec::new(),
             posts: Vec::new(),
             pools: None,
@@ -208,14 +222,14 @@ impl Painter {
 
     /// Takes the cars and the track from the graphics card. What any track needs stays there.
     pub fn give_back(self, backend: &mut Backend) -> Result<Common, String> {
-        let Painter { own, guest, rivals, letters, world, signs, mut car_meshes, scenery, .. } = self;
+        let Painter { own, guest, rivals, letters, world, signs, mut car_meshes, scenery, photo, .. } = self;
         for look in [Some(own), guest, rivals].into_iter().flatten() {
             destroy(backend, &mut car_meshes, &look.meshes).map_err(graphics)?;
         }
         if car_meshes > 0 {
             complain(&format!("{car_meshes} meshes of cars are left over"));
         }
-        discard_track(backend, &scenery)?;
+        discard_track(backend, &scenery, &photo)?;
         Ok(Common { letters, world, signs })
     }
 
@@ -246,13 +260,14 @@ impl Painter {
     }
 
     /// The track's picture, the cameras beside it, and points of its centreline for the map. Without any, there is a plane and no map.
-    pub fn show_track(&mut self, track: Track, scenery: Vec<Placed>, woods: Woods, posts: Vec<Post>, pools: Option<view::Pools>, outline: Vec<Vec3>) {
+    pub fn show_track(&mut self, track: Track, scenery: Vec<Placed>, woods: Woods, photo: Photo, posts: Vec<Post>, pools: Option<view::Pools>, outline: Vec<Vec3>) {
         self.posts = posts;
         self.puddles = (Weather::Dry, Vec::new());
         self.pools = pools;
         self.track = Some(track);
         self.scenery = scenery;
         self.woods = woods;
+        self.photo = photo;
         self.captions.set_map(&outline);
         self.brake(false);
         self.outline = outline;
@@ -502,6 +517,10 @@ impl Painter {
             Some(track) => look.viewer.look_on(track, previous, latest, *share, camera_time, size),
             None => look.viewer.look(previous, latest, *share, camera_time, size),
         };
+        for camera in [&mut picture.camera, &mut picture.mirror.camera] {
+            camera.light.wear = self.photo.wear;
+            camera.light.scans = if self.photo.has_scans { 1.0 } else { 0.0 };
+        }
         if photo::has_light(self.quality, self.hour, view::AFTERNOON, self.weather) {
             for camera in [&mut picture.camera, &mut picture.mirror.camera] {
                 camera.light = photo::light(camera.light);
@@ -633,24 +652,41 @@ pub fn upload(backend: &mut Backend, shape: &Shape) -> Result<Mesh, String> {
 }
 
 /// The meshes of a track that isn't to be shown any more.
-pub fn discard_track(backend: &mut Backend, scenery: &[Placed]) -> Result<(), String> {
+pub fn discard_track(backend: &mut Backend, scenery: &[Placed], photo: &Photo) -> Result<(), String> {
     for placed in scenery {
         backend.destroy_mesh(placed.mesh).map_err(graphics)?;
     }
-    Ok(())
+    for mesh in photo.kinds.iter().flat_map(|kind| kind.meshes).flatten() {
+        backend.destroy_mesh(mesh).map_err(graphics)?;
+    }
+    // Its sheets make room before the next one's come.
+    backend.set_images(Images::Plants, 0, 0, &[]).map_err(graphics)
 }
 
 /// The world's images and the shapes of trees, with the number of their vertices. Where the graphics card can't take the
 /// images, it goes on without.
 pub fn upload_looks(backend: &mut Backend, looks: NewLooks) -> Result<(Looks, usize), String> {
-    let NewLooks { images, shapes, photo } = looks;
-    let has_sheets = upload_images(backend, images)?;
+    let NewLooks { images, shapes } = looks;
+    let (has_sheets, has_sky) = upload_images(backend, images)?;
     let (kinds, vertices) = match shapes {
         Some(shapes) if has_sheets => upload_kinds(backend, &shapes)?,
         _ => (Vec::new(), 0),
     };
-    let photo = photo.map(|new| Ok::<_, String>((upload_kinds(backend, &new.shapes)?.0, new))).transpose()?;
-    Ok((Looks { has_sheets, kinds, photo }, vertices))
+    Ok((Looks { has_sheets, kinds, has_sky }, vertices))
+}
+
+/// What the track has for the quality "photo". Where the graphics card can't take it, it goes on without.
+pub fn upload_photo(backend: &mut Backend, new: Option<NewPhoto>) -> Result<Photo, String> {
+    let Some(NewPhoto { sheets, shapes, trees, are_all, has_scans, length }) = new else { return Ok(Photo::default()) };
+    match backend.set_images(sheets.kind, sheets.side, sheets.layers, sheets.blocks()) {
+        Ok(()) => {}
+        Err(error @ (Error::Limit | Error::Graphics)) => {
+            complain(&format!("the graphics card doesn't take the track's sheets for the best quality: {error:?}"));
+            return Ok(Photo::default());
+        }
+        Err(error) => return Err(graphics(error)),
+    }
+    Ok(Photo { kinds: upload_kinds(backend, &shapes)?.0, trees, are_all, has_scans, wear: photo::wear(length) as f32 })
 }
 
 /// The light of the lamps beside the track, in place of the last one's. Where the graphics card can't take it, they light nothing.
@@ -668,7 +704,7 @@ pub fn upload_pools(backend: &mut Backend, pools: Option<scenery::Pools>) -> Res
 
 /// The track's trees. If the graphics card hasn't what they are made of, plain ones join the `pieces` that are still to be
 /// uploaded.
-pub fn plant(looks: &Looks, track: &NewTrack, trees: Vec<Tree>, pieces: &mut Vec<Piece>) -> Woods {
+pub fn plant(looks: &Looks, photo: &Photo, track: &NewTrack, trees: Vec<Tree>, pieces: &mut Vec<Piece>) -> Woods {
     if !looks.has_sheets {
         scenery::leave_out_sheets(pieces);
     }
@@ -683,25 +719,28 @@ pub fn plant(looks: &Looks, track: &NewTrack, trees: Vec<Tree>, pieces: &mut Vec
         view::Tree { kind, foot, turn, size, tint }
     });
     let mut woods = Woods { kinds: looks.kinds.clone(), trees: trees.collect(), photo: Default::default() };
-    if let Some((kinds, new)) = looks.photo.as_ref().filter(|(_, new)| new.are_for(track)) {
-        woods.add_photo(kinds, &new.trees, new.are_all);
+    if !photo.kinds.is_empty() {
+        woods.add_photo(&photo.kinds, &photo.trees, photo.are_all);
     }
     woods
 }
 
-/// Whether the graphics card has the sheets now.
-fn upload_images(backend: &mut Backend, images: Vec<ImageFile>) -> Result<bool, String> {
-    let mut has_sheets = false;
+/// Whether the graphics card has the sheets now, and the sky.
+fn upload_images(backend: &mut Backend, images: Vec<ImageFile>) -> Result<(bool, bool), String> {
+    let (mut has_sheets, mut has_sky) = (false, false);
     for file in &images {
         match backend.set_images(file.kind, file.side, file.layers, file.blocks()) {
-            Ok(()) => has_sheets |= file.kind == Images::Sheet && file.layers == scenery::SHEETS,
+            Ok(()) => {
+                has_sheets |= file.kind == Images::Sheet && file.layers == scenery::SHEETS;
+                has_sky |= file.kind == Images::Sky;
+            }
             Err(error @ (Error::Limit | Error::Graphics)) => {
                 complain(&format!("the graphics card doesn't take the images, so surfaces are plain: {error:?}"));
             }
             Err(error) => return Err(graphics(error)),
         }
     }
-    Ok(has_sheets)
+    Ok((has_sheets, has_sky))
 }
 
 fn upload_kinds(backend: &mut Backend, shapes: &[TreeShape]) -> Result<(Vec<Kind>, usize), String> {

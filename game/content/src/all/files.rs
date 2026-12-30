@@ -268,6 +268,8 @@ pub struct Built {
     pub pools: Option<Pools>,
     /// `None` if the graphics card has them already.
     pub looks: Option<NewLooks>,
+    /// `None` for most copies of the game, and for a track that has nothing of its own.
+    pub photo: Option<NewPhoto>,
 }
 
 /// What the world is made of, on any track.
@@ -275,33 +277,28 @@ pub struct NewLooks {
     pub images: Vec<ImageFile>,
     /// Of trees. `None` if there are no good ones.
     pub shapes: Option<Vec<TreeShape>>,
-    /// Of the quality "photo", for the few copies of the game that have them.
-    pub photo: Option<NewPlants>,
 }
 
-/// Plants made from scans, which only one track has.
-#[derive(Clone)]
-pub struct NewPlants {
+/// What one track has for the quality "photo".
+pub struct NewPhoto {
+    /// Of `Images::Plants`.
+    pub sheets: ImageFile,
     pub shapes: Vec<TreeShape>,
     pub trees: Vec<view::Tree>,
     /// None of the other qualities' trees stay beside them.
     pub are_all: bool,
+    /// `Images::SCANS` are surfaces.
+    pub has_scans: bool,
     /// Of the track, in m.
-    length: f64,
+    pub length: f64,
 }
 
-impl NewPlants {
-    pub fn are_for(&self, track: &NewTrack) -> bool {
-        (self.length - track.track.info().length).abs() < 0.5
-    }
-}
-
-/// Where a track gets its looks from.
+/// Where a track gets its looks from. The folder is that with the images of the world, and beside it is `photo`, of which the
+/// track's part is always read.
 pub enum LooksFrom {
-    /// The folder with the images.
     Folder(String),
-    /// The graphics card has them.
-    Card { has_woods: bool },
+    /// The graphics card has what any track needs.
+    Card { folder: String, has_woods: bool },
 }
 
 /// The backend holds 4096 meshes, and trees and cars need some of them.
@@ -330,16 +327,17 @@ pub fn start_track(path: &str, cars: &str, weather: Weather, looks: LooksFrom, p
 }
 
 fn build(mut track: NewTrack, looks: LooksFrom, progress: &Progress) -> Built {
-    let (looks, has_sheets, has_woods) = match looks {
+    let (looks, has_sheets, has_woods, photo) = match looks {
         // What the card can't show is left out later.
-        LooksFrom::Card { has_woods } => (None, true, has_woods),
+        LooksFrom::Card { folder, has_woods } => (None, true, has_woods, read_photo(&folder, &track.source.0, track.track.info().length)),
         LooksFrom::Folder(folder) => {
             let images = read_images(&folder);
             // Without the holes of their sheets, leaves and people would be solid squares.
             let has_sheets = images.iter().any(|file| file.kind == Images::Sheet && file.layers == scenery::SHEETS);
             let shapes = if has_sheets { read_trees(&folder) } else { None };
             let has_woods = shapes.is_some();
-            (Some(NewLooks { photo: read_plants(&folder, &images), images, shapes }), has_sheets, has_woods)
+            let photo = read_photo(&folder, &track.source.0, track.track.info().length);
+            (Some(NewLooks { images, shapes }), has_sheets, has_woods, photo)
         }
     };
     progress.reach(READ);
@@ -366,7 +364,7 @@ fn build(mut track: NewTrack, looks: LooksFrom, progress: &Progress) -> Built {
     }
     pieces.append(&mut plain);
     let pools = scenery::pools(&track.track, &track.scene);
-    Built { track, pieces, trees, pools, posts: posts.take().unwrap_or_default(), looks }
+    Built { track, pieces, trees, pools, posts: posts.take().unwrap_or_default(), looks, photo }
 }
 
 /// Without a good file, what it is for has plain colours.
@@ -387,28 +385,41 @@ fn read_images(folder: &str) -> Vec<ImageFile> {
             Err(error) => complain(&format!("no images from {path}, so their surfaces are plain: {error}")),
         }
     }
-    // Only the quality "photo" needs these, and only some copies of the game have them.
-    for name in ["sky", "plants"] {
-        let path = format!("{folder}/../photo/{name}.images");
-        let Ok(bytes) = std::fs::read(&path) else { continue };
+    // Only the quality "photo" needs it, and only some copies of the game have it.
+    let path = format!("{folder}/../photo/sky.images");
+    if let Ok(bytes) = std::fs::read(&path) {
         match ImageFile::read(bytes) {
-            Ok(file) => images.push(file),
-            Err(error) => complain(&format!("no images from {path}: {error}")),
+            Ok(file) if file.kind == Images::Sky => images.push(file),
+            Ok(_) => complain(&format!("no sky from {path}: it has other images")),
+            Err(error) => complain(&format!("no sky from {path}: {error}")),
         }
     }
     images
 }
 
-fn read_plants(folder: &str, images: &[ImageFile]) -> Option<NewPlants> {
-    images.iter().find(|file| file.kind == Images::Plants)?;
-    let read = |name: &str| std::fs::read(format!("{folder}/../photo/{name}")).map_err(|error| error.to_string());
+/// From the folder `photo/TRACK`, where `file` is the name of the track's file and `length` its length in m. All of it or nothing.
+fn read_photo(folder: &str, file: &str, length: f64) -> Option<NewPhoto> {
+    let folder = format!("{folder}/../photo/{}", stem(file));
+    if !std::path::Path::new(&folder).is_dir() {
+        return None;
+    }
+    let read = |name: &str| std::fs::read(format!("{folder}/{name}")).map_err(|error| format!("{name}: {error}"));
     let all = || {
-        let shapes = scenery::read_trees(&read("plants.shapes")?)?;
-        let plants = photo::read_plants(&read("plants.places")?, shapes.len())?;
+        let sheets = ImageFile::read(read("plants.images")?).map_err(|error| format!("plants.images: {error}"))?;
+        let shapes = scenery::read_trees(&read("plants.shapes")?).map_err(|error| format!("plants.shapes: {error}"))?;
+        let plants = photo::read_plants(&read("plants.places")?, shapes.len()).map_err(|error| format!("plants.places: {error}"))?;
+        // Else the numbers in the shapes and on the walls would stand for other sheets.
+        let least = if plants.has_scans { Images::SCANS.end } else { Images::SCANS.start } as u32;
+        if sheets.kind != Images::Plants || sheets.layers < least {
+            return Err(format!("plants.images: it has {} sheets of the kind {:?}, and plants.places wants at least {least} of plants", sheets.layers, sheets.kind));
+        }
+        if (plants.length - length).abs() >= 0.5 {
+            return Err(format!("plants.places: it is for a track of {:.1} m, and this one has {length:.1}", plants.length));
+        }
         let tree = |&photo::Plant { kind, foot, turn, size, brightness }: &photo::Plant| view::Tree { kind, foot, turn, size, tint: [brightness; 3] };
-        Ok(NewPlants { shapes, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, length: plants.length })
+        Ok(NewPhoto { sheets, shapes, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, has_scans: plants.has_scans, length })
     };
-    all().map_err(|error: String| complain(&format!("no plants for the best quality: {error}"))).ok()
+    all().map_err(|error: String| complain(&format!("nothing for the best quality from {folder}/{error}"))).ok()
 }
 
 fn read_trees(folder: &str) -> Option<Vec<TreeShape>> {
@@ -424,5 +435,47 @@ fn read_trees(folder: &str) -> Option<Vec<TreeShape>> {
             complain(&format!("no trees from {path}, so they are plain: {error}"));
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Of nothing, or of one plant that has no shape.
+    fn write(folder: &str, layers: u32, first_row: [f32; 8]) {
+        std::fs::create_dir_all(folder).unwrap();
+        let blocks = vec![7; layers as usize * 48];
+        std::fs::write(format!("{folder}/plants.images"), scenery::write_images(Images::Plants, 4, layers, &blocks)).unwrap();
+        // One kind with three empty shapes. The files of images have the same sum of what follows.
+        let (nothing, mut shapes) = ([0; 24], Vec::from(b"TBTS"));
+        for number in [16u32, 1, 0] {
+            shapes.extend_from_slice(&number.to_le_bytes());
+        }
+        shapes.extend_from_slice(&scenery::write_images(Images::Plants, 4, 1, &nothing)[24..32]);
+        shapes.extend_from_slice(&nothing);
+        std::fs::write(format!("{folder}/plants.shapes"), shapes).unwrap();
+        let rows: Vec<u8> = [first_row, [0.0, first_row[1], 2.0, 3.0, 0.0, 1.0, 1.0, 0.0]].iter().flatten().flat_map(|number| number.to_le_bytes()).collect();
+        std::fs::write(format!("{folder}/plants.places"), rows).unwrap();
+    }
+
+    #[test]
+    fn each_track_has_its_own_plants_or_none() {
+        let content = format!("{}/trailbrake-photo-{}", std::env::temp_dir().display(), std::process::id());
+        let _ = std::fs::remove_dir_all(&content);
+        let images = format!("{content}/images");
+        std::fs::create_dir_all(&images).unwrap();
+        let row = |length: f32, has_scans: f32| [-1.0, length, 1.0, has_scans, 0.0, 0.0, 0.0, 0.0];
+        write(&format!("{content}/photo/one"), 12, row(1000.0, 0.0));
+        write(&format!("{content}/photo/two"), 60, row(2000.0, 1.0));
+        write(&format!("{content}/photo/damaged"), 59, row(3000.0, 1.0));
+        let one = read_photo(&images, "one.track", 1000.2).unwrap();
+        assert!(one.sheets.layers == 12 && !one.has_scans && one.trees.len() == 1 && one.trees[0].foot.x == 1000.0);
+        let two = read_photo(&images, "two.track", 2000.0).unwrap();
+        assert!(two.sheets.layers == 60 && two.has_scans && two.trees[0].foot.x == 2000.0);
+        // A track without a folder has nothing of another one, and neither has one of the same name.
+        assert!(read_photo(&images, "three.track", 1000.0).is_none() && read_photo(&images, "one.track", 2000.0).is_none());
+        assert!(read_photo(&images, "damaged.track", 3000.0).is_none());
+        let _ = std::fs::remove_dir_all(&content);
     }
 }

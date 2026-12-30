@@ -1,6 +1,6 @@
 use tb_types::{Light, Quality, Weather};
 
-use super::{has_light, light, read_plants};
+use super::{has_light, light, read_plants, wear};
 
 #[test]
 fn only_a_dry_afternoon_has_the_photograph() {
@@ -13,12 +13,22 @@ fn only_a_dry_afternoon_has_the_photograph() {
 }
 
 #[test]
+fn the_roads_wear_fits_every_lap() {
+    for length in [300.0, 3283.0, 4376.06, 4999.0, 5700.0, 21000.0] {
+        let sheets = length / wear(length);
+        assert!((sheets / 8.0 - (sheets / 8.0).round()).abs() < 1e-9 && sheets > 7.9);
+        assert!(length < 3000.0 || (wear(length) / 49.728 - 1.0).abs() < 0.07);
+    }
+    assert!((4376.06 / wear(4376.06) - 88.0).abs() < 1e-9);
+}
+
+#[test]
 fn a_file_of_plants_is_read_or_refused() {
     let bytes = |numbers: &[f32]| numbers.iter().flat_map(|number| number.to_le_bytes()).collect::<Vec<u8>>();
-    let track = [-1.0, 3500.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let track = [-1.0, 3500.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
     let good = [2.0, 10.0, 20.0, 1.0, 0.5, 1.1, 1.0, 0.0];
     let read = read_plants(&bytes(&[track, good].concat()), 3).unwrap();
-    assert!(read.length == 3500.0 && read.plants.len() == 1 && read.plants[0].kind == 2 && read.plants[0].foot.y == 20.0);
+    assert!(read.length == 3500.0 && !read.are_all && read.has_scans && read.plants.len() == 1 && read.plants[0].kind == 2 && read.plants[0].foot.y == 20.0);
     for (at, bad) in [(0, 3.0), (0, -1.0), (0, f32::NAN), (1, f32::INFINITY), (4, f32::NAN), (5, 0.0), (5, f32::NAN), (6, -1.0)] {
         let mut row = good;
         row[at] = bad;

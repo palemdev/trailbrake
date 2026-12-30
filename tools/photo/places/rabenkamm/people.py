@@ -2,7 +2,7 @@
 from kits.people import at_posts, in_stand, one_by_one, watchers
 
 KITS = ("people",)
-WATCHERS = ("stands_cap", "stands_cup", "stands_phone", "stands_old", "stands_shades", "stands_rail", "passer_pockets", "passer_pack", "passer_talks", "passer_lady")
+WATCHERS = ("stands_cap", "stands_cup", "stands_phone", "stands_old", "stands_shades", "stands_rail", "passer_pockets", "passer_pack", "passer_talks", "passer_lady", "passer_dress")
 # Behind the walls where a car leaves a corner, never where a driver looks for the braking boards.
 PHOTOGRAPHERS = [("photographer_lens", 300, -1, 1.1, 30), ("photographer_waits", 302, -1, 1.5, 10), ("photographer_lens", 1268, -1, 1.2, 25), ("photographer_lens", 1272, -1, 1.1, 35),
                  ("photographer_waits", 2215, 1, 1.2, -20), ("photographer_lens", 2660, -1, 1.1, 20), ("photographer_lens", 3610, 1, 1.2, -25), ("photographer_waits", 3613, 1, 1.3, -10),

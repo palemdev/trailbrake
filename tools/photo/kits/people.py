@@ -1056,7 +1056,7 @@ def everyone():
         "passer_pockets": person(True, 0.12, AFRICA, 0.6, 0.42, 1.83, "dark", "curly", "black", "face_man", pose(POCKET, POCKET, EASY, STRAIGHT, tilt=-3, look=(-20, 2, 0)),
                                  top=("check", 1.0, -0.06), low=("chino", 1.86), paints=dict(top="paint_ice_blue", low="canvas", shoes="steel_white")),
         "passer_pack": person(True, 0.50, EUROPE, 0.5, 0.66, 1.78, "pale", "bald", "grey", "face_beard", pose(DOWN, SHADE, STRAIGHT, WIDE, bend=2, look=(10, -2, 0)), holds=("backpack",),
-                              top=("polo", 0.62, -0.05), low=("chino", 0.92), paints=dict(top="paint_sage", low="hessian", shoes="door_brown", bag="cloth_red")),
+                              top=("polo", 0.62, -0.05), low=("chino", 0.92), paints=dict(top="paint_slate_blue", low="hessian", shoes="door_brown", bag="cloth_red")),
         "passer_lady": person(False, 0.80, ASIA, 0.4, 0.55, 1.57, "fair", "bob", "grey", "face_old", pose(HOLD, DOWN, STRAIGHT, STRAIGHT, bend=8, look=(-14, 2, 0)), holds=("bag",), hat="sun",
                               top=("polo", 0.8, 0.0), skirt=("chino", 0.52, 0.10), paints=dict(top="paint_rose", skirt="paint_grey_blue", shoes="paint_umber", hat="canvas", bag="door_brown")),
         "passer_talks": person(False, 0.40, EUROPE, 0.45, 0.62, 1.68, "olive", "curly", "dark", "face_woman", pose(HOLD, HIP, EASY, STRAIGHT, twist=8, look=(20, 0, 5)),

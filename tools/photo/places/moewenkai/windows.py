@@ -1,0 +1,100 @@
+"""New windows, shutters, doors and gates where the track's own were, those above each other as one shape.
+
+`land.old("windows")` has the old ones. Their window boxes are for the group that plants them.
+"""
+import numpy as np
+
+KITS = ("windows",)
+
+# How wide and high the kit's windows are, and from one row to the next.
+SIZES = {"town": (1.00, 1.45, 3.0, 4), "side": (0.84, 1.25, 3.0, 4), "back": (0.92, 1.30, 3.0, 4), "city": (1.12, 2.15, 3.5, 4), "cityside": (1.00, 1.80, 3.5, 4),
+         "store": (0.84, 1.05, 2.9, 4), "villa": (1.04, 2.20, 3.3, 3), "villaside": (1.00, 1.60, 3.3, 3), "loft": (2.30, 2.35, 3.3, 1)}
+# The colours that game/scenery gives doors, and shutters 1.5 times as bright, and what the kit has for them.
+PAINTS = {"green": (0.045, 0.110, 0.075), "red": (0.125, 0.040, 0.030), "blue": (0.030, 0.065, 0.125), "brown": (0.110, 0.066, 0.036)}
+DOORS = {"green": ("door_green", "door_old"), "red": ("door_red",), "blue": ("door_blue",), "brown": ("door_oak", "door_brown")}
+STRIP = 1.60  # m of a strip of glass in one shape
+BEYOND = 0.13  # rows may differ by so many m from the kit's
+
+
+def paint_of(colour):
+    """The nearest paint, whatever its brightness, or None."""
+    if not np.isfinite(colour).all():
+        return None
+    ways = {name: np.array(one) / np.linalg.norm(one) for name, one in PAINTS.items()}
+    return max(ways, key=lambda name: ways[name] @ colour / np.linalg.norm(colour))
+
+
+def size_of(wide, high):
+    """Which of the kit's windows is most like it, and how much larger it has to be."""
+    off = {name: abs(np.log(wide / w)) + abs(np.log(high / h)) for name, (w, h, *_) in SIZES.items()}
+    name = min(off, key=off.get)
+    return name, float(np.sqrt(wide / SIZES[name][0] * high / SIZES[name][1]))
+
+
+def look_of(name, paint, style, chance):
+    """What is round it. `chance` is the same for a whole house."""
+    if name == "town":
+        return paint or ("timber" if style == "timbered" else "stone" if chance < 0.5 else "plaster")
+    if name == "side":
+        return "timber" if style == "timbered" else "plaster"
+    if name == "villa":
+        return {None: "wood", "blue": "sea", "brown": "red"}.get(paint, paint)
+    return {"back": "bare", "city": "cornice", "cityside": "stone", "store": "brick", "villaside": "wood", "loft": "iron"}[name]
+
+
+def place(land):
+    old, houses = land.old("windows"), land.old("houses")
+    style = dict(zip(houses.house.tolist(), houses.kind.tolist()))
+    rows = []
+
+    def put(name, foot, turn, size=1.0, bright=(0.95, 1.05)):
+        rows.append((land.kind("windows/" + name), *foot, turn, size, land.rng.uniform(*bright), 0))
+
+    columns, unknown = {}, 0
+    for one in old:
+        out = np.array([*one.out, 0.0])
+        # On the wall's face, not at the front of the old one.
+        foot, (wide, high, deep) = one.foot - out * one.size[2], one.size
+        chance = np.modf(abs(np.sin(one.house * 12.9898 + 4.1)) * 43758.5453)[0]
+        paint = paint_of(one.colour)
+        if one.kind == "window" and (wide > 2.6 or high < 0.85):
+            # A strip of glass, or a wall of it between two piers.
+            kind, tall = ("band", 0.70) if high < 1.1 else ("bay", 1.50)
+            up = max(1, round(high / tall)) if high > 2 else 1
+            size = high / up / tall
+            count = max(1, round(wide / (STRIP * size)))
+            along = np.array([-out[1], out[0], 0.0])
+            for i in range(count):
+                for j in range(up):
+                    put(f"{kind}_iron_1_a", foot + along * ((i + 0.5) / count - 0.5) * wide + (0, 0, j * high / up), one.turn, size)
+        elif one.kind == "window":
+            name, size = size_of(wide, high)
+            look = look_of(name, paint, style.get(int(one.house)), chance)
+            across = float(foot[:2] @ (-out[1], out[0]))
+            columns.setdefault((int(one.house), int(one.side), name, look, round(across / 0.2), round(size, 2)), []).append((foot, float(one.turn)))
+        elif one.kind == "door":
+            if wide > 1.3:
+                put("portal_green" if paint in ("green", "blue") else "portal_brown", foot, one.turn, wide / 1.60)
+            else:
+                some = DOORS[paint or "brown"]
+                put(some[int(chance * len(some))], foot, one.turn, high / 2.07)
+        elif one.kind == "gate" and wide > 2.4:
+            put("hall_blue" if chance < 0.5 else "hall_grey", foot, one.turn, wide / 4.60)
+        elif one.kind == "gate":
+            put(f"gate_{paint or 'brown'}", foot, one.turn, high / 2.00)
+        elif one.kind != "window box":
+            unknown += 1
+    if unknown:
+        print(f"windows: {unknown} old ones of a kind that isn't known here")
+    for (_, _, name, look, *_, size), those in columns.items():
+        those.sort(key=lambda one: one[0][2])
+        storey, most = SIZES[name][2] , SIZES[name][3]
+        while those:
+            count = 1
+            while count < min(most, len(those)) and abs(those[count][0][2] - those[0][0][2] - count * storey * size) < BEYOND:
+                count += 1
+            has = land.kinds(f"windows/{name}_{look}_{count}_")
+            foot, turn = those[0]
+            put(land.names[has[land.rng.integers(len(has))]].split("/")[1], foot, turn, size)
+            those = those[count:]
+    return np.array(rows)

@@ -41,16 +41,16 @@ pub(super) enum Detail {
     Little,
 }
 
-/// `free` is from how high up one sees the left side and the right one.
-pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_timbered]: [bool; 2], free: [f64; 2], (taste, detail): (&Taste, Detail), dice: &impl Fn(u64) -> f64, walls: &mut Builder, details: &mut Builder) {
+/// `free` is from how high up one sees the left side and the right one. The last two of the builders are for walls and details that only photographs show.
+pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_timbered]: [bool; 2], free: [f64; 2], (taste, detail): (&Taste, Detail), dice: &impl Fn(u64) -> f64, [walls, details, photo_walls, photo]: [&mut Builder; 4]) {
     if !matches!(style, Style::Town | Style::Warehouse | Style::Hall) {
         let site = Site { foot: house.foot, ahead: house.out, left: house.right, size: 1.0 };
         let body = Body { site, half: house.half, depth: house.depth, high: house.high, down: house.down, free };
         match style {
             Style::City => blocks::city(&body, floors, house.roof, taste, dice, walls, details),
-            Style::Loft => blocks::loft(&body, floors, dice, walls, details),
+            Style::Loft => blocks::loft(&body, floors, dice, walls, details, photo),
             Style::Villa => blocks::villa(&body, floors, house.roof, taste, dice, walls, details),
-            Style::Works => yards::works(&body, dice, walls, details),
+            Style::Works => yards::works(&body, dice, [walls, details, photo_walls, photo]),
             Style::Containers => details.as_part(Part::CONTAINERS, |details| yards::containers(&body, floors, dice, walls, details)),
             Style::Tanks => yards::tanks(&body, dice, walls, details),
             Style::Huts => walls.as_part(Part::HUTS, |walls| details.as_part(Part::HUTS, |details| yards::huts(&body, dice, walls, details))),

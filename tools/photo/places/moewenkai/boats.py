@@ -67,6 +67,9 @@ def place(land):
         turn, long = np.degrees(one.turn), max(one["size"])
         # Its size is how long the old one is: the hulls of the ships 25 m, and the boats 9.2 m.
         if long < 15:
+            if x > 300:
+                # Where the track's own one lies, the sand of the beach comes out of the water now. This is 16 m further out.
+                x, y = x + 16 * np.cos(np.radians(-42)), y + 16 * np.sin(np.radians(-42))
             out.append(row(land, "cutter_" + CUTTERS[small % 4], x, y, z, turn, long / 9.2))
             small += 1
         elif np.hypot(x, y) > 300:

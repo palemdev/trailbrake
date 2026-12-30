@@ -12,7 +12,7 @@ except ImportError:
     # The places use the numbers and the land, without Blender.
     Solids = object
 
-from lib.files import EARTH, GRASS, GRAVEL, SIDE, WATER
+from lib.files import SIDE, WATER
 from lib.shapes import coded, moved, shape, together, unit
 
 # The land in cm, each 20 m: a row for each y from Y0 on, with a number for each x from X0 on. Made by `heights` in the places file.
@@ -100,14 +100,26 @@ POOL = 9.35  # the water's height
 
 
 def foot(y):
-    """x of the face's foot: it stands back at the fall."""
-    return -66.5 + 3.2 * wave(y, 3, 9.0) + 5.0 * np.exp(-(((y - FALL) / 5.0) ** 2)) + 7.0 * smooth(16, 44, np.abs(y - 306))
+    """x of the face's foot: it stands back at the fall, and headlands come forward beside it."""
+    y = np.asarray(y, float)
+    return -67.0 + 1.6 * wave(y, 3, 7.0) + 5.5 * np.exp(-(((y - FALL) / 5.0) ** 2)) + 4.5 * smooth(334, 337.5, y) + 5.0 * smooth(345, 352, y) + 3.5 * (1 - smooth(282.5, 286, y)) + 5.0 * (1 - smooth(262, 272, y))
 
 
 def crest(y):
-    """How high the face is above the land at its foot."""
-    high = 11.2 * smooth(FACE[0] - 1, 292, y) * (1 - smooth(322, FACE[1] + 1, y)) + 0.9 * wave(y, 5, 6.0) * smooth(264, 276, y) * (1 - smooth(338, 350, y))
-    return np.maximum(high - 0.9 * np.exp(-(((y - FALL) / 1.6) ** 2)), 0.0)
+    """How high the face is above the land at its foot: two shoulders, and the highest part between them."""
+    y = np.asarray(y, float)
+    south, north = 3.2 * smooth(FACE[0] - 1, 269, y) + 3.4 * smooth(277, 280, y) + 4.0 * smooth(285.5, 291, y), 4.2 * (1 - smooth(346, FACE[1] + 1, y)) + 3.1 * (1 - smooth(335.5, 339, y)) + 3.9 * (1 - smooth(323, 328, y))
+    high = np.minimum(south, north) + (0.55 * wave(y, 5, 4.5) + 0.3 * wave(y, 6, 1.5)) * smooth(FACE[0], 270, y) * (1 - smooth(345, FACE[1], y))
+    return np.maximum(high - 1.0 * np.exp(-(((y - FALL) / 1.9) ** 2)), 0.0)
+
+
+# The beds, from below the ground up: where each begins, with thick ones and thin ones.
+def beds():
+    rng, z, out = np.random.default_rng(12), -1.6, []
+    while z < 13:
+        out.append(z)
+        z += rng.choice((0.35, 0.55, 0.9, 1.4, 2.0), p=(0.2, 0.25, 0.25, 0.2, 0.1)) * rng.uniform(0.85, 1.15)
+    return np.array(out)
 
 
 def top_of(x, y):
@@ -148,7 +160,7 @@ def from_stream(xy):
 
 # ---- The village: its lanes, and each house as x, y, which way its front looks in degrees (0 is to -y), and what it is
 
-LANES = {"main": (((-236, 462), (-205, 456), (-172, 462), (-140, 470), (-108, 466), (-76, 462), (-44, 463), (-13, 462), (14, 459), (40, 448)), 5.0),
+LANES = {"main": (((-236, 462), (-205, 456), (-172, 462), (-140, 470), (-108, 466), (-76, 462), (-44, 463), (-13, 462), (8, 460), (24, 452)), 5.0),
          "church": (((-140, 470), (-136, 490), (-128, 512), (-108, 530), (-82, 540)), 3.6), "mill": (((-76, 462), (-66, 486), (-58, 512), (-50, 536)), 3.4),
          "upper": (((-172, 462), (-178, 484), (-176, 508), (-164, 530)), 3.4), "station": (((-164, 530), (-174, 552), (-196, 570), (-221, 587)), 3.4),
          "track": (((-108, 466), (-104, 446), (-92, 424), (-72, 398), (-62, 364)), 2.4)}
@@ -166,14 +178,14 @@ HOUSES = (
     # Up the hill.
     (-192, 489, 88, "cottage"), (-191, 507, 94, "house"), (-184, 526, 110, "farm"), (-163, 503, -82, "cottage"), (-151, 547, -170, "house"), (-168, 548, 160, "barn"),
     # Across the stream.
-    (8, 476, 8, "farm"), (24, 440, 150, "barn"))
+    (3, 476, 8, "wing"))
 CHURCH = (-103, 510, 14)
 # Which of them are one shape: each house belongs to the nearest of these.
-GROUPS = {"a": (-212, 456), "b": (-178, 468), "c": (-143, 465), "d": (-106, 466), "e": (-72, 462), "f": (-41, 465), "g": (-184, 508), "h": (-151, 520), "i": (-105, 548), "j": (-64, 512), "k": (14, 458)}
+GROUPS = {"a": (-212, 456), "b": (-178, 468), "c": (-143, 465), "d": (-106, 466), "e": (-72, 462), "f": (-41, 465), "g": (-184, 508), "h": (-151, 520), "i": (-105, 548), "j": (-64, 512), "k": (3, 476)}
 
 # Where each shape stands. Its foot is at the land's height there, by `land`.
 PLACES = {"spur": (-66.0, 306.0), "turf": (-10.0, 306.0), "water": (-72.0, FALL), "pool": (-74.0, 310.0), "footbridge": BRIDGE, "bridge": ROAD_BRIDGE, "culvert": (-61.5, 735.0),
-          **{f"stream_{i}": None for i in range(6)}, "church": CHURCH[:2], **{f"houses_{name}": at for name, at in GROUPS.items()}, **{f"lane_{name}": line[0][len(line[0]) // 2] for name, line in LANES.items()}}
+          **{f"stream_{i}": None for i in range(6)}, "church": CHURCH[:2], **{f"houses_{name}": at for name, at in GROUPS.items()}}
 
 
 def reaches():
@@ -255,10 +267,14 @@ def water_sheet(k):
 
 # ---- Shapes
 
-def grid(p, uv, sees, colour, sheet, bark=1, sharp=0.0):
-    """A net of places, n by m, that looks to where its first way crossed with its second one points."""
+def grid(p, uv, sees, colour, sheet, bark=1, out=(0, 0, 1)):
+    """A net of places, n by m, of which one sees the side that looks to `out`."""
     n, m = p.shape[:2]
+    sees, colour = np.broadcast_to(sees if np.ndim(sees) else [[[sees]]], (n, m, 1)), np.broadcast_to(colour, (n, m, 3))
     f = np.cross(p[1:, 1:] - p[:-1, :-1], p[:-1, 1:] - p[1:, :-1])
+    if f.sum((0, 1)) @ out < 0:
+        p, uv, sees, colour = (one[::-1] for one in (p, uv, sees, colour))
+        f = -f[::-1]
     around = np.zeros((n, m, 3))
     for i in (0, 1):
         for j in (0, 1):
@@ -269,7 +285,7 @@ def grid(p, uv, sees, colour, sheet, bark=1, sharp=0.0):
     q = p.reshape(-1, 3)
     size = np.linalg.norm(np.cross(q[t[:, 1]] - q[t[:, 0]], q[t[:, 2]] - q[t[:, 0]]), axis=1)
     uv = uv.reshape(-1, 2)
-    return shape(q, uv - np.floor(uv.min(0)), unit(around).reshape(-1, 3), np.broadcast_to(sees, (n, m)).reshape(-1, 1), np.broadcast_to(colour, (n, m, 3)).reshape(-1, 3), sheet, bark, t[size > 1e-4])
+    return shape(q, uv - np.floor(uv.min(0)), unit(around).reshape(-1, 3), sees.reshape(-1, 1), colour.reshape(-1, 3), sheet, bark, t[size > 1e-4])
 
 
 class Valley(Solids):
@@ -277,45 +293,61 @@ class Valley(Solids):
         super().__init__(k)
         k.dice(1107)
         self.rock, self.white = rock_sheet(k), water_sheet(k)
+        self.beds = beds()
+        rng = np.random.default_rng(44)
+        self.clefts = np.sort(np.concatenate([rng.uniform(FACE[0] + 3, FACE[1] - 3, 13), [FALL - 3.4, FALL + 3.6]]))
+        self.parts = rng.normal(0, 0.55, len(self.clefts) + 1)
         s, c = k.surface, k.colour
         self.planks, self.dark_planks, self.plain, self.glass = s("planks_painted"), s("planks_grey"), s("plaster_smooth"), s("glass")
         self.stones = [np.array(c(name)) for name in ("vineyard_stone", "sandstone", "stone_rubble", "vineyard_stone", "smithy_stone", "stone_dry")]
-        self.moss, self.earth, self.turf_colour = np.array(c("moss")), np.array(c("earth")), np.array((0.36, 0.42, 0.20))
+        self.moss, self.earth, self.turf_colour = np.array(c("moss")), np.array(c("earth")), np.array((0.60, 0.66, 0.23))
+        # The ground's own sheets differ from track to track. Dry stalks in the colour of a meadow look like one from where one sees it.
+        self.grass = s("roof_thatch")
 
     # ---- Rock
 
+    def dip(self, y):
+        """The beds aren't level."""
+        return 0.05 * (y - FALL) + 0.35 * float(wave(y, 21, 14))
+
     def face_at(self, y, z, ground):
-        """x of the rock at a height above the land: beds that stand out more or less, joints, and two steps where water lands."""
+        """x of the rock at a height above the land: beds that stand out more or less, broken by joints into blocks, clefts from top to
+        bottom, and two steps where the water lands."""
         high = max(float(crest(y)), 0.05)
         u = z / 11.2
-        lean = 0.16 * z + 1.9 * smooth(0.36, 0.42, u) + 1.1 * smooth(0.70, 0.75, u)
-        bed = z + 0.05 * (y - FALL) + 0.35 * wave(y, 21, 14)
-        number = np.floor(bed / 0.78)
-        rng = np.random.default_rng(int(number) + 900)
-        joints = np.sort(rng.uniform(*FACE, 26))
+        lean = 0.13 * z + 1.9 * smooth(0.36, 0.42, u) + 1.1 * smooth(0.70, 0.75, u)
+        number = int(np.clip(np.searchsorted(self.beds, z + self.dip(y) + 1e-6) - 1, 0, len(self.beds) - 2))
+        rng = np.random.default_rng(900 + number)
+        thick = self.beds[number + 1] - self.beds[number]
+        joints = np.sort(rng.uniform(*FACE, int(30 / (0.5 + thick))))
         block = int(np.searchsorted(joints, y))
-        own = rng.normal(0, 0.24) + 0.40 * rng.normal(0, 1, 27)[block]
-        near = np.abs(joints - y).min()
-        push = np.clip(own, -0.55, 0.75) + 0.55 * wave(y + 0.5 * z, 23, 4.5) + 0.35 * wave(z - 0.3 * y, 24, 2.4) - 0.35 * np.exp(-((near / 0.22) ** 2))
-        push *= smooth(0, 1.4, high) * (1 - 0.6 * smooth(high - 0.9, high, z))
-        return float(foot(y)) + lean * smooth(0, 5, high) - push, number, block
+        own = 0.35 * rng.normal() + 0.42 * rng.normal(0, 1, len(joints) + 1)[block]
+        # Clefts go through several beds, and what is between two of them stands out or back as a whole.
+        wander = y + 0.5 * wave(z, 25, 2.0)
+        part = int(np.searchsorted(self.clefts, wander))
+        cleft = np.abs(self.clefts - wander).min()
+        push = np.clip(own, -0.6, 0.9) + self.parts[part] + 0.45 * wave(y + 0.5 * z, 23, 4.5) + 0.3 * wave(z - 0.3 * y, 24, 2.4)
+        push -= 0.95 * np.exp(-((cleft / 0.42) ** 2)) + 0.30 * np.exp(-((np.abs(joints - y).min() / 0.2) ** 2))
+        push *= smooth(0, 1.8, high) * (1 - 0.6 * smooth(high - 0.9, high, z))
+        # Only some blocks are hollow below.
+        hollow = rng.random(len(joints) + 1)[block] < 0.45
+        return float(foot(y)) + lean * smooth(0, 5, high) - push, number, block, bool(hollow)
 
     def spur(self, step, rows):
         """The face. Its turf begins at its edge and is `turf`, which goes on to the back."""
         o = origin("spur")
         ys = np.arange(FACE[0], FACE[1] + 0.01, step)
-        bed = 0.78
-        levels = np.concatenate([(np.array(rows) + i) * bed for i in range(-2, 16)])
+        ys[1:-1] += np.random.default_rng(6).uniform(-0.25, 0.25, len(ys) - 2) * step
+        thick = np.diff(self.beds)
+        levels = np.array([(z + row * high, row) for z, high in zip(self.beds[:-1], thick) for row in (rows if high > 0.6 else rows[:1] + rows[-1:])])
         p, sees, colour, uv = (np.zeros((len(ys), len(levels) + 2, w)) for w in (3, 1, 3, 2))
         for i, y in enumerate(ys):
             ground, high = float(land(foot(y), y)), float(crest(y))
             wet_by = np.exp(-(((y - FALL) / 4.2) ** 2))
-            for j, level in enumerate(levels):
-                z = min(level - 0.05 * (y - FALL) - 0.35 * float(wave(y, 21, 14)), high)
-                x, number, block = self.face_at(y, z + 0.02, ground)
-                u = level / bed - np.floor(level / bed + 1e-6)
-                if u < 0.05:
-                    x += 0.14
+            for j, (level, u) in enumerate(levels):
+                z = min(level - self.dip(y), high)
+                x, number, block, hollow = self.face_at(y, z + 0.02, ground)
+                x += 0.16 * (hollow and u == 0)
                 p[i, j] = (x, y, ground + z)
                 stone = self.stones[int(number * 7 + block * 3) % len(self.stones)] * (0.92 + 0.16 * ((number * 5 + block * 11) % 7) / 7)
                 paint = stone * (1 + 0.15 * wave(y * 1.2 + z, 31, 1.6))
@@ -326,7 +358,7 @@ class Valley(Solids):
                 paint = paint + (self.moss * 0.8 - paint) * green
                 soil = 0.8 * smooth(high - 0.7, high - 0.1, z)
                 colour[i, j] = paint + (self.earth * 0.8 - paint) * soil
-                sees[i, j] = np.clip((0.42 if u < 0.05 else 0.85) * (0.62 + 0.38 * smooth(0, 5, z)) * (1 - 0.25 * wet_by), 0.2, 0.95)
+                sees[i, j] = np.clip((0.45 if u == 0 and hollow else 0.72 if u == 0 else 0.88) * (0.62 + 0.38 * smooth(0, 5, z)) * (1 - 0.25 * wet_by), 0.2, 0.95)
                 uv[i, j] = (-y / WIDE, -(z * 0.95 - 0.45 * (x - foot(y))) / WIDE)
             # The turf hangs over the edge, and goes back below the other shape.
             x, _, top = p[i, -3]
@@ -334,8 +366,7 @@ class Valley(Solids):
                 p[i, j], colour[i, j], sees[i, j] = (x + by, y, top + up * smooth(0, 1, high)), self.moss * 0.7 + self.earth * 0.25, 0.85
                 uv[i, j] = (-y / WIDE, -(high + by) / WIDE)
         p -= o
-        out = grid(p, uv, sees, colour, self.rock)
-        return out
+        return grid(p, uv, sees, colour, self.rock, 1, (-1, 0, 0.2))
 
     def turf(self, step):
         """The spur's back: grass, down into the meadow around it."""
@@ -355,7 +386,7 @@ class Valley(Solids):
             colour[i] = self.turf_colour * (0.85 + 0.25 * np.clip(dry, 0, 1))[:, None] * np.array((1 + 0.15, 1, 0.95))
             sees[i] = 0.92
         uv = p[..., :2] / 4.0
-        return grid(p - o, uv, sees, colour, GRASS)
+        return grid(p - o, uv, sees, colour, self.grass)
 
     def boulder(self, at, size, seed, sides, rings, wet=0.0):
         """A block with worn edges: a ball that some planes cut."""
@@ -398,8 +429,7 @@ class Valley(Solids):
             # From the south to the north, as one looks at it from the track with the north on the left.
             p[i] = line + np.column_stack([bulge * wide * (2 * a) ** 2, -a * wide, np.zeros(len(line))])
             uv[i] = np.column_stack([np.full(len(line), left + 0.004 + (a + 0.5) * (right - left - 0.008)), top + 0.004 + there * (bottom - top - 0.008)])
-        c, t = grid(p, uv, 0.95, (bright,) * 3, self.white, 1)
-        c[:, 3:5] = uv.reshape(-1, 2)
+        c, t = grid(p, uv, 0.95, (bright,) * 3, self.white, 1, (-1, 0, 0.2))
         # Light comes from all sides in foam, so it looks up more than its place says.
         c[:, 5:8] = unit(c[:, 5:8] * 0.6 + np.array([-0.35, 0, 0.75]))
         return c, t
@@ -431,11 +461,11 @@ class Valley(Solids):
         for (ax, ay, az), (bx, by, bz) in zip(brook[:-1], brook[1:]):
             out.append(shape([(ax, ay + 0.9, az), (ax, ay - 0.9, az), (bx, by - 0.8, bz), (bx, by + 0.8, bz)], np.full((4, 2), 0.5), (0, 0, 1), 1, (0.10, 0.12, 0.09), WATER, 1, [[0, 1, 2], [0, 2, 3]]))
         upper, middle = 0.73 * 11.2, 0.40 * 11.2
-        for shift, wide, by, off, bright, part in ((0.0, 2.3, 0.0, 0.25, 1.0, MASS), (0.63, 1.5, 0.35, 0.42, 1.05, MASS), (0.3, 3.3, -0.2, 0.14, 0.85, THREADS_)):
+        for shift, wide, by, off, bright, part in ((0.0, 2.9, 0.0, 0.25, 1.0, MASS), (0.63, 1.7, 0.45, 0.42, 1.05, THREADS_), (0.3, 4.0, -0.2, 0.14, 0.85, THREADS_)):
             out.append(self.sheet_of_water(drop(FALL + by, lip + 0.12, upper - 0.1, 0.9, off), np.linspace(0.8, 1.15, steps) * wide, part, shift, 4.2, bright))
-        for shift, wide, by, off, bright, part in ((0.2, 2.9, -0.3, 0.22, 1.0, MASS), (0.9, 1.7, 1.2, 0.34, 1.0, MASS), (0.5, 4.6, 0.1, 0.13, 0.85, THREADS_)):
+        for shift, wide, by, off, bright, part in ((0.2, 3.4, -0.5, 0.22, 1.0, MASS), (0.9, 1.7, 1.2, 0.34, 1.0, MASS), (0.5, 6.0, 0.1, 0.13, 0.85, THREADS_)):
             out.append(self.sheet_of_water(drop(FALL + by, upper + 0.05, middle - 0.1, 0.6, off), np.linspace(0.9, 1.2, steps) * wide, part, shift, 4.6, bright))
-        for shift, wide, by, off, bright, part in ((0.1, 2.6, -1.0, 0.24, 1.0, MASS), (0.7, 1.9, 1.5, 0.27, 1.0, MASS), (0.4, 6.2, 0.2, 0.13, 0.85, THREADS_)):
+        for shift, wide, by, off, bright, part in ((0.1, 2.6, -1.0, 0.24, 1.0, MASS), (0.7, 1.9, 1.5, 0.27, 1.0, MASS), (0.4, 8.0, 0.2, 0.13, 0.85, THREADS_)):
             out.append(self.sheet_of_water(drop(FALL + by, middle + 0.05, POOL - ground - 0.15, 0.5, off), np.linspace(0.95, 1.25, steps) * wide, part, shift, 4.9, bright))
         # Where it lands.
         rng = np.random.default_rng(5)
@@ -463,11 +493,15 @@ class Valley(Solids):
         edge = self.pool_edge(1.0, count)
         out.append(shape(np.column_stack([np.vstack([[-70.5, 310.0], edge]), np.full(count + 1, POOL)]), np.full((count + 1, 2), 0.5), (0, 0, 1), 1, (0.09, 0.13, 0.10), WATER, 1, [[0, 1 + i, 1 + (i + 1) % count] for i in range(count)]))
         rings = []
-        for s, z in ((0.97, POOL - 0.25), (1.04, POOL + 0.28), (1.13, POOL + 0.2), (1.42, None)):
+        for s, z in ((0.97, POOL - 0.25), (1.04, POOL + 0.28), (1.10, POOL + 0.15), (1.30, None)):
             ring = self.pool_edge(s, count)
-            rings.append(np.column_stack([ring, land(ring[:, 0], ring[:, 1]) - 0.25 if z is None else np.full(count, z)]))
+            ring = ring + (ring - (-70.5, 310.0)) * (0.06 * np.sin(np.arange(count) / count * 44))[:, None] * (s > 1)
+            z = land(ring[:, 0], ring[:, 1]) - 0.25 if z is None else np.full(count, z)
+            # No bank below the fall, against the rock, and where the stream leaves.
+            is_open = (ring[:, 0] > foot(ring[:, 1]) - 2.2) | (from_stream(ring) < 1.7)
+            rings.append(np.column_stack([ring, np.where(is_open, np.minimum(z, POOL - 0.5), z)]))
         p = np.stack([np.vstack([ring, ring[:1]]) for ring in rings], 0)
-        out.append(grid(p[::-1], p[::-1][..., :2] / 4, 0.8, (0.42, 0.42, 0.24), GRASS))
+        out.append(grid(p[::-1], p[::-1][..., :2] / 4, 0.8, self.turf_colour * 0.8, self.grass))
         rng = np.random.default_rng(8)
         for i in range(34 if fine else 20):
             q = rng.uniform(0, 2 * np.pi)
@@ -493,8 +527,8 @@ class Valley(Solids):
         aside = np.column_stack([way[:, 1], -way[:, 0]])  # to the right of the way down
         half, level = line[:, 2] / 2, line[:, 3]
         rows = []
-        for sign, far, up in ((-1, 2.6, None), (-1, 0.95, 0.34), (-1, 0.42, 0.30), (-1, -0.05, -0.15), (1, -0.05, -0.15), (1, 0.42, 0.30), (1, 0.95, 0.34), (1, 2.6, None)):
-            ragged = 0.22 * wave(np.arange(a, b + 1) * 1.0, 60 + int(far * 10) * sign, 1.3) * (far > 0.2)
+        for sign, far, up in ((-1, 3.4, None), (-1, 1.1, 0.16), (-1, 0.40, 0.17), (-1, -0.05, -0.15), (1, -0.05, -0.15), (1, 0.40, 0.17), (1, 1.1, 0.16), (1, 3.4, None)):
+            ragged = (0.45 if far < 2 else 0.9) * wave(np.arange(a, b + 1) * 1.0, 160 + 40 * sign, 1.6)
             xy = line[:, :2] + aside * (sign * (half + far + ragged))[:, None]
             rows.append(np.column_stack([xy, land(xy[:, 0], xy[:, 1]) - 0.25 if up is None else level + up]))
         paint = self.turf_colour * 0.8
@@ -504,7 +538,7 @@ class Valley(Solids):
             colour = np.zeros((*p.shape[:2], 3)) + paint
             colour[1:3] = paint * 0.85
             colour[0 if side is not rows[:4] else 0] = paint
-            out.append(grid(p, p[..., :2] / 4, 0.85, colour, GRASS))
+            out.append(grid(p, p[..., :2] / 4, 0.85, colour, self.grass))
         p = np.stack([np.column_stack([line[:, :2] + aside * (s * half)[:, None], level]) for s in (1, -1)], 0)
         water = grid(p, p[..., :2] / 4, 1.0, (0.085, 0.115, 0.075), WATER)
         water[0][:, 5:8] = (0, 0, 1)
@@ -513,9 +547,17 @@ class Valley(Solids):
         rng = np.random.default_rng(400 + number)
         for i in range(len(line)):
             steep = float(fall[i])
-            for _ in range(int(steep * 26 + rng.random() * 0.9)):
-                spot = line[i, :2] + aside[i] * rng.uniform(-0.75, 0.75) * half[i] + way[i] * rng.uniform(-1.4, 1.4)
-                out.append(self.foam((*spot, float(level[i]) + 0.10 + 1.4 * steep * 0.3), rng.uniform(1.0, 2.4), rng.uniform(0.5, 1.0), float(np.arctan2(way[i, 1], way[i, 0])), 0, 0.95))
+            if steep > 0.06 and i + 1 < len(line):
+                # White threads over the stones, as wide as the water, where it runs down fast.
+                for shift in (0.0, 0.5) if steep > 0.14 else (0.0,):
+                    left, top, right, bottom = THREADS_
+                    ends = [line[j, :2] + aside[j] * s_ * half[j] * rng.uniform(0.5, 0.9) for j, s_ in ((i, -1), (i, 1), (i + 1, 1), (i + 1, -1))]
+                    v = rng.uniform(0.0, 0.5)
+                    down = lambda share: top + (bottom - top) * share
+                    corners = [(*ends[0], level[i] + 0.05 + 0.03 * shift), (*ends[1], level[i] + 0.05 + 0.03 * shift), (*ends[2], level[i + 1] + 0.05 + 0.03 * shift), (*ends[3], level[i + 1] + 0.05 + 0.03 * shift)]
+                    flat = [(left + 0.004, down(v)), (right - 0.004, down(v)), (right - 0.004, down(v + 0.45)), (left + 0.004, down(v + 0.45))]
+                    order = [0, 1, 2, 3] if np.cross(np.subtract(corners[1], corners[0]), np.subtract(corners[2], corners[0]))[2] > 0 else [3, 2, 1, 0]
+                    out.append(shape([corners[q] for q in order], [flat[q] for q in order], (0, 0, 1), 0.95, (0.48,) * 3, self.white, 1, [[0, 1, 2], [0, 2, 3]]))
             if rng.random() < (0.75 if fine else 0.5):
                 sign = rng.choice((-1, 1))
                 spot = line[i, :2] + aside[i] * sign * (half[i] + rng.uniform(-0.5, 0.35)) + way[i] * rng.uniform(-1.4, 1.4)
@@ -584,7 +626,7 @@ class Valley(Solids):
                 out.append(self.face(c, stone, paint, sees=0.7))
             out.append(self.face([(a, -deep, road(a) + 0.76), (b, -deep, road(b) + 0.76), (b, -deep * 0.86, road(b) + 0.76), (a, -deep * 0.86, road(a) + 0.76)], self.k.surface("stone_steps"), self.k.colour("limestone", 0.75), sees=0.95))
             out.append(self.face([(a, deep * 0.86, road(a) + 0.76), (b, deep * 0.86, road(b) + 0.76), (b, deep, road(b) + 0.76), (a, deep, road(a) + 0.76)], self.k.surface("stone_steps"), self.k.colour("limestone", 0.75), sees=0.95))
-            out.append(self.face([(a, -deep * 0.86, road(a)), (b, -deep * 0.86, road(b)), (b, deep * 0.86, road(b)), (a, deep * 0.86, road(a))], GRAVEL, (0.62, 0.55, 0.45), 4.0, 0.85))
+            out.append(self.face([(a, -deep * 0.86, road(a)), (b, -deep * 0.86, road(b)), (b, deep * 0.86, road(b)), (a, deep * 0.86, road(a))], self.k.surface("concrete_stained"), self.k.colour("farm_track"), None, 0.85))
         for (a, za), (b, zb) in zip(arch[:-1], arch[1:]):
             out.append(self.face([(a, deep, za), (b, deep, zb), (b, -deep, zb), (a, -deep, za)], stone, np.array(paint) * 0.7, sees=0.35))
         return moved(together(out), turn=float(np.arctan2(side[1], side[0])))
@@ -863,26 +905,6 @@ class Valley(Solids):
                 out.append(moved(block, (*world[0], z), float(np.arctan2(way[1], way[0]))))
         return together(out)
 
-    def lane(self, name):
-        """A strip over the land, of gravel, with ragged edges that go into the ground."""
-        points, wide = LANES[name]
-        line = curve(points, 3.0)
-        way = unit(np.gradient(line, axis=0))
-        aside = np.column_stack([-way[:, 1], way[:, 0]])
-        at = np.arange(len(line))
-        rows = []
-        for i, (share, up) in enumerate(((-0.62, -0.12), (-0.5, 0.07), (0.0, 0.13), (0.5, 0.07), (0.62, -0.12))):
-            xy = line + aside * (share * wide + 0.25 * wave(at, 90 + i, 1.7) * (abs(share) > 0.1))[:, None]
-            rows.append(np.column_stack([xy, land(xy[:, 0], xy[:, 1]) + up]))
-        p = np.stack(rows[::-1], 0)
-        far = np.r_[0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
-        uv = np.stack([np.column_stack([far / 4, np.full(len(line), s * wide / 4)]) for s in (0.62, 0.5, 0, -0.5, -0.62)], 0)
-        colour = np.zeros((*p.shape[:2], 3)) + np.array((0.60, 0.50, 0.38))
-        colour[2] = np.array((0.50, 0.43, 0.32))
-        # A sheet repeats 15 times at most, so a longer lane goes back.
-        uv[..., 0] = 14 - np.abs(uv[..., 0] % 28 - 14)
-        return grid(p - origin("lane_" + name), uv, 0.85, colour, GRAVEL)
-
 
 def make(k):
     v = Valley(k)
@@ -895,6 +917,4 @@ def make(k):
         near, far = v.houses(name, True), v.houses(name, False)
         kinds["houses_" + name] = [near, far, far]
     kinds["church"] = [v.church(True), v.church(False), v.church(False)]
-    for name in LANES:
-        kinds["lane_" + name] = [v.lane(name)] * 3
     return kinds

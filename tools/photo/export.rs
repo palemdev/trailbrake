@@ -1,4 +1,4 @@
-//! export TRACK OUT: writes a track and what stands beside it as plain numbers, for tools/photo/places.py. TRACK is without `.track`.
+//! export TRACK OUT: writes a track and what stands beside it as plain numbers, for tools/photo/build. TRACK is without `.track`.
 //!
 //! ground.bin    for each m along the lap, and each half m from 60 m to the right to 60 m to the left, four f32: x, y, z and the
 //!               kind of surface as in `SurfaceKind`

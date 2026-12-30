@@ -335,7 +335,7 @@ def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces
         if own:
             layers.append(f"{one.folder / 'kit.images'}:{','.join(str(sheet - OWN) for sheet in own)}")
         kinds += [(name, i) for i in mine]
-    triangles = {i: [len(one[2]) // 3 if one else 0 for one in shapes[names[i]]] for i in used}
+    triangles = {i: [one[2].size // 3 if one else 0 for one in shapes[names[i]]] for i in used}
     lines = [f"{'group':<14}{'places':>8}{'shapes':>8}{'sheets':>8}{'triangles of its shapes, near, middle, far':>46}{'all places, near':>18}"]
     for group, rows in placed.items():
         mine, count = np.unique(rows[:, 0].astype(int), return_counts=True)

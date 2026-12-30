@@ -20,9 +20,10 @@ COARSE = (0, 9, 18)  # of hedges, hay and wheat
 HALF = SIDE // 2
 LONG = 12.0  # m of a hedge, and of its picture, which is 3 m high
 # For each look: how high, how deep, how even its top is, and how many of its sprays stand out.
-LOOKS = {"a": (1.75, 1.3, 0.07, 0.10), "b": (2.15, 1.9, 0.27, 0.34), "c": (2.15, 1.9, 0.30, 0.38)}
-# b and c are as high at their ends, so that they go on in each other.
-WAVES = {"a": ((1, 0.6, 0.4), (3, 0.4, 2.0), (7, 0.3, 1.0)), "b": ((1, 1.0, 2.2), (2, 0.5, 0.3), (5, 0.3, 1.9)), "c": ((1, 0.8, 5.0), (3, 0.6, 1.0), (4, 0.35, 4.0))}
+LOOKS = {"b": (2.05, 1.9, 0.24, 0.34), "c": (2.05, 1.9, 0.27, 0.38)}
+# Both are as high at their ends, so that they go on in each other. Its picture ends at 3 m, and no hedge reaches that.
+WAVES = {"b": ((1, 0.9, 2.2), (2, 0.5, 0.3), (5, 0.35, 1.9), (11, 0.22, 0.7), (17, 0.14, 2.6)), "c": ((1, 0.7, 5.0), (3, 0.6, 1.0), (4, 0.35, 4.0), (9, 0.24, 2.0), (19, 0.13, 0.4))}
+HIGHEST = 2.85
 
 light = lambda screen: np.where(screen <= 0.04045, screen / 12.92, ((screen + 0.055) / 1.055) ** 2.4)
 
@@ -116,7 +117,9 @@ class Fields(Solids):
         q = x / LONG * 2 * np.pi
         wave = sum(much * np.sin(n * q + at) for n, much, at in WAVES[look])
         start = sum(much * np.sin(n * np.pi + at) for n, much, at in WAVES[look])
-        return tall * (1 + uneven * (wave - start)), deep * (1 + 0.6 * uneven * np.sin(3 * q + 0.5))
+        high, bend = tall * (1 + uneven * (wave - start)), HIGHEST - 0.7
+        high = np.where(high > bend, bend + 0.7 * np.tanh((high - bend) / 0.7), high)
+        return high, deep * (1 + 0.6 * uneven * np.sin(3 * q + 0.5))
 
     def sprays(self, look, count, size, colour, out_by=0.0):
         """Leaves all over its sides and top, a few standing out."""
@@ -165,7 +168,7 @@ class Fields(Solids):
                 c = [(a, y0, 0), (b, y0, 0), (b, y0, z0), (a, y0, z0), (b, y1, 3), (a, y1, 3)]
                 v = [(row + 1 - z / 3 * 0.99 - 0.005) / 4 for _, _, z in c]
                 uv = [(q, w) for q, w in zip((ua, ub, ub, ua, ub, ua), v)]
-                n = unit(np.array([(0, sign, 0.15)] * 2 + [(0, sign * 0.9, 0.5)] * 2 + [(0, sign * 0.5, 1)] * 2, float))
+                n = unit(np.array([(0, sign, 0.35)] * 2 + [(0, sign * 0.6, 0.8)] * 2 + [(0, sign * 0.15, 1)] * 2, float))
                 t = np.array([[0, 1, 2], [0, 2, 3], [3, 2, 4], [3, 4, 5]])
                 out.append(shape(c, uv, n, np.array([0.72, 0.72, 0.9, 0.9, 1, 1])[:, None], colour, sheet, 1, t if sign < 0 else t[:, ::-1]))
             tall = self.outline(look, np.array([a, b]))[0] * 0.72
@@ -222,7 +225,7 @@ class Fields(Solids):
             distant = together(plain + self.sprays(look, 34, 0.85, colour * 0.95) + self.sprays(look, 26, 1.0, colour, 0.22) + self.ends(look, 8, 0.8, colour * 0.92))
             for slope in COARSE:
                 kinds[f"hedge_{look}_{slope}"] = [leaning(one, slope) for one in (fine, middle, distant)]
-            if look != "c":
+            if look == "b":
                 kinds["hedge_far_" + look] = [together(self.body(look, far, (1.08, 1.08, 1.08), 2, 2 * LONG, 2))] * 3
         return kinds
 

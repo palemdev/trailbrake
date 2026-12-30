@@ -50,20 +50,21 @@ def on_slope(land, shore, name, s, out, z, turn=0.0, size=1.0):
 
 def place(land):
     shore, rows, rng = Shore(land), [], land.rng
-    top = float(np.median(land.height(shore.at(np.linspace(20, shore.long - 20, 40), -1.0))))
+    # The land falls by some cm along the shore, and the slope with it.
+    top_at = lambda s: float(land.height(shore.at([np.clip(s, 1, shore.long - 1)], [-3.2]))[0])
     # The slope, its two ends, and rocks over these.
     count = int(shore.long // LONG)
     begin = (shore.long - count * LONG) / 2
     for i in range(count):
         name = "slope_left" if i == 0 else "slope_right" if i == count - 1 else "slope_" + "abc"[(i * 2 + i // 3) % 3]
-        rows.append(on_slope(land, shore, name, begin + (i + 0.5) * LONG, 0.0, top))
+        rows.append(on_slope(land, shore, name, begin + (i + 0.5) * LONG, 0.0, top_at(begin + (i + 0.5) * LONG)))
     for s, way in ((begin + 1.0, 1), (shore.long - begin - 1.0, -1)):
-        for i, (along, out, z) in enumerate(((0.0, -0.8, top - 0.35), (0.6, 2.4, 0.75), (0.0, 5.2, 0.2), (-3.0, 0.6, 0.85), (-2.6, 3.6, 0.2))):
+        for i, (along, out, z) in enumerate(((0.0, -0.8, 1.05), (0.6, 2.4, 0.75), (0.0, 5.2, 0.2), (-3.0, 0.6, 0.85), (-2.6, 3.6, 0.2))):
             rows.append(on_slope(land, shore, "rocks_" + "ab"[i % 2], s + way * along, out, z, rng.uniform(0, 6.28), rng.uniform(0.85, 1.15)))
     # Groynes go down it.
     groynes = np.linspace(0.18, 0.82, 4) * shore.long
     for s in groynes:
-        rows += [on_slope(land, shore, "groyne", s, -2.0, top - 0.25), on_slope(land, shore, "groyne_wet", s, 3.0, 0.35), on_slope(land, shore, "groyne_wet", s, 8.0, -0.35)]
+        rows += [on_slope(land, shore, "groyne", s, -2.0, top_at(s) - 0.15), on_slope(land, shore, "groyne_wet", s, 3.0, 0.35), on_slope(land, shore, "groyne_wet", s, 8.0, -0.35)]
 
     # Huts where the track has its own.
     taken = []
@@ -107,9 +108,9 @@ def place(land):
     # What the sea has left near the edge, on the slope.
     for s in np.arange(4.0, shore.long - 4.0, 3.4):
         if free(s, 1.2) and rng.random() < 0.75:
-            rows.append(on_slope(land, shore, "wrack_" + "ab"[rng.integers(2)], s, 4.1 + rng.normal(0, 0.25), top - 0.66, rng.normal(0, 0.12)))
+            rows.append(on_slope(land, shore, "wrack_" + "ab"[rng.integers(2)], s, 4.1 + rng.normal(0, 0.12), top_at(s) - 0.67, rng.normal(0, 0.12)))
     for i, s in enumerate(np.array([0.10, 0.31, 0.47, 0.66, 0.90]) * shore.long):
-        rows.append(land.rows(land.kind("beach/driftwood_" + "ab"[i % 2]), shore.at([s], [-1.6]), 1.0, 0.02, shore.turn + rng.uniform(-0.5, 0.5)))
+        rows.append(land.rows(land.kind("beach/driftwood_" + "ab"[i % 2]), shore.at([s], [-3.6]), 1.0, 0.02, shore.turn + rng.uniform(-0.5, 0.5)))
 
     # Low dunes in the gaps between the huts, and grass there, before their platforms and behind them.
     clear = lambda xy, away: not len(built) or np.hypot(*(built - xy).T).min() > away

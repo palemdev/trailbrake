@@ -251,34 +251,33 @@ class Beach(Solids):
         return self.mound(wide, deep, high, self.sand_sheet, self.sand, 5, 18, 1.5, 0.07, SAND_WIDE)
 
     def slope(self, fine, number, end=0):
-        """10 m of the shore: from the edge of the level land, at y = 0, down below the water 1.4 m lower. The ends of all are alike, so that they meet.
+        """10 m of the shore: over the edge of the level land, at y = 0, down below the water 1.4 m lower. A low
+        berm hides the stone edge of the track's quay there, 0.9 m wide and 16 cm high. The ends of all are alike, so that they meet.
         With `end`, 1 or -1, the beach ends on that side: it falls away there, below rocks."""
         self.k.dice(100 + number)
-        nx, ny, long, deep = 10, 10, 10.0, 9.0
-        # A narrow berm, then an even fall that ends more gently.
-        rise = np.interp(np.linspace(0, 1, ny + 1), [0, 0.12, 0.8, 1], [0.0, -0.04, -1.42, -1.75])
-        x, y = np.meshgrid(np.linspace(-long / 2, long / 2, nx + 1), np.linspace(0, deep, ny + 1), indexing="ij")
-        inside = np.sin(np.linspace(0, np.pi, nx + 1))[:, None] * np.sin(np.linspace(0, np.pi, ny + 1))[None]
+        nx, long = 10, 10.0
+        out = np.array([-3.0, -1.9, -1.0, 0.05, 1.2, 2.4, 3.6, 4.8, 6.0, 7.2, 9.0])
+        rise = np.interp(out, [-3.0, -1.9, -1.0, 0.05, 1.2, 7.2, 9.0], [-0.03, 0.08, 0.23, 0.24, 0.05, -1.42, -1.75])
+        ny = len(out) - 1
+        x, y = np.meshgrid(np.linspace(-long / 2, long / 2, nx + 1), out, indexing="ij")
+        inside = np.sin(np.linspace(0, np.pi, nx + 1))[:, None] * (out > 0.1)[None] * np.sin(np.linspace(0, np.pi, ny + 1))[None]
         z = rise[None] + inside * self.k.rng.normal(0, 0.05, x.shape)
         if end:
             gone = np.clip((x * end - 0.5) / 4.5, 0, 1)
-            z += gone ** 1.5 * (-1.85 - z)
-            y *= 1 - 0.35 * gone
-        # The first row reaches below the level land.
-        y[:, 0] -= 0.3
-        z[:, 0] -= 0.02
+            z += gone ** 1.5 * (-1.85 - z) * (y > 0.1)
+            y = np.where(y > 0, y * (1 - 0.35 * gone), y)
         # How damp it is, with an edge that wanders.
         wander = inside * self.k.rng.normal(0, 0.14, x.shape)
         damp = np.clip((-0.55 - z + wander) / 0.45, 0, 1)[..., None]
         colour = np.array(self.sand) * (1 - damp) + np.array(self.k.colour("sand_wet")) * damp
         if not fine:
-            x, y, z, colour = (a[::2, ::2] for a in (x, y, z, colour))
+            x, y, z, colour = (a[::2][:, [0, 2, 3, 4, 7, 9, 10]] for a in (x, y, z, colour))
         n = x.shape[1]
         place = np.stack([x, y, z], -1)
         normal = unit(np.cross(np.gradient(place, axis=0), np.gradient(place, axis=1)))
         i, j = (a.ravel() for a in np.meshgrid(np.arange(x.shape[0] - 1), np.arange(n - 1), indexing="ij"))
         a, b, c, d = i * n + j, (i + 1) * n + j, (i + 1) * n + j + 1, i * n + j + 1
-        uv = np.stack([x + long / 2, y + 0.3], -1) / SAND_WIDE
+        uv = np.stack([x + long / 2, y + 3.0], -1) / SAND_WIDE
         return [shape(place.reshape(-1, 3), uv.reshape(-1, 2), normal.reshape(-1, 3), 0.95, colour.reshape(-1, 3), self.sand_sheet, 1, np.concatenate([np.column_stack([a, b, c]), np.column_stack([a, c, d])]))]
 
     def rocks(self, fine, number):

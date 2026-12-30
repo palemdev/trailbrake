@@ -21,8 +21,8 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 
 - **`--only` builds just your groups,** in 3 to 5 s. Other groups' places are missing then, but the land is the same. `--only example,grass` adds the lawn.
 - **WORK (the third) is shared by all agents,** and OUT (the fourth) is your own. A kit is made anew only if its script, the parts of `lib` that it uses, or its scans have changed. So nobody makes the trees again, which take a minute.
-- **OUT** gets the three files for the game, `report.txt` with your triangles, sheets and places, and `map.png`, on which each group has a colour.
-- **To see it,** copy a game's `content` folder to one of your own, put OUT's three `plants.*` files into its `photo/TRACK` and draw with `tools/offscreen --beside GAME --content FOLDER ...` and `SDL_AUDIO_DRIVER=dummy`. The coordinating thread says which game. `game --help` has the options.
+- **OUT** gets the files for the game, `report.txt` with your triangles, sheets and places, and `map.png`, on which each group has a colour.
+- **To see it,** copy a game's `content` folder to one of your own, put OUT's three `plants.*` files into its `photo/TRACK` and `surfaces.images` into its `photo`, and draw with `tools/offscreen --beside GAME --content FOLDER ...` and `SDL_AUDIO_DRIVER=dummy`. The game is in `~/.cache/trailbrake/photo-tracks/game`, and its README has the commands. As long as that README doesn't say that it reads `surfaces.images`, build with `--surfaces-inside`, which puts them into `plants.images`.
 
 ## A kit
 
@@ -34,9 +34,24 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 - **Chance** is `k.rng`, after `k.dice(NUMBER)`. Never take other chance or the time, or a build differs from the last one.
 - **`fine`:** the middle shape should have a quarter of the triangles or fewer. Only something as simple as the bench can't save that much.
 
-**Shared surfaces first.** `k.surface("rust")` is one of [surfaces.txt](surfaces.txt), and costs no sheet. `~/.cache/trailbrake/photo-tracks/surfaces/overview.jpg` shows them all. Its size on a wall is right by itself. Its colour is `k.colour("rust")`, or a paint of [colours.txt](colours.txt), to which all keep: `k.colour("NAME", 0.8)` is a fifth darker. The track's `land.py` needs `SURFACES = True`, as the two new ones have.
+**Shared surfaces first.** `k.surface("rust")` is one of [surfaces.txt](surfaces.txt), and costs no sheet. `surfaces.jpg` in WORK shows them all. Its size on a wall is right by itself. Its colour is `k.colour("rust")`, or a paint of [colours.txt](colours.txt), to which all keep: `k.colour("NAME", 0.8)` is a fifth darker. The track's `land.py` needs `SURFACES = True`, as the two new ones have.
 
-**Sheets of your own,** 3 at most: `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `k.scan(...)` for what a model of Poly Haven has on it, or `k.add_sheet(pixels, alpha)`. There the colour `(1, 1, 1)` leaves the scan as it is. New scans go to `~/.cache/trailbrake/photo-tracks/scans/NAME`, and each file with its address and SHA-256 into your list of sources.
+**Sheets of your own** are few, since a track can have 128, and 60 of them are ground and shared surfaces. The build refuses a kit that uses more than this:
+
+| Kits | Sheets |
+|---|---|
+| `trees` | 20 |
+| `grass` | 2 |
+| `people` | 4 |
+| `barriers` | 2 |
+| `stands` | 3 |
+| `service` | 3 |
+| `paddock` | 2 |
+| `windows` | 4 |
+| `boats` | 4 |
+| any other | 2 |
+
+They come from `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `k.scan(...)` for what a model of Poly Haven has on it, or `k.add_sheet(pixels, alpha)`. There the colour `(1, 1, 1)` leaves the scan as it is. New scans go to `~/.cache/trailbrake/photo-tracks/scans/NAME`, and each file with its address, SHA-256 and licence into `tools/photo/sources/NAME.txt`, your group's own list.
 
 ## Places
 
@@ -59,6 +74,8 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 - **`clear(land)`,** if your file has it, keeps plants of the land's plan away: `land.keep_free(xy, reach)`.
 - **Forest, lawn and the like** are in `lib/planting.py`. `places/falkenbruch/sites.py` shows places with many things.
 
+**In place of the track's own.** `REPLACES` in the track's `land.py` names what the groups `people`, `barriers` and `stands` bring anew. Once such a group places something, the game no longer draws the track's own ones. `--only` counts just the groups that it builds. What a car hits stays as it is, so new barriers belong exactly where the old ones are.
+
 ## What the build refuses
 
 It names the group, the shape and the place. Move the thing, and never work around it.
@@ -66,7 +83,7 @@ It names the group, the shape and the place. Move the thing, and never work arou
 - **Before a wall:** anything more than 20 cm high, up to 4.5 m, where a car may get to. Grass on grass may be 70 cm high. Leaves may reach 30 cm through a wall's face, and solid things 12 cm.
 - **Inside a building** of the track's own scene. It doesn't know the houses that kits make.
 - **Before a camera beside the track:** what hides cars from it over more than 8 m of the lap.
-- **Too much for the game:** 128 sheets, 512 shapes, 200,000 places, 60 MB of shapes, or 33,000 triangles in one shape.
+- **Too much:** more sheets than your budget, or for the game more than 128 sheets, 512 shapes, 200,000 places, 60 MB of shapes, or 33,000 triangles in one shape.
 
 It doesn't see things inside each other, or in the air. Look at pictures.
 

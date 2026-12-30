@@ -254,7 +254,8 @@ class Yard(Solids):
             np.add.at(n, t[:, i], flat)
         out = [shape(c, np.zeros((len(c), 2)), unit(n), sees, colour, sheet, 1, t)]
         if two:
-            out.append(shape(c, np.zeros((len(c), 2)), -unit(n), sees * 0.8, colour, sheet, 1, t[:, ::-1]))
+            # A little behind it, since the game draws both sides of a face.
+            out.append(shape(c - 0.015 * unit(n), np.zeros((len(c), 2)), -unit(n), sees * 0.8, colour, sheet, 1, t[:, ::-1]))
         return out
 
     def lathe(self, centre, way, keys, sides, sheet, colour):

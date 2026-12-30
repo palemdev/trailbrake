@@ -83,7 +83,7 @@ English only, as the game is.
 - **Letters:** Noto Sans, from our own server. The build keeps only the letters of European languages, 20 kB for each weight, and `licences.txt` has the licence of the fonts.
 - **Not:** a wall of equal boxes, invented quotes or numbers of players, stock photos, real makes of cars, or "triple A".
 
-The start page is about 5.3 MB, and 3.9 MB of that are the film at the top. From 1,400 px of width on, or 900 px on a sharp screen, that film comes in 2560x1440 and has 7 MB. The features' films are in 1920x1080 where the game was filmed so large. They add 91 MB, which only those get who choose them.
+The start page is about 5.3 MB, and 3.9 MB of that are the film at the top. From 1,400 px of width on, or 900 px on a sharp screen, that film comes in 2560x1440 and has 7 MB. The features' films are in 1920x1080 where the game was filmed so large. They add 85 MB, which only those get who choose them.
 
 The films are made of races and scripted drives that the game filmed by itself with `--film`. The one at the top has the graphics switched off by `F1` to `F8`. The one of VR shows the pictures of both eyes, from a headset that is made up and turns by a plan, as in `backend/tests/vr_runtime.c`. The game's display is a layer of its own there, so the film doesn't have it.
 

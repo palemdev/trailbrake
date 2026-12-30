@@ -22,7 +22,7 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 - **`--only` builds just your groups,** in 3 to 5 s. Other groups' places are missing then, but the land is the same. `--only example,grass` adds the lawn.
 - **WORK (the third) is shared by all agents,** and OUT (the fourth) is your own. A kit is made anew only if its script, the parts of `lib` that it uses, or its scans have changed. So nobody makes the trees again, which take a minute.
 - **OUT** gets the files for the game, `report.txt` with your triangles, sheets and places, and `map.png`, on which each group has a colour.
-- **To see it,** copy a game's `content` folder to one of your own, put OUT's three `plants.*` files into its `photo/TRACK` and `surfaces.images` into its `photo`, and draw with `tools/offscreen --beside GAME --content FOLDER ...` and `SDL_AUDIO_DRIVER=dummy`. The coordinating thread says which game. `game --help` has the options. As long as its README doesn't say that it reads `surfaces.images`, build with `--surfaces-inside`, which puts them into `plants.images`.
+- **To see it,** copy a game's `content` folder to one of your own, put OUT's three `plants.*` files into its `photo/TRACK` and `surfaces.images` into its `photo`, and draw with `tools/offscreen --beside GAME --content FOLDER ...` and `SDL_AUDIO_DRIVER=dummy`. The game is in `~/.cache/trailbrake/photo-tracks/game`, and its README has the commands. As long as that README doesn't say that it reads `surfaces.images`, build with `--surfaces-inside`, which puts them into `plants.images`.
 
 ## A kit
 
@@ -47,7 +47,8 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 | `stands` | 3 |
 | `service` | 3 |
 | `paddock` | 2 |
-| `windows`, `boats` | 4 |
+| `windows` | 4 |
+| `boats` | 4 |
 | any other | 2 |
 
 They come from `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `k.scan(...)` for what a model of Poly Haven has on it, or `k.add_sheet(pixels, alpha)`. There the colour `(1, 1, 1)` leaves the scan as it is. New scans go to `~/.cache/trailbrake/photo-tracks/scans/NAME`, and each file with its address, SHA-256 and licence into `tools/photo/sources/NAME.txt`, your group's own list.

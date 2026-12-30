@@ -7,6 +7,9 @@ FROM, TO = 2740, 2965
 LONG = 10.0  # of a piece of the slope
 PROMENADE = 3.8  # m behind the wall that are paved, with the benches and bins of places/moewenkai/street.py. The sand begins there.
 CLOTHS = ("blue", "red", "green")
+# Its huts have their platforms with them. The colours are those of `huts` in game/scenery/src/all/yards.rs.
+STANDS_IN = {"beach/hut_*": "beach"}
+PAINTS = {"blue": (0.16, 0.40, 0.56), "red": (0.70, 0.20, 0.15), "yellow": (0.76, 0.58, 0.16), "green": (0.20, 0.50, 0.38), "rose": (0.76, 0.42, 0.40), "white": (0.72, 0.72, 0.68)}
 
 
 class Shore:
@@ -30,17 +33,12 @@ class Shore:
 
 
 def huts_of(land):
-    """The fronts of the track's own huts, as the game draws them: the middle, how high their floor is, and how each is turned.
-    They are walls 2.2 m wide and 2.3 m high that look to the track."""
-    f = land.upright
-    middle, long = (f[:, :2] + f[:, 2:4]) / 2, np.hypot(*(f[:, 2:4] - f[:, :2]).T)
-    _, at, is_left = land.past_walls(middle)
-    to_track = ((land.middle[at] - middle) * f[:, 6:8]).sum(1) > 0
-    good = is_left & (at > FROM) & (at < TO) & (np.abs(long - 2.2) < 0.02) & (np.abs(f[:, 5] - f[:, 4] - 2.3) < 0.02) & to_track
-    rows = np.column_stack([middle, f[:, 4], np.arctan2(f[:, 6], -f[:, 7]), at])[good]
-    _, first = np.unique(np.round(rows[:, :2], 1), axis=0, return_index=True)
-    rows = rows[first]
-    return rows[np.argsort((rows[:, :2] - land.middle[FROM]) @ (land.middle[TO] - land.middle[FROM]))]
+    """The track's own huts along the shore: x, y and height of the foot of each front, its turn, and the paint nearest to its own."""
+    old = land.old("beach")
+    old = old[old.kind == "hut"]
+    names = list(PAINTS)
+    near = np.linalg.norm(old.colour[:, None] - np.array([PAINTS[name] for name in names]), axis=2).argmin(1)
+    return [(*one.foot, one.turn, names[i]) for one, i in zip(old, near)]
 
 
 def on_slope(land, shore, name, s, out, z, turn=0.0, size=1.0):
@@ -68,14 +66,10 @@ def place(land):
         rows += [on_slope(land, shore, "groyne", s, -2.0, top - 0.25), on_slope(land, shore, "groyne_wet", s, 3.0, 0.35), on_slope(land, shore, "groyne_wet", s, 8.0, -0.35)]
 
     # Huts where the track has its own.
-    paints, last = ("blue", "yellow", "red", "green", "white", "rose"), -1
     taken = []
-    for x, y, floor, turn, _ in huts_of(land):
+    for x, y, floor, turn, paint in huts_of(land):
         away = np.array([-np.sin(turn), np.cos(turn)])
-        # Never two of a colour beside each other.
-        last = (last + 1 + rng.integers(5)) % 6
-        paint = paints[last]
-        word = "open" if last < 3 and rng.random() < 0.25 else "plain" if rng.random() < 0.35 else "striped"
+        word = "open" if paint in ("blue", "red", "yellow") and rng.random() < 0.25 else "plain" if rng.random() < 0.35 else "striped"
         # The shape begins at the front of its platform, 1.4 m before the hut and 30 cm lower.
         foot = np.array([x, y]) - away * 1.4
         row = land.rows(land.kind(f"beach/hut_{paint}_{word}"), foot[None], 1.0, 0.0, turn, (0.92, 1.05))

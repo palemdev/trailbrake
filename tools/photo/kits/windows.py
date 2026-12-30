@@ -570,7 +570,7 @@ class Windows(Solids):
                 x0, x1 = -w / 2 + w * i / across, -w / 2 + w * (i + 1) / across
                 made.append(self.card(wood, cell, x0, x1, 0, h, back, tone, sees=0.75))
             if light:
-                made.append(self.card(town, 9, -w / 2, w / 2, h + 0.06, top, back, part=(0.05, 0.55, 0.95, 0.80), sees=0.7))
+                made.append(self.card(town, 12, -w / 2, w / 2, h + 0.06, top, back, part=(0.05, 0.55, 0.95, 0.80), sees=0.7))
             if level == FAR:
                 made.insert(0, self.face([(-w / 2 - wide, -0.03, 0), (w / 2 + wide, -0.03, 0), (w / 2 + wide, -0.03, top + wide), (-w / 2 - wide, -0.03, top + wide)], *stone, sees=0.75))
             else:

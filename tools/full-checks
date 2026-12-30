@@ -7,7 +7,8 @@
 #   tools/full-checks --dry-run    show which checks would run for this checkout, without running them
 #   tools/full-checks COMMAND...   run only this command, such as tools/publish, while nobody else runs the checks
 #
-# Fails fast if ci.sh fails (without running game/check.sh on a broken build); pass `--keep-going` to run both.
+# Fails fast inside ci.sh (--fail-fast=20, stopping long builds 20 s after the first step failure) and skips
+# game/check.sh on a broken build; pass `--keep-going` to run every step and both suites.
 # What the two said is in target/ci-all.txt and target/check-all.txt.
 set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
@@ -130,11 +131,13 @@ fi
 
 rm -f target/ci-all.txt target/check-all.txt
 if [ ${#ci_steps[@]} -gt 0 ]; then
+    ci_flags=()
+    [ "$keep_going" = 1 ] || ci_flags=(--fail-fast=20)
     SECONDS=0
     if [ "${ci_steps[0]}" = ALL ]; then
-        ./ci.sh > target/ci-all.txt 2>&1 9>&- || failed=1
+        ./ci.sh "${ci_flags[@]}" > target/ci-all.txt 2>&1 9>&- || failed=1
     else
-        ./ci.sh "${ci_steps[@]}" > target/ci-all.txt 2>&1 9>&- || failed=1
+        ./ci.sh "${ci_flags[@]}" "${ci_steps[@]}" > target/ci-all.txt 2>&1 9>&- || failed=1
     fi
     echo "ci.sh $([ $failed = 0 ] && echo passes || echo FAILED) after $SECONDS s"
 fi

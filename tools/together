@@ -1,7 +1,8 @@
 #!/usr/bin/python3 -I
 """Runs steps side by side, as far as they allow it and this computer has room, and fails if one of them does.
 
-    tools/together FOLDER COMMAND... < LIST
+    tools/together [--fail-fast[=SECONDS]] FOLDER COMMAND... < LIST
+    tools/together --test
 
 COMMAND gets the name of a step as its last word and does it. Each line of LIST is a step:
 
@@ -11,13 +12,17 @@ It uses about so many threads and so much memory, and needs what the steps in AF
 that measures speed or time, which runs with nothing beside it. Steps start in the
 list's order as soon as they can, and none before an earlier one that only waits for room, so the long ones come first.
 
-What a step says goes to FOLDER/NAME.txt. Its last line is shown once it is done, and all of it if it fails. A failure stops
-nothing but the steps after it, so that one run shows all that is wrong.
+What a step says goes to FOLDER/NAME.txt. Its last line is shown once it is done, and all of it if it fails. By default,
+a failure stops nothing but the steps after it, so that one run shows all that is wrong. With `--fail-fast` (or
+`--fail-fast=SECONDS`, default 0), no new steps start after the first failure, and any still-running steps are stopped
+once SECONDS have passed so fast co-failing steps can still finish while long builds stop early.
 """
+import math
 import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -53,8 +58,18 @@ class Step:
 
     def stop(self):
         if self.process and self.process.poll() is None:
-            os.killpg(self.process.pid, signal.SIGTERM)
-            self.process.wait()
+            try:
+                os.killpg(self.process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(self.process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                self.process.wait()
 
 
 def fits(step, running):
@@ -64,22 +79,24 @@ def fits(step, running):
             and sum(other.memory for other in running) + step.memory <= MB)
 
 
-def go(steps, folder, command):
+def go(steps, folder, command, fail_fast=None):
     waiting, running, passed, bad = list(steps), [], set(), []
+    first_fail_at = None
     try:
         while waiting or running:
-            for step in list(waiting):
-                if any(name in bad for name in step.after):
-                    waiting.remove(step)
-                    bad.append(step.name)
-                    print(f"  skipped {step.name:12} it needs {', '.join(name for name in step.after if name in bad)}", flush=True)
-                elif passed.issuperset(step.after):
-                    # Else small ones would slip in before a large one for as long as there are any.
-                    if not fits(step, running):
-                        break
-                    waiting.remove(step)
-                    step.start(folder, command)
-                    running.append(step)
+            if fail_fast is None or first_fail_at is None:
+                for step in list(waiting):
+                    if any(name in bad for name in step.after):
+                        waiting.remove(step)
+                        bad.append(step.name)
+                        print(f"  skipped {step.name:12} it needs {', '.join(name for name in step.after if name in bad)}", flush=True)
+                    elif passed.issuperset(step.after):
+                        # Else small ones would slip in before a large one for as long as there are any.
+                        if not fits(step, running):
+                            break
+                        waiting.remove(step)
+                        step.start(folder, command)
+                        running.append(step)
             for step in list(running):
                 if not step.is_over():
                     continue
@@ -91,8 +108,22 @@ def go(steps, folder, command):
                     print(f"  ok      {step.name:12} {took:4.0f} s, {step.work:4.0f} s of work  {lines[-1].strip() if lines else ''}", flush=True)
                 else:
                     bad.append(step.name)
+                    if first_fail_at is None:
+                        first_fail_at = time.monotonic()
                     print(*(f"          {line}" for line in lines), sep="\n")
                     print(f"  FAILED  {step.name:12} {took:4.0f} s, {step.work:4.0f} s of work  it ended with {step.process.returncode}", flush=True)
+            if fail_fast is not None and first_fail_at is not None:
+                if running and (time.monotonic() - first_fail_at) >= fail_fast:
+                    for step in list(running):
+                        took = time.monotonic() - step.began
+                        step.stop()
+                        running.remove(step)
+                        print(f"  stopped {step.name:12} {took:4.0f} s  fail-fast after {', '.join(bad)}", flush=True)
+                if not running:
+                    if waiting:
+                        print(f"  stopped {len(waiting)} waiting step(s) (fail-fast after {', '.join(bad)})", flush=True)
+                        waiting.clear()
+                    break
             time.sleep(0.05)
     finally:
         for step in running:
@@ -100,10 +131,93 @@ def go(steps, folder, command):
     return bad
 
 
+def parse_fail_fast(arg):
+    if arg == "--fail-fast":
+        return 0.0
+    raw = arg.split("=", 1)[1]
+    try:
+        value = float(raw)
+    except ValueError:
+        sys.exit(f"together: invalid --fail-fast value: {raw!r}")
+    if not math.isfinite(value) or value < 0:
+        sys.exit(f"together: --fail-fast seconds must be >= 0, got {raw!r}")
+    return value
+
+
+def self_test():
+    """Unit tests for keep-going, --fail-fast=0 immediate stop, --fail-fast grace window, and clean passing runs."""
+    with tempfile.TemporaryDirectory(prefix="together-test-") as tmp:
+        root = Path(tmp)
+        runner = root / "step.sh"
+        runner.write_text(
+            "#!/bin/bash\n"
+            "set -euo pipefail\n"
+            "name=${!#}\n"
+            "case $name in\n"
+            "  fast_fail) sleep 0.05; echo 'boom fast'; exit 1 ;;\n"
+            "  co_fail)   sleep 0.15; echo 'boom co'; exit 1 ;;\n"
+            "  fast_ok)   sleep 0.05; echo 'good fast'; exit 0 ;;\n"
+            "  slow_ok)   sleep 0.25; echo 'good slow'; exit 0 ;;\n"
+            "  long_job)  echo $$ > \"$1\"; sleep 30 ;;\n"
+            "  after_ok)  echo 'after ok'; exit 0 ;;\n"
+            "  after_bad) echo 'should not run'; exit 0 ;;\n"
+            "  *)         echo \"unknown step: $name\" >&2; exit 2 ;;\n"
+            "esac\n"
+        )
+        runner.chmod(0o755)
+        script = str(Path(__file__).resolve())
+
+        def run_case(name, flags, spec, extra=()):
+            t0 = time.monotonic()
+            res = subprocess.run(
+                [sys.executable, "-I", script, *flags, str(root / name), str(runner), *extra],
+                input=spec, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15,
+            )
+            return res.returncode, res.stdout, time.monotonic() - t0
+
+        # 1. Default keep-going: slow_ok still finishes after fast_fail, dependent step is skipped.
+        rc, out, _ = run_case("keep", [], "fast_fail 1 100\nslow_ok 1 100\nafter_bad 1 100 fast_fail\n")
+        assert rc != 0 and "FAILED  fast_fail" in out and "ok      slow_ok" in out and "skipped after_bad" in out, out
+
+        # 2. --fail-fast=0: kills long_job promptly and never runs waiting step.
+        pid_file = root / "long0.pid"
+        rc, out, dt = run_case("ff0", ["--fail-fast=0"], "fast_fail 1 100\nlong_job 1 100\nafter_ok 1 100 long_job\n", extra=(str(pid_file),))
+        assert rc != 0 and dt < 10.0, f"fail-fast=0 took {dt:.2f}s:\n{out}"
+        assert "FAILED  fast_fail" in out and "stopped long_job" in out and "stopped 1 waiting step(s)" in out, out
+        assert "after ok" not in out and not (root / "ff0/after_ok.txt").exists(), out
+        if pid_file.exists():
+            pid = int(pid_file.read_text().strip())
+            try:
+                os.kill(pid, 0)
+                assert False, f"long_job pid {pid} still alive after --fail-fast=0"
+            except ProcessLookupError:
+                pass
+
+        # 3. --fail-fast=1.5: co_fail (0.15s) finishes and is reported alongside fast_fail, while long_job is stopped.
+        pid_file2 = root / "long1.pid"
+        rc, out, dt = run_case("ffg", ["--fail-fast=1.5"], "fast_fail 1 100\nco_fail 1 100\nlong_job 1 100\n", extra=(str(pid_file2),))
+        assert rc != 0 and dt < 10.0, f"fail-fast=1.5 took {dt:.2f}s:\n{out}"
+        assert "FAILED  fast_fail" in out and "FAILED  co_fail" in out and "stopped long_job" in out, out
+        assert "FAILED: fast_fail, co_fail" in out, out
+
+        # 4. Passing run with --fail-fast=20 runs all steps normally.
+        rc, out, _ = run_case("pass", ["--fail-fast=20"], "fast_ok 1 100\nafter_ok 1 100 fast_ok\n")
+        assert rc == 0 and "ok      fast_ok" in out and "ok      after_ok" in out, out
+
+    print("together: self-tests ok")
+
+
 def main():
-    if len(sys.argv) < 3:
+    args = sys.argv[1:]
+    if args == ["--test"]:
+        self_test()
+        return
+    fail_fast = None
+    while args and (args[0] == "--fail-fast" or args[0].startswith("--fail-fast=")):
+        fail_fast = parse_fail_fast(args.pop(0))
+    if len(args) < 2:
         sys.exit(__doc__)
-    folder, command = Path(sys.argv[1]), sys.argv[2:]
+    folder, command = Path(args[0]), args[1:]
     folder.mkdir(parents=True, exist_ok=True)
     steps = [Step(line) for line in sys.stdin if line.strip() and not line.startswith("#")]
     names = [step.name for step in steps]
@@ -117,7 +231,7 @@ def main():
             sys.exit(f"together: {step.name} needs more than {MB} MB")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     began = time.monotonic()
-    bad = go(steps, folder, command)
+    bad = go(steps, folder, command, fail_fast=fail_fast)
     print(f"{len(names)} steps in {time.monotonic() - began:.0f} s. {folder}/NAME.txt has what each one said.")
     if bad:
         sys.exit(f"FAILED: {', '.join(bad)}")

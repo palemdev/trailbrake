@@ -284,6 +284,8 @@ pub struct NewPhoto {
     /// Of `Images::Plants`.
     pub sheets: ImageFile,
     pub shapes: Vec<TreeShape>,
+    /// Of each shape: see `view::Kind::ends`.
+    pub ends: Vec<bool>,
     pub trees: Vec<view::Tree>,
     /// None of the other qualities' trees stay beside them.
     pub are_all: bool,
@@ -453,11 +455,20 @@ fn read_photo(folder: &str, file: &str, length: f64) -> Option<NewPhoto> {
         if (plants.length - length).abs() >= 0.5 {
             return Err(format!("plants.places: it is for a track of {:.1} m, and this one has {length:.1}", plants.length));
         }
-        let tree = |&photo::Plant { kind, foot, turn, size, brightness, is_flat }: &photo::Plant| {
+        // As low as a lawn, or else it would vanish before one's eyes.
+        let mut ends = vec![false; shapes.len()];
+        for plant in plants.plants.iter().filter(|plant| plant.ends) {
+            ends[plant.kind] = true;
+        }
+        let may_end = |(shape, &ends): (&TreeShape, &bool)| !ends || (shape.height <= view::LAWN && shape.shapes.iter().all(|one| !one.indices.is_empty()));
+        if !shapes.iter().zip(&ends).all(may_end) || plants.plants.iter().any(|plant| plant.ends != ends[plant.kind]) {
+            return Err(String::from("plants.places: what ends as a lawn isn't one with three shapes, or does so only in some places"));
+        }
+        let tree = |&photo::Plant { kind, foot, turn, size, brightness, is_flat, .. }: &photo::Plant| {
             let front = is_flat.then(|| vec3(turn.sin(), -turn.cos(), 0.0));
             view::Tree { kind, foot, turn, size, tint: [brightness; 3], front }
         };
-        Ok(NewPhoto { sheets, shapes, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, has_scans: plants.has_scans, map: plants.map, glazed: plants.glazed, left_out: plants.left_out | if plants.has_scans { scenery::Part::PLAIN } else { 0 }, length })
+        Ok(NewPhoto { sheets, shapes, ends, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, has_scans: plants.has_scans, map: plants.map, glazed: plants.glazed, left_out: plants.left_out | if plants.has_scans { scenery::Part::PLAIN } else { 0 }, length })
     };
     all().map_err(|error: String| complain(&format!("nothing for the best quality from {folder}/{error}"))).ok()
 }
@@ -527,6 +538,12 @@ mod tests {
         for (sheet, expected) in [(0, 7), (11, 7), (12, 9), (59, 9), (60, 7)] {
             assert!(two.sheets.blocks()[sheet * 48..(sheet + 1) * 48].iter().all(|byte| *byte == expected));
         }
+        // Nothing without three shapes ends as a lawn, or it would vanish from afar.
+        let path = format!("{content}/photo/one/plants.places");
+        let mut rows = std::fs::read(&path).unwrap();
+        rows[60..64].copy_from_slice(&2f32.to_le_bytes());
+        std::fs::write(&path, rows).unwrap();
+        assert!(read_photo(&images, "one.track", 1000.0).is_none());
         // A track without a folder has nothing of another one, and neither has one of the same name.
         assert!(read_photo(&images, "three.track", 1000.0).is_none() && read_photo(&images, "one.track", 2000.0).is_none());
         assert!(read_photo(&images, "damaged.track", 3000.0).is_none() && read_photo(&images, "full.track", 4000.0).is_none());

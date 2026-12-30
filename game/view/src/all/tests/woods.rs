@@ -11,8 +11,8 @@ const BUSH: Mesh = Mesh(70);
 /// A tree of 12 m and a bush of 1 m.
 fn woods(trees: &[(usize, Vec3)]) -> Woods {
     let kinds = vec![
-        Kind { meshes: [Some(NEAR), Some(MIDDLE), Some(FAR)], height: 12.0, reach: 3.0, least: 0.0 },
-        Kind { meshes: [Some(BUSH), Some(Mesh(71)), None], height: 1.0, reach: 1.0, least: 0.0 },
+        Kind { meshes: [Some(NEAR), Some(MIDDLE), Some(FAR)], height: 12.0, reach: 3.0, least: 0.0, ends: false },
+        Kind { meshes: [Some(BUSH), Some(Mesh(71)), None], height: 1.0, reach: 1.0, least: 0.0, ends: false },
     ];
     let tree = |&(kind, foot): &(usize, Vec3)| Tree { kind, foot, turn: 0.4, size: 1.0, tint: [0.9, 1.0, 1.1], front: None };
     Woods { kinds, trees: trees.iter().map(tree).collect(), photo: Default::default(), has_kits: false }
@@ -192,7 +192,7 @@ fn the_inside_of_a_forest_is_only_drawn_from_above() {
     let mut viewer = on_scenery();
     viewer.set_quality(Quality::Photo);
     let mut all = woods(&[]);
-    let inside = Kind { meshes: [None, None, Some(FAR)], height: 16.0, reach: 9.0, least: 0.0 };
+    let inside = Kind { meshes: [None, None, Some(FAR)], height: 16.0, reach: 9.0, least: 0.0, ends: false };
     all.add_photo(&[inside], &[Tree { kind: 0, foot: vec3(60.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3], front: None }], true);
     viewer.set_woods(all);
     let mut solid = |height: f64| {
@@ -211,7 +211,7 @@ fn the_inside_of_a_forest_is_only_drawn_from_above() {
 fn a_lawn_ends_far_away_and_slowly() {
     let mut viewer = on_scenery();
     viewer.set_quality(Quality::Photo);
-    let lawn = Kind { meshes: [Some(NEAR), Some(MIDDLE), None], height: 0.14, reach: 1.4, least: 0.0 };
+    let lawn = Kind { meshes: [Some(NEAR), Some(MIDDLE), None], height: 0.14, reach: 1.4, least: 0.0, ends: false };
     let mut solid = |ahead: f64| {
         let mut all = woods(&[]);
         all.add_photo(&[lawn], &[Tree { kind: 0, foot: vec3(ahead, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3], front: None }], true);
@@ -227,6 +227,32 @@ fn a_lawn_ends_far_away_and_slowly() {
     }
 }
 
+/// Its third shape takes over 15 m away without a gap, and gets thinner and ends just as the second one of another lawn.
+#[test]
+fn a_lawn_with_a_thinner_shape_ends_as_any_other() {
+    let mut viewer = on_scenery();
+    viewer.set_quality(Quality::Photo);
+    let mut shown = |last: Option<Mesh>, ahead: f64| {
+        let lawn = Kind { meshes: [Some(NEAR), Some(MIDDLE), last], height: 0.14, reach: 1.4, least: 0.0, ends: last.is_some() };
+        let mut all = woods(&[]);
+        all.add_photo(&[lawn], &[Tree { kind: 0, foot: vec3(ahead, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3], front: None }], true);
+        viewer.set_woods(all);
+        let picture = look(&mut viewer, &at_rest(), FRAME);
+        let solid = |mesh: Mesh| leaves(&picture).iter().filter(|draw| draw.mesh == mesh).map(|draw| draw.tint[3]).fold(0.0, f32::max);
+        [solid(MIDDLE), solid(FAR)]
+    };
+    let (mut thinner, mut both) = (0, 0);
+    for i in 10..180 {
+        let ahead = 0.5 * i as f64;
+        let ([usual, _], [middle, far]) = (shown(None, ahead), shown(Some(FAR), ahead));
+        assert!(if far > 0.0 && middle == 0.0 { far == usual } else { middle.max(far) >= usual }, "{ahead}: {usual} {middle} {far}");
+        thinner += (far > 0.0 && middle == 0.0) as usize;
+        both += (far > 0.0 && middle > 0.0) as usize;
+    }
+    assert!(both > 2 && thinner > 30, "{both} {thinner}");
+    assert!(shown(Some(FAR), 5.0)[1] == 0.0 && shown(Some(FAR), 90.0) == [0.0; 2]);
+}
+
 /// By its own height, a person would already be a rough shape 2.2 m away.
 #[test]
 fn small_solid_things_keep_their_near_shape_for_longer() {
@@ -234,7 +260,7 @@ fn small_solid_things_keep_their_near_shape_for_longer() {
     viewer.set_quality(Quality::Photo);
     let mut nearest = |least: f64, ahead: f64| {
         let mut all = woods(&[]);
-        let person = Kind { meshes: [Some(NEAR), Some(MIDDLE), Some(FAR)], height: 1.75, reach: 0.4, least };
+        let person = Kind { meshes: [Some(NEAR), Some(MIDDLE), Some(FAR)], height: 1.75, reach: 0.4, least, ends: false };
         all.add_photo(&[person], &[Tree { kind: 0, foot: vec3(ahead, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3], front: None }], true);
         viewer.set_woods(all);
         let picture = look(&mut viewer, &at_rest(), FRAME);
@@ -248,7 +274,7 @@ fn small_solid_things_keep_their_near_shape_for_longer() {
 /// round, or without a wall, all of it is the other way.
 #[test]
 fn a_window_is_only_there_from_before_its_wall() {
-    let window = Kind { meshes: [Some(NEAR), Some(NEAR), Some(NEAR)], height: 3.0, reach: 1.0, least: 0.0 };
+    let window = Kind { meshes: [Some(NEAR), Some(NEAR), Some(NEAR)], height: 3.0, reach: 1.0, least: 0.0, ends: false };
     let shown = |foot: Vec3, front: Option<Vec3>| {
         let mut viewer = on_scenery();
         viewer.set_quality(Quality::Photo);

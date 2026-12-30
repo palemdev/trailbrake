@@ -80,9 +80,9 @@ def place(land):
                 put(some[int(chance * len(some))], foot, turn, high / 2.07)
         elif kind == "gate" and wide > 2.4:
             put("hall_blue" if chance < 0.5 else "hall_grey", foot, turn, wide / 4.60)
-        elif kind == "gate":
+        elif kind in ("gate", "goods door"):
             put(f"gate_{paint or 'brown'}", foot, turn, high / 2.00)
-        elif kind != "window box":
+        elif kind not in ("window box", "light above a door"):  # our doors have their light
             unknown += 1
     if unknown:
         print(f"windows: {unknown} old ones of a kind that isn't known here")

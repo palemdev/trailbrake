@@ -1,6 +1,6 @@
 # The Rabenkamm and the Möwenkai like a photo
 
-Status: a plan of 2026-12-30, which the owner asked for. The owner answered all four questions of section 9 on that day, and asked for more agents and more assets, all made by ourselves. This version has both. Nothing of it is built. It continues [PHOTO-TRACK.md](PHOTO-TRACK.md), which made the first track, and stands on the branch `photo-tracks`, made from `photo-track-plan` at 62e8e9a0, whose look the owner approved. No independent reviewer has read it.
+Status: a plan of 2026-12-30, which the owner asked for. The owner answered all four questions of section 9 on that day, and asked for more agents and more assets, all made by ourselves. This version has both. Steps 1 and 2 are built, and section 10 says how it turned out. It is not in `main` yet. It continues [PHOTO-TRACK.md](PHOTO-TRACK.md), which made the first track, and stands on the branch `photo-tracks`, made from `photo-track-plan` at 62e8e9a0, whose look the owner approved.
 
 ## Overview
 
@@ -202,3 +202,20 @@ The owner took all four on 2026-12-30.
 | 4 | Are there assets of the owner's own? | **No.** There have to be more assets, all made by ourselves. |
 
 **The six target pictures** of step 1 were approved by the owner on 2026-12-30 ("Sure go ahead", to these four questions): the look of the Möwenkai, the look of the Rabenkamm, fewer trees on the Rabenkamm's ridge in Photo so that one sees the valley, and new things behind the walls of both tracks. With these changes to the pictures: brighter shade in the town, no plain flags that look like race flags, people on the squares, and more varied trees than the pictures have. The road stays as on the first track.
+
+## 10. As built
+
+All 30 groups are done, on the afternoon of 2026-12-30. [FORMATS.md](../tools/photo/FORMATS.md) has the files, and [README.md](../tools/photo/README.md) says how to add a thing.
+
+| | Rabenkamm | Möwenkai | Limit |
+|---|---|---|---|
+| Places | 78,699 | 23,220 | 200,000 |
+| Kinds of shapes | 451 | 478 | 512, raised by the owner that day |
+| Sheets | 114 | 109 | 128 |
+| Shapes on the disk | 52.8 MB | 38.2 MB | 60 MB, raised by the owner that day |
+| Images on the disk | 92.3 MB | 85.3 MB | |
+
+- **The download grows.** Compressed, the Rabenkamm takes about 70 MB, the Möwenkai 50 and the surfaces that both share 57. With the first track's files, the zip for Windows would have about 280 MB instead of 106. The limit of 120 MB needs the owner's answer before the merge.
+- **Braking boards** must be as easy to see as at High. `lib/boards.py` finds them in the track, and people, tall grass and meadows keep out of the lines to them. Two on the Rabenkamm are still a little worse, by 6 points at 1175 m because of the lawn on a crest, and by 4 at 4020 m because of the rock. Six on the Möwenkai are worse by about 1.
+- **Not done:** the first track gets none of the new barriers, stands, people or vehicles until the owner says so. A small spot at the edge of a stand's roof on the Rabenkamm flickers.
+- **At the release,** two texts still say that Photo is for the first track: the page in [ITCH.md](ITCH.md) and `website/pages/index.html`.

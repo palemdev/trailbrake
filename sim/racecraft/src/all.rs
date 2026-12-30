@@ -84,9 +84,9 @@ const QUICK: (f64, f64) = (5.0, 15.0);
 const RACING_GAP: f64 = 1.0;
 const RACING_TIME: f64 = 0.12;
 const RACING_BRAKES: f64 = 0.80;
-const RACING_BRAKING_GAP: f64 = 1.1;
-const RACING_BRAKING_TIME: f64 = 0.17;
-const RACING_BRAKING_BRAKES: f64 = 0.70;
+const RACING_BRAKING_GAP: f64 = 1.5;
+const RACING_BRAKING_TIME: f64 = 0.20;
+const RACING_BRAKING_BRAKES: f64 = 0.65;
 /// Of `Form::follow_told`: what is left between two cars in m, what else in s, and the share of the brakes that it counts on.
 const TOLD_GAP: f64 = 0.7;
 const TOLD_TIME: f64 = 0.09;

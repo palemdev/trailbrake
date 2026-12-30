@@ -165,8 +165,9 @@ class Vineyard(Solids):
                 middle = at + wide / 2
                 # Some places in a course are filled with two thin stones, and hardly one is as high as its neighbour.
                 split, share, up, down = rng.random() < 0.36, rng.uniform(0.35, 0.65), *rng.uniform(-0.022, 0.016, 2)
-                if z + 0.55 * high < top(middle) and wide > 0.07 and not (hole and hole[0] - 0.05 < middle < hole[1] + 0.05):
-                    low_, high_ = z + down, min(z + high + up, top(middle) + 0.02)
+                if top(middle) - z > 0.09 and wide > 0.07 and not (hole and hole[0] - 0.05 < middle < hole[1] + 0.05):
+                    # The last course reaches up to the coping, also where that is higher.
+                    low_, high_ = z + down, top(middle) + 0.025 if top(middle) - z - high < 0.10 else z + high + up
                     if split and high > 0.12 and detail:
                         rows += [(at, at + wide, low_, low_ + share * (high_ - low_)), (at + rng.uniform(-0.03, 0.03), at + wide, low_ + share * (high_ - low_), high_)]
                     else:
@@ -220,7 +221,7 @@ class Vineyard(Solids):
                 a, b = (a, hole[0]) if a < hole[0] else (hole[1], b)
                 if b <= a or b - a > 2:
                     continue
-            za, zb = top(np.array([a, b])) - 0.04
+            za, zb = top(np.array([a, b])) + 0.01
             y = lambda q, z: face(np.array(q), np.array(z)) + 0.035
             parts.append(self.face([(a, y(a, FOOT), FOOT), (b, y(b, FOOT), FOOT), (b, y(b, zb), zb), (a, y(a, za), za)], self.dry, self.stone * 0.55, sees=0.42))
         if coping:

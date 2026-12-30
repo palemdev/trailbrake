@@ -1,6 +1,6 @@
 # A track like a photo: the first two corners
 
-Status: a plan of 2026-12-29, which the owner asked for. The owner took the three decisions in section 9 that day, as recommended, and said to start. The four pictures of step 1 are drawn since the same day, and the owner approved the look that evening. Step 2 was ready that evening, and the owner then asked for the whole track overnight. It is there since the night to 2026-12-30, with all that stands beside it, on this branch only: see "The whole lap" in section 6. No independent reviewer has read the plan yet.
+Status: a plan of 2026-12-29, which the owner asked for. The owner took the three decisions in section 9 that day, as recommended, and said to start. The four pictures of step 1 are drawn since the same day, and the owner approved the look that evening. Step 2 was ready that evening, and the owner then asked for the whole track overnight. It is there since the night to 2026-12-30, with all that stands beside it: see "The whole lap" in section 6. The owner approved it on 2026-12-30 after driving it, and an independent agent reviewed it that day.
 
 ## Overview
 
@@ -94,7 +94,7 @@ I looked through the catalogues on 2026-12-29. [Poly Haven](https://polyhaven.co
 | Sky | At least 48 without any ground, and among them a series from one place, from sunrise to night | Measure the sun's height in the image itself: the times in the catalogue contradict the names |
 
 - **Bought libraries stay out.** The terms of Fab, where Megascans are, forbid to pass on the files by themselves, [by its own summary](https://www.fab.com/eula), and ours is a public repository.
-- **The packed files don't go into the repository** while this is a sample. It gets the lists with address and SHA-256 and the scripts, as today, and the results lie in a folder that Git ignores. A test version copies that folder too.
+- **The packed files don't go into the repository** while this is a sample. It gets the scripts, the list of the scans with address and SHA-256 (`tools/photo/scans.txt`) and the hashes of the results (`tools/photo/files.txt`). The results lie in a folder that Git ignores.
 - **The disk has 35 GB free.** The scans take a few GB: the pine alone 1 GB at medium size.
 
 **Memory on the card,** by calculation:
@@ -153,7 +153,7 @@ With twelve cars around, 5.5 ms are the limit, which still gives 144 images a se
 
 - **The new light costs about 0.8 ms** at 3440x1440 on the RTX 3080: 1.8 to 2.4 ms for an image, where the high quality takes at most 1.35 ms.
 - **The clouds stand elsewhere than in the target pictures.** Blender had the sky turned by half there, so its bright side was opposite the sun. In the game both are on the same side.
-- **`tools/photo/sky.py` and `tools/photo/plants`** make the files in `content/photo`, which stay out of the repository. Without them, the quality "Photo" shows the world of the high one.
+- **`tools/photo/sky.py` and `tools/photo/plants`** make the files in `content/photo`, which stay out of the repository. Without them, or if the graphics card refuses them, the game draws with the quality "high" and doesn't offer "Photo".
 - **The whole forest and all the grass were tried at once,** with pines where the broadleaf trees will stand: 3.9 to 4.6 ms for an image at the eight places on the road, with the road, ground and walls of today. The limit is 4.5.
   - Grass costs about 0.5 to 0.8 ms, as planned. Trees cost about 1.5 to 2 ms, where 0.7 was planned. So the rest has next to no room, unless trees get cheaper still.
   - The first try took 6.4 to 7.9 ms. Shadows from simpler shapes, flat trees deep in the forest, and leaving out those that nobody sees from the road (11,000 of 16,000) made the difference.
@@ -207,7 +207,9 @@ If the owner wants more, that is a plan of its own. What is known so far:
 
 - **The rest of the Falkenbruchring** can use the same surfaces, plants and rails. New are the road's picture, about 120 MB for the whole lap, and things of its own for each corner.
 - **Other hours:** the series of skies goes from sunrise to night, so the light can blend between images as it blends between numbers today. **Rain** needs grey skies and wet versions of the new surfaces.
-- **The download** has a limit of 50 MB and now takes 26 to 28. So "Photo" would be a second download that one takes if one wants it.
+- **The download** had a limit of 50 MB. The owner let it be raised on 2026-12-30, so "Photo" is in the one download that everybody gets: the zip for Windows takes 106 MB with it and 32 without. The limit is 120 MB now, and photo files for the other tracks need a new one.
+- **The files stay outside the repository.** `tools/photo/files --take FOLDER` keeps them in `~/.cache/trailbrake/photo-files` under their hashes, which `tools/photo/files.txt` has. The builds for Windows and Linux pack exactly those, and `tools/publish` stops if one is missing. A build on another PC goes without them, and that game doesn't offer the quality.
+- **Every quality loads them,** also Low, as one can change it while driving. On the owner's PC that took 0.2 s, 90 MB on the graphics card and at most 260 MB of memory more. Weak PCs aren't measured. Loading them only for "Photo" would save it.
 - **The other levels** could get some of it in a smaller size: the forest that closes the view, the road's picture and the new kerbs cost them little.
 
 ## 9. Decisions

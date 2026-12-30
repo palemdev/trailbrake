@@ -44,6 +44,8 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
 
 It runs all tests, builds the downloads of the game and of the server, uploads them, and posts the section to Discord. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if strangers can't download from the page. `tools/publish --local` only makes the zip files in `target/release`.
 
+It also stops if the files of the quality "Photo" aren't on the PC, which aren't in the repository: `tools/photo/files --check` says which. They are in `~/.cache/trailbrake/photo-files`, and a Mac needs a copy of that folder.
+
 `tools/publish --from-mac --approved COMMIT` does the same on a Mac, for as long as the Linux PC is away. Both are built by stock Rust then, and **nothing is proved**, so `docs/NEWS.md` has to say so, and that nobody has run that version on Windows. The parts:
 
 | Script | What it does |

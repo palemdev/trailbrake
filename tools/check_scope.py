@@ -17,6 +17,8 @@ from pathlib import Path
 DOC_FILES = {".gitignore"}
 # Files under docs/ that are read by build scripts (`tools/server/pack`).
 READ_DOC_FILES = {"docs/SERVER.md"}
+# Anything else under docs/ could be built, such as a package, and all of content/ goes out with the game.
+DOC_ENDINGS = (".md", ".svg", ".png", ".jpg")
 NON_CI_TOOL_FILES = {
     # Step `files`, which always runs, runs or tests these.
     "tools/check_packages.py",
@@ -83,9 +85,9 @@ GAME_UI_PREFIXES = (
 
 
 def is_doc(path):
-    if path in READ_DOC_FILES:
+    if path in READ_DOC_FILES or path.startswith("content/"):
         return False
-    return path in DOC_FILES or path.startswith("docs/") or path.endswith(".md")
+    return path in DOC_FILES or path.endswith(".md") or (path.startswith("docs/") and path.endswith(DOC_ENDINGS))
 
 
 def is_non_ci_tool(path):
@@ -259,6 +261,8 @@ def self_test():
         "LICENSE",
         ".gitattributes",
         "docs/SERVER.md",
+        "docs/lab/BUILD.bazel",
+        "content/README.md",
         "ci.sh",
         ".bazelrc",
         "game/new_unknown_crate/src/lib.rt",

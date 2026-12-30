@@ -9,6 +9,7 @@
 HEAD needs none if a commit passed as a whole, only documents changed since then, by tools/check_scope.py's word, and this
 PC is as it was. A pass with a smaller scope is never written down. If anything is in doubt, ci.sh runs.
 """
+import glob
 import hashlib
 import json
 import os
@@ -34,10 +35,16 @@ FOLDERS = {
     "Proton": (str(Path.home() / ".steam/steam/steamapps/common/Proton - Experimental/files"), set()),
     "programs in /usr/local": ("/usr/local", set()),
 }
+# Files that may be missing, and mostly are: Bazel's settings, and what Python finds before the system's packages.
+SETTINGS = {
+    "Bazel's own settings": ["/etc/bazel.bazelrc", str(Path.home() / ".bazelrc")],
+    "Python packages of the user": [str(Path.home() / ".local/lib/python3*/site-packages/*")],
+}
 PACKAGES = Path("/var/lib/pacman/local")
-PROGRAMS = ("bash", "bwrap", "clang", "g++", "gcc", "git", "glslc", "pkg-config", "python3", "rustc", "spirv-val", "sway")
+PROGRAMS = ("bash", "bwrap", "cc", "clang", "g++", "gcc", "git", "glslangValidator", "glslc", "ld", "pkg-config", "python3",
+            "rsvg-convert", "rustc", "spirv-val", "sway")
 VARIABLES = re.compile(
-    r"(CC|CXX|[A-Z]*FLAGS|HOME|LANG|LINK|TMPDIR|XDG_(CACHE|DATA)_HOME"
+    r"(CC|CXX|CROWD_VERSION|CPATH|C_INCLUDE_PATH|LIBRARY_PATH|COMPILER_PATH|GCC_EXEC_PREFIX|[A-Z]*FLAGS|HOME|LANG|LINK|TMPDIR|XDG_(CACHE|DATA)_HOME"
     r"|(ASAN|CARGO|LC|LD|LSAN|MADE|MESA|MODEL|PKG_CONFIG|RBUILD|RUSTUP|SDL|SIMRUN|STOCK|TB|TRACK|TRAILBRAKE|TSAN|UBSAN|VK|WINE|XR)_\w+"
     r"|(PYTHON|RUSTC?_?|WINE)[A-Z]*)")
 # Ignored files that a build or an editor makes. Any other could have helped a check to pass.
@@ -82,6 +89,8 @@ def folder_lines(root, left_out):
 
 def this_pc(top):
     """All that a pass depends on besides the commit: a name for each thing, and its hash."""
+    if "TRAILBRAKE_WINDOWS_TOOLCHAIN" in os.environ:
+        raise Doubt("TRAILBRAKE_WINDOWS_TOOLCHAIN names another toolchain, which isn't watched")
     if not PACKAGES.is_dir():
         raise Doubt("it can't tell which packages this system has")
     cpu = sorted(set(re.findall(r"^(?:model name|microcode)\s*:.*$", Path("/proc/cpuinfo").read_text(), re.M)))
@@ -102,6 +111,8 @@ def this_pc(top):
     }
     for name, (root, left_out) in FOLDERS.items():
         things[name] = folder_lines(root, left_out)
+    for name, patterns in SETTINGS.items():
+        things[name] = [stat_line(path) for pattern in patterns for path in sorted(glob.glob(pattern))]
     for name, value in os.environ.items():
         if VARIABLES.fullmatch(name):
             things[f"the variable {name}"] = [value]
@@ -197,7 +208,9 @@ def self_test():
     assert "steamapps/common/Proton - Experimental/files" in (TOP / "tools/windows/wine").read_text()
     for name in ("STOCK_FLAGS", "TB_FUZZ_ROUNDS", "CC", "CFLAGS", "LD_LIBRARY_PATH", "PYTHONPATH", "TRAILBRAKE_X", "RUSTFLAGS"):
         assert VARIABLES.fullmatch(name), name
-    assert not VARIABLES.fullmatch("T3CODE_THREAD_ID")
+    # These differ between shells, so with them no pass would ever fit. PROGRAMS has what counts of PATH.
+    for name in ("PATH", "CLAUDE_CODE_EXECPATH", "T3CODE_THREAD_ID"):
+        assert not VARIABLES.fullmatch(name), name
 
     with tempfile.TemporaryDirectory(prefix="ci-passed-") as folder:
         root = Path(folder)
@@ -301,10 +314,19 @@ def self_test():
         says(False, "Photo")
         (home / "no-photo").unlink()
         says(False, "STOCK_FLAGS", STOCK_FLAGS="-O")
+        says(False, "CPATH", CPATH="/tmp")
+        says(False, "isn't watched", TRAILBRAKE_WINDOWS_TOOLCHAIN="/tmp")
+        (home / ".bazelrc").touch()
+        says(False, "Bazel's own settings")
+        (home / ".bazelrc").unlink()
+        numpy = home / ".local/lib/python3.14/site-packages/numpy"
+        numpy.mkdir(parents=True)
+        says(False, "Python packages")
+        numpy.rmdir()
         says(True, "nothing changed")
 
         # More than documents, also if later merges had smaller scopes or it was taken back only in part.
-        for name in ("docs/SERVER.md", "game/hud/src/all.rs", "tools/publish", "sim/a.rs"):
+        for name in ("docs/SERVER.md", "docs/lab/BUILD.bazel", "game/hud/src/all.rs", "tools/publish", "sim/a.rs"):
             commit(name, "2\n")
             says(False, "more than documents")
             commit("docs/NEWS.md", f"{name}\n")

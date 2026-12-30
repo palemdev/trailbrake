@@ -48,7 +48,7 @@ It runs `ci.sh`, unless that has passed already, builds the downloads of the gam
 
 - A commit passed the whole `ci.sh` on this PC. Each whole run writes that down itself, also in `tools/merge`. A run with a smaller scope, with single steps, that failed or was stopped, or with uncommitted changes doesn't count, and neither does one during which the checkout changed.
 - Everything that differs between that commit and the one to release is documents that no program reads, as `tools/full-checks` decides it. One merge with a smaller scope in between, such as one of the game's screens, and it runs.
-- The PC is as it was: the computer, kernel, graphics driver and system packages, the toolchains of Rattle and for Windows, Proton, the files of the quality "Photo", and variables that builds and tests read.
+- The PC is as it was: the computer, kernel, graphics driver and system packages, the toolchains of Rattle and for Windows, Proton, the files of the quality "Photo", settings of Bazel and Python packages in the home folder, and the environment variables that builds and tests are known to read.
 
 `tools/ci_passed check` says it without publishing anything. The records are in `~/.cache/trailbrake/ci-passes`. To have `ci.sh` run in any case, delete that folder.
 

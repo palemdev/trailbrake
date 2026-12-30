@@ -1,9 +1,10 @@
 """The beach between the wall and the sea, on the left from 2740 to 2965 m. The land there is level, 1.4 m above the water, and ends
-at the straight shore of the scene. From there a slope of sand goes down into the sea."""
+at the straight shore of the scene. From 2752 m on, a slope of sand goes down into the sea there."""
 import numpy as np
 
 KITS = ("beach",)
 FROM, TO = 2740, 2965
+SLOPE_FROM = 2752  # The game leaves out the edge of its quay from here on. Before that, the quay's corner ends the beach.
 LONG = 10.0  # of a piece of the slope
 PROMENADE = 3.8  # m behind the wall that are paved, with the benches and bins of places/moewenkai/street.py. The sand begins there.
 CLOTHS = ("blue", "red", "green")
@@ -22,10 +23,8 @@ class Shore:
         # The shapes' x goes this way, since their front looks to the land.
         self.x = np.array([self.out[1], -self.out[0]])
         self.turn = np.arctan2(self.x[1], self.x[0])
-        ends = [(land.middle[d % len(land.middle)] - self.point) @ self.x for d in (FROM, TO)]
+        ends = [(land.middle[d % len(land.middle)] - self.point) @ self.x for d in (SLOPE_FROM, TO)]
         self.first, self.long = min(ends), abs(ends[1] - ends[0])
-        # The end of the lap's stretch that is nearer to `first`.
-        self.is_turned = ends[1] < ends[0]
 
     def at(self, s, out):
         s, out = np.broadcast_arrays(np.asarray(s, float), np.asarray(out, float))

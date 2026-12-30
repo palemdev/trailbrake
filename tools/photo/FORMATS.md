@@ -40,4 +40,5 @@ Whoever wants to change something here asks the thread that coordinates, since o
 
 - `tools/photo/kits/NAME.py` makes shapes and sheets, which it asks for by name. Joining gives the numbers.
 - `tools/photo/places/TRACK/NAME.py` says where they stand. `tools/photo/places/TRACK/land.py` says what the land is: forest, meadow, clearing or town.
+- `land.old(NAME)` in `tools/photo/lib/land.py` lists the track's own things that kits may replace. Its `building` says what the house of a window or door is. Large buildings have house numbers from 10000 on and churches from 20000, and neither is in `land.old("houses")`.
 - `tools/photo/build TRACK SCANS WORK OUT [PYTHON]` makes anew what changed, joins all, and refuses a thing on the road, in a wall or before a camera.

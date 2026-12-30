@@ -137,13 +137,15 @@ class Land:
         colour  of a window's shutters, or of the thing itself, or nan
         house   the number of its house, which is `house` of land.old("houses") too, or -1
         side    which side of that house: 0 the front, 1 the right as seen from the street, 2 the back, 3 the left
+        building  what that house is: its kind in land.old("houses"), or for a large one, which isn't there, "hotel", "town hall",
+                "customs house", "castle", "silos", "pier", "tower", "lighthouse" or "church". Their numbers begin at 10000, a church's at 20000
         """
         part = 0 if name == "houses" else REPLACED[name]
         mine = [row for row in self.olds if int(row[0]) == part]
-        found = np.zeros(len(mine), [("kind", "U24"), ("foot", float, 3), ("out", float, 2), ("turn", float), ("size", float, 3), ("colour", float, 3), ("house", int), ("side", int)])
+        found = np.zeros(len(mine), [("kind", "U24"), ("foot", float, 3), ("out", float, 2), ("turn", float), ("size", float, 3), ("colour", float, 3), ("house", int), ("side", int), ("building", "U24")])
         if mine:
-            numbers = np.array([row[2:] for row in mine], float)
-            found["kind"] = [row[1] for row in mine]
+            numbers = np.array([row[2:15] for row in mine], float)
+            found["kind"], found["building"] = [row[1] for row in mine], [row[15] for row in mine]
             found["foot"], found["out"], found["size"], found["colour"] = numbers[:, :3], numbers[:, 3:5], numbers[:, 5:8], numbers[:, 8:11]
             found["house"], found["side"] = numbers[:, 11], numbers[:, 12]
             x, y = found["out"].T

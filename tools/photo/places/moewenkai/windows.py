@@ -10,10 +10,23 @@ FLAT_ON_WALLS = ("windows/*",)  # nobody sees them from behind, and they throw n
 
 # How wide and high the kit's windows are, and from one row to the next.
 SIZES = {"town": (1.00, 1.45, 3.0, 4), "side": (0.84, 1.25, 3.0, 4), "back": (0.92, 1.30, 3.0, 4), "city": (1.12, 2.15, 3.5, 4), "cityside": (1.00, 1.80, 3.5, 4), "slim": (0.66, 1.90, 3.5, 4),
-         "store": (0.84, 1.05, 2.9, 4), "villa": (1.04, 2.20, 3.3, 3), "villaside": (1.00, 1.60, 3.3, 3), "loft": (2.30, 2.35, 3.3, 1)}
+         "store": (0.84, 1.05, 2.9, 4), "villa": (1.04, 2.20, 3.3, 3), "villaside": (1.00, 1.60, 3.3, 3), "bay": (1.60, 1.50, 3.0, 1), "loft": (2.30, 2.35, 3.3, 1)}
 # The colours that game/scenery gives doors, and shutters 1.5 times as bright, and what the kit has for them.
 PAINTS = {"green": (0.045, 0.110, 0.075), "red": (0.125, 0.040, 0.030), "blue": (0.030, 0.065, 0.125), "brown": (0.110, 0.066, 0.036)}
 DOORS = {"green": ("door_green", "door_old"), "red": ("door_red",), "blue": ("door_blue",), "brown": ("door_oak", "door_brown")}
+# Large buildings have their own, whose storeys are as high as theirs: how high an old window is at least, what it gets, and its size.
+# On the hotel's balconies are doors, and its round towers and the castle's slits only have room for slim ones.
+# A band of stone lies close above the windows of the town hall's tower, so those are lower than the old ones.
+LARGE = {
+    "hotel": ((2.3, "villa", "wood", 3.6 / 3.3), (1.95, "slim", "stone", 3.6 / 3.5), (1.8, "cityside", "stone", 3.6 / 3.5), (0, "side", "plaster", 1.10)),
+    "town hall": ((2.3, "city", "cornice", 3.9 / 3.5), (0, "slim", "stone", 1.0)),
+    "customs house": ((2.6, "slim", "stone", 2.9 / 1.9), (2.3, "city", "cornice", 4.0 / 3.5), (0, "city", "cornice", 1.03)),
+    "castle": ((1.9, "cityside", "stone", 4.0 / 3.5), (0, "slim", "stone", 0.90)),
+    "silos": ((0, "bay", "iron", 0.90),),
+    "pier": ((0, "slim", "stone", 3.2 / 1.9),),
+    "tower": ((1.8, "slim", "stone", 1.05), (0, "bay", "iron", 1.0)),
+    "lighthouse": ((0, "side", "plaster", 1.08),),
+}
 STRIP = 1.60  # m of a strip of glass in one shape
 NEAR = 3.4  # m from a window to its neighbour
 BEYOND = 0.25  # rows may differ by so many m from the kit's
@@ -29,7 +42,7 @@ def paint_of(colour):
 
 def size_of(wide, high):
     """Which of the kit's windows is most like it, and how much larger it has to be."""
-    off = {name: abs(np.log(wide / w)) + abs(np.log(high / h)) for name, (w, h, *_) in SIZES.items()}
+    off = {name: abs(np.log(wide / w)) + abs(np.log(high / h)) for name, (w, h, *_) in SIZES.items() if name != "bay"}
     name = min(off, key=off.get)
     return name, float(np.sqrt(wide / SIZES[name][0] * high / SIZES[name][1]))
 
@@ -88,7 +101,7 @@ def place(land):
         rows.append((land.kind("windows/" + name), *foot, turn, size, land.rng.uniform(*bright), 0))
 
     columns, unknown = {}, 0
-    for kind, at, look, turn, size, colour, house, side in zip(*(old[name] for name in ("kind", "foot", "out", "turn", "size", "colour", "house", "side"))):
+    for kind, at, look, turn, size, colour, house, side, building in zip(*(old[name] for name in ("kind", "foot", "out", "turn", "size", "colour", "house", "side", "building"))):
         out = np.array([*look, 0.0])
         (wide, high, _), foot = size, at
         chance = np.modf(abs(np.sin(house * 12.9898 + 4.1)) * 43758.5453)[0]
@@ -106,10 +119,17 @@ def place(land):
                     if not is_covered(houses, piece, out, house):
                         put(f"{name}_iron_1", piece, turn, much)
         elif kind == "window":
-            name, much = size_of(wide, high)
-            dressed = look_of(name, paint, style.get(int(house)), chance)
+            if building in LARGE:
+                name, dressed, much = next(one[1:] for one in LARGE[building] if high >= one[0])
+            else:
+                name, much = size_of(wide, high)
+                dressed = look_of(name, paint, style.get(int(house)), chance)
             across = float(foot[:2] @ (-out[1], out[0]))
             columns.setdefault((int(house), int(side), name, dressed, round(across / 0.2), round(float(foot[:2] @ out[:2]) / 0.03), round(much, 2)), []).append((foot, float(turn)))
+        elif kind == "arch":
+            put("church", foot, turn, high / 5.40)
+        elif kind == "entrance":
+            put("entrance", foot, turn, wide / 4.80)
         elif kind == "door":
             if wide > 1.3:
                 put("portal_green" if paint in ("green", "blue") else "portal_brown", foot, turn, wide / 1.60)

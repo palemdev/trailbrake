@@ -17,7 +17,7 @@ YACHTS = [(-47.6, 1, "b", 0.92), (-47.4, -1, "a", 0.96), (-52.0, 1, "a", 1.0), (
 AT_JETTY = [("inflatable", JETTY + 1.95, -57.0, -88, 1.0), ("rowing_a", JETTY + 2.1, -43.9, 93, 0.95), ("rowing_b", JETTY - 2.0, -66.4, 88, 1.0)]
 # Out at sea: x, y, which way, the sail, and size. The wind is the same for all. From the promenade most are seen from their sides,
 # to the left of the pier and behind the huts.
-SAILS = [(588, -28, 138, "a", 1.1), (640, -95, 118, "b", 1.15), (548, -165, 146, "a", 1.2), (690, -150, 128, "b", 1.0), (615, -240, 112, "a", 1.2), (560, -330, 135, "b", 1.2), (780, -60, 140, "a", 1.1),
+SAILS = [(627, 6, 158, "a", 1.15), (595, -127, 150, "b", 1.2), (520, -199, 140, "a", 1.2), (663, -105, 165, "b", 1.0), (582, -318, 145, "a", 1.2), (480, -350, 135, "b", 1.2), (780, -60, 140, "a", 1.1),
          (850, -230, 122, "b", 1.2), (905, 70, 108, "a", 1.15), (980, 190, 124, "b", 1.1), (330, -260, 130, "a", 1.2), (120, -300, 115, "a", 1.1), (-60, -240, 142, "b", 1.0), (-250, -330, 126, "a", 1.15)]
 # The quay's own bollards, which lines go to: one each 24 m of x, half a stone behind the edge
 BOLLARD, EACH, EDGE = 12.0, 24.0, -37.55

@@ -78,7 +78,7 @@ def marks_sheet(rng):
         down, across = np.linspace(0, 1, high)[:, None], np.linspace(-1, 1, wide)[None]
         # Thin threads of different lengths, close together below where the rust comes from.
         long = smooth_noise(rng, high, wide, 330, 8) * 0.6 + smooth_noise(rng, high, wide, 45, 4) * 0.4
-        much = long * 2.0 - 1.0 - down * 0.70 - 0.45 * np.abs(across) ** 2 + 0.40 * np.exp(-((down / 0.05) ** 2)) * (1 - across**2)
+        much = long * 2.0 - 0.86 - down * 0.70 - 0.45 * np.abs(across) ** 2 + 0.40 * np.exp(-((down / 0.05) ** 2)) * (1 - across**2)
         alpha[y0:y1, x0:x1] = np.clip(0.5 + much * 4, 0, 1) * (np.abs(across) < 0.97) * (down < 0.985)
         light[y0:y1, x0:x1] = 0.2 * (0.6 + 0.8 * smooth_noise(rng, high, wide, 25, 6))
     code = lambda x: np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.maximum(x, 1e-9) ** (1 / 2.4) - 0.055)
@@ -108,8 +108,8 @@ class Hull:
     `water` and `deck` are half the width there, `rail` the height of the rail, each by points (along, value). `stern` and `stem` are x at
     the water and at the rail. `flare` says how hollow the sides are: 1 is straight, less is full."""
 
-    def __init__(self, stern, stem, water, deck, rail, flare=((0, 0.6), (0.6, 0.6), (1, 1.5))):
-        self.stern, self.stem, self.water, self.deck, self.rail, self.flare = stern, stem, water, deck, rail, flare
+    def __init__(self, stern, stem, water, deck, rail, flare=((0, 0.6), (0.6, 0.6), (1, 1.5)), is_round=False):
+        self.stern, self.stem, self.water, self.deck, self.rail, self.flare, self.is_round = stern, stem, water, deck, rail, flare, is_round
 
     def high(self, along):
         return curve(self.rail, along)
@@ -235,15 +235,16 @@ class Boat:
         spots = 0.55 * q(1.3, 0.8, 0.3) + 0.45 * q(3.1, 0.35, 1.9) + 0.35 * q(7.3, 0.2, 0.7)
         return (1 + strength * spots) * (1 - 0.30 * np.exp(-np.maximum(p[..., 2], 0) / 0.30))
 
-    def columns(self):
+    def columns(self, hull):
         """Where a hull has corners along it, closer together near the bow, where it bends most. Its inside has the same."""
         s = np.linspace(0, 1, self.pick(30, 18, 11))
-        return s + 0.10 * np.sin(np.pi * s)
+        s = s + 0.10 * np.sin(np.pi * s)
+        return np.concatenate([[0, 0.012, 0.03, 0.055], s[s > 0.075]]) if hull.is_round else s
 
     def sides_of(self, hull, paint, seed=0, strakes=0, stripe=None, below="steel_oxide", planked=False, weed=0.12, boot=0.26, top=None):
         """The outside down to below the water. `strakes` overlap like planks of a rowing boat, `stripe` is the paint just above the
         water, and `top` the paint of the uppermost part and where it begins, as a share of the height."""
-        s = self.columns()
+        s = self.columns(hull)
         columns, first = len(s), boot if stripe else 0.0
         for side in (1.0, -1.0):
             def strip(low, high, rows, what, times=1.0, out=(0, 0), across=False, sees=0.85, uneven=None):
@@ -289,9 +290,9 @@ class Boat:
             p = np.stack([np.broadcast_to(edge[:, :1], (len(z), len(y))) - bulge * (1 - y**2), edge[:, 1:2] * y, np.broadcast_to(z[:, None], (len(z), len(y)))], -1)
             self.grid(p, what, times, inner=p + (1, 0, 0), tint=self.grime(p, seed), across=across)
 
-    def rail(self, hull, paint, wide=0.12, high=0.06, times=1.0, inset=0.04, count=None, lift=0.0, up=1.0, first=0.0):
+    def rail(self, hull, paint, wide=0.12, high=0.06, times=1.0, inset=0.04, lift=0.0, up=1.0):
         """A plank or a bar all round, on the top of the sides or at a share `up` of their height."""
-        s = np.linspace(first, 1, count or self.pick(26, 14, 9))
+        s = self.columns(hull)
         for side in (1.0, -1.0):
             p = hull.at(s, up=np.full(len(s), up)) + (0, 0, lift)
             y = np.maximum(p[:, 1] - inset, 0)
@@ -304,7 +305,7 @@ class Boat:
 
     def deck(self, hull, below, paint, times=1.0, inside=None, camber=0.05, thick=0.08, first=0.0):
         """The deck, so far below the rail, and the inside of the sides above it."""
-        s = self.columns()
+        s = self.columns(hull)
         s = np.concatenate([[first], s[s > first + 0.01]]) if first else s
         edge = hull.at(s, up=np.ones(len(s)))
         level = edge[:, 2] - below
@@ -351,6 +352,11 @@ class Boat:
         for i, (side, along, z, wide, long) in enumerate(places):
             length = abs(hull.stem[0] - hull.stern[0])
             self.on_hull(hull, RUST[i % 4], side, (along - wide / length / 2, along + wide / length / 2), (z - long, z), "rust_fresh", 0.62 * times, 3, 4)
+            if self.level < 2:
+                # What it runs from: a slot for water, or the seam of a pipe.
+                s = np.array([along - 0.32 * wide / length, along + 0.32 * wide / length])
+                p = hull.at(s[:, None], z=np.array([[z - 0.02, z + 0.05]] * 2), out=0.04, side=side)
+                self.grid(p, ("steel_painted", "iron"), 0.5, inner=p * (1, 0, 1), sees=0.3)
 
     def panes(self, corners, places, frame=("steel_painted", "steel_white"), lift=0.012, edge=0.05, slope=0.0):
         """Windows in a flat wall: `corners` counterclockwise from outside, from its lower left one, and each window as shares from the
@@ -467,7 +473,7 @@ class Boat:
         side = unit(np.cross(b - a, c - a))
         p = luff + (leech - luff) * u + side * belly * np.sin(np.pi * u**0.75) * (0.35 + 0.65 * np.sin(np.pi * np.clip(v * 0.9 + 0.08, 0, 1)))
         shade = 1 - 0.07 * (np.arange(n[0]) % 2)[:, None] * np.ones(n[1])
-        self.grid(p, paint, 1.0, both=True, sees=0.95, tint=shade if seams else None, leaf=True)
+        self.grid(p, paint, 1.0, both=True, sees=0.95, tint=shade if seams else None)
 
     def furled(self, a, b, thick, paint=("cloth", "canvas"), ties=6):
         """A sail rolled up on its boom, and what ties it."""
@@ -524,7 +530,7 @@ class Boats:
         b.sides_of(hull, paint, seed, stripe=trim, planked=True, boot=0.14, top=(paint, 0.80))
         b.transom(hull, dark, seed, 0.25, stripe=trim, boot=0.14, across=True)
         # A line of the trim's colour below the rail, the rail itself, and a rubbing strake.
-        b.rail(hull, ("hull_paint", trim), 0.05, 0.09, inset=-0.01, up=0.80, count=b.pick(26, 14, 9))
+        b.rail(hull, ("hull_paint", trim), 0.05, 0.09, inset=-0.01, up=0.80)
         b.rail(hull, SPAR, 0.24, 0.07, 1.2, inset=0.06)
         s, deck = b.deck(hull, 0.62, ("planks_grey", "planks_raw"), 0.95, inside=("planks_painted", "wood_white"), camber=0.09)
         on = lambda x: float(np.interp(x, hull.at(s, up=np.ones(len(s)))[:, 0], deck)) + 0.06
@@ -570,7 +576,7 @@ class Boats:
                 foot, up = np.array([0, 0, 0.12]), -np.array([0, 0, 0.08])
                 p = (start + foot) * (1 - u) * (1 - v) + (end + foot) * u * (1 - v) + (peak + up) * u * v + (throat + up) * (1 - u) * v
                 p = p + np.array([0, -1.0, 0]) * 0.75 * np.sin(np.pi * u**0.8) * (0.35 + 0.65 * np.sin(np.pi * v))
-                b.grid(p, ("cloth", "canvas"), both=True, leaf=True, sees=0.95, tint=np.broadcast_to(1 - 0.08 * (np.arange(p.shape[1]) % 2), p.shape[:2]))
+                b.grid(p, ("cloth", "canvas"), both=True, sees=0.95, tint=np.broadcast_to(1 - 0.08 * (np.arange(p.shape[1]) % 2), p.shape[:2]))
                 b.cloth(throat + (0.1, 0, 0.6), peak + (0, 0, 0.3), (rake(high) + 0.1, 0, high - 0.6), -0.25, ("cloth", "canvas"), (6, 5))
             else:
                 # The gaff lies on the rolled sail.
@@ -681,14 +687,14 @@ class Boats:
             beam = foot + (head - foot) * 0.40 + (0.15, sign * 0.28, 0)
             b.rod(beam - (1.15, 0, 0), beam + (1.15, 0, 0), 0.05, ("rust", "rust_old"), sides=b.pick(7, 5, 4))
             for end in (-1.15, 1.15):
-                b.block((beam[0] + end - 0.04, beam[0] + end + 0.04), (beam[1] - 0.2, beam[1] + 0.2), (beam[2] - 0.28, beam[2] + 0.12), ("rust", "rust_old"))
+                b.block((beam[0] + end - 0.04, beam[0] + end + 0.04), (beam[1] - 0.13, beam[1] + 0.13), (beam[2] - 0.17, beam[2] + 0.06), ("rust", "rust_dark"))
                 b.rope(beam + (end, 0, 0), head - (0, 0, 0.7), 0.011)
             u = np.linspace(0, 1, b.pick(17, 9, 6))
             q = np.linspace(0, 2 * np.pi, b.pick(15, 9, 6))
             # Wide at the beam and tied together above
             end = head - (0.05, 0, 0.75)
             middle = beam + (end - beam) * u[:, None]
-            wide = 0.98 * (1 - u) ** 4.5 + 0.17 - 0.06 * u + 0.05 * np.sin(u * 23)
+            wide = 0.80 * (1 - u) ** 8 + 0.20 - 0.08 * u + 0.05 * np.sin(u * 23)
             deep = 0.09 + 0.08 * np.sin(np.pi * u**0.6)
             folds = 1 + 0.16 * np.sin(q * 7 + 3 * u[:, None]) * (level < 2)
             p = middle[:, None] + np.stack([wide[:, None] * np.cos(q) * folds, deep[:, None] * np.sin(q) * folds, 0.10 * np.sin(q * 3) * (1 - u[:, None])], -1)
@@ -741,11 +747,11 @@ class Boats:
         """20 m, broad and low at its round stern."""
         b = Boat(self, level)
         hull = Hull((-9.0, -9.8), (8.9, 9.8), [(0, 0.05), (0.03, 1.4), (0.1, 2.45), (0.3, 3.1), (0.62, 3.0), (0.85, 1.75), (1, 0.0)],
-                    [(0, 0.05), (0.025, 1.7), (0.09, 2.75), (0.3, 3.4), (0.62, 3.4), (0.85, 2.6), (0.95, 1.4), (1, 0.05)], [(0, 1.55), (0.35, 1.45), (0.6, 1.8), (0.8, 2.6), (1, 3.4)])
+                    [(0, 0.05), (0.025, 1.7), (0.09, 2.75), (0.3, 3.4), (0.62, 3.4), (0.85, 2.6), (0.95, 1.4), (1, 0.05)], [(0, 1.55), (0.35, 1.45), (0.6, 1.8), (0.8, 2.6), (1, 3.4)], is_round=True)
         b.sides_of(hull, paint, 2.0, stripe="steel_white", boot=0.22, top=("iron", 0.86))
-        b.rail(hull, ("rubber_old", "rubber"), 0.34, 0.30, 1.5, inset=-0.05, up=0.80, count=b.pick(40, 24, 14))
-        b.rail(hull, ("steel_chipped", "steel_grey"), 0.16, 0.05, 0.8, inset=0.05, count=b.pick(40, 24, 14))
-        s, deck = b.deck(hull, 0.75, ("rust", "steel_oxide"), 1.0, inside=("steel_painted", "steel_oxide"), camber=0.06, first=0.02)
+        b.rail(hull, ("rubber_old", "rubber"), 0.34, 0.30, 1.5, inset=-0.05, up=0.80)
+        b.rail(hull, ("steel_chipped", "steel_grey"), 0.16, 0.05, 0.8, inset=0.05)
+        s, deck = b.deck(hull, 0.75, ("rust", "steel_oxide"), 1.0, inside=("steel_painted", "steel_oxide"), camber=0.06)
         xs = hull.at(s, up=np.ones(len(s)))
         on = lambda x: float(np.interp(x, xs[:, 0], deck)) + 0.03
         z = on(1.0)
@@ -814,7 +820,7 @@ class Boats:
                 b.rod(at - (0, sign * 0.05, 0), at + (0.03, sign * 0.10, 0), 0.20, ("rust", "rust_dark"), sides=10)
                 b.rod(at + (0, sign * 0.1, 0), at + (-0.15, sign * 0.22, -0.8), 0.07, ("rust", "rust_old"), sides=5)
         b.name(hull, name, 0.895, 2.42 * 0.62, 0.30)
-        b.on_wall((-2.4, 5.4), 2.09, (z + 1.72, z + 1.98), name, self)
+        b.on_wall((-2.4, 5.4), 2.09, (on(1.0) + 1.86, on(1.0) + 2.12), name, self)
         b.bollards(7.9, 0.9, on(7.9))
         b.bollards(-8.4, 1.0, on(-8.3))
         return b.done()

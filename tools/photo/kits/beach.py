@@ -1,7 +1,7 @@
 """The beach of the Möwenkai: huts, hooded chairs, boardwalk, groynes, a railing, low dunes with grass, and what lies about.
 
 Huts have the sizes of `huts` in game/scenery/src/all/yards.rs: 2.2 m wide, 2.3 m to the eaves, 3.2 m to the ridge, each on its
-2.7 m of a platform 30 cm high, whose front edge is at y = 0.
+2.7 m of a platform 30 cm high, whose front edge is at y = 0. The game draws both sides of a face, so none lies on another's back.
 """
 import numpy as np
 
@@ -153,7 +153,7 @@ class Beach(Solids):
             for size, away, colour, high in ((0.42, 0.02, self.white, 0.07), (0.34, 0.03, dark if is_open else door, 0)):
                 out.append(self.face([(-size, y - away, DECK), (size, y - away, DECK), (size, y - away, z1 + high), (-size, y - away, z1 + high)], self.boards, colour, sees=0.75))
             if is_open:
-                out += [self.face([(-0.36, y - 0.68, z0), (-0.36, y, z0), (-0.36, y, z1), (-0.36, y - 0.68, z1)], self.boards, door), self.face([(-0.36, y, z0), (-0.36, y - 0.68, z0), (-0.36, y - 0.68, z1), (-0.36, y, z1)], self.boards, door)]
+                out += [self.face([(-0.36, y - 0.68, z0), (-0.36, y, z0), (-0.36, y, z1), (-0.36, y - 0.68, z1)], self.boards, door)]
             return together(out)
         for x0, x1 in ((-0.44, -0.34), (0.34, 0.44)):
             out += self.box((x0, x1), (y - 0.045, y), (DECK, z1), self.boards, self.white)
@@ -208,7 +208,7 @@ class Beach(Solids):
             turn = lambda c: c[c.index((side * wide / 2, 0.46, 0.42)):] + c[:c.index((side * wide / 2, 0.46, 0.42))]
             out.append(self.face(turn(outside), self.cane, cane, CANE, sees=0.7))
             if not is_shut:
-                out.append(self.face(turn(inside), self.cloth, tuple(colour * 0.6 + pale * 0.2), sees=0.4))
+                out.append(self.face([(px - side * 0.04, py, pz) for px, py, pz in turn(inside)], self.cloth, tuple(colour * 0.6 + pale * 0.2), sees=0.4))
             if fine:
                 out += self.box((side * wide / 2 - 0.05, side * wide / 2 + 0.05), (-0.44, 0.05), (0.70, 0.74), self.beam_wood, wood, sees=0.85)
                 out += self.box((side * wide / 2 - 0.03, side * wide / 2 + 0.03), (-0.42, -0.36), (0.42, 0.70), self.beam_wood, wood)
@@ -400,8 +400,6 @@ class Beach(Solids):
         low, top = ring(0.075, 0.0), ring(0.11, 0.2)
         out = [self.face([low[i], low[i + 1], top[i + 1], top[i]], self.plastic, colour, sees=0.8) for i in range(n)]
         out += [self.face(ring(0.10, 0.15)[:-1], self.sand_sheet, self.k.colour("sand_wet"), sees=0.6)]
-        if fine:
-            out += [self.face([top[i], top[i + 1], low[i + 1], low[i]], self.plastic, tuple(np.array(colour) * 0.7), sees=0.4) for i in range(n)]
         return out
 
     def spot(self, fine, number):
@@ -423,7 +421,7 @@ class Beach(Solids):
                     u, v = i / strips, (i + 1) / strips
                     p = [(ax + (bx - ax) * u, ay + (by - ay) * u, 0.05), (ax + (bx - ax) * v, ay + (by - ay) * v, 0.05)]
                     corners = [p[0], p[1], (*p[1][:2], 0.95), (*p[0][:2], 0.95)]
-                    out += [self.face(corners, self.cloth, one if i % 2 else two, sees=0.85), self.face(corners[::-1], self.cloth, tuple(np.array(one if i % 2 else two) * 0.85), sees=0.85)]
+                    out.append(self.face(corners, self.cloth, one if i % 2 else two, sees=0.85))
             for x, y in poles:
                 out += self.beam((x, y, -0.2), (x, y, 1.1), 0.035, self.beam_wood, self.wood)
         return together(out)

@@ -8,7 +8,7 @@ import numpy as np
 KITS = ("quay",)
 EDGE = -38.0
 COPING = 0.16  # The edge's stone is so much higher than the ground, and 90 cm wide.
-HEAD, LAMP, BOARD = 0.525, 4.88, 1.83  # How high a gull stands on a bollard, a lamp and the lifebuoy's roof
+HEAD, LAMP = 0.525, 4.62  # How high a gull stands on a bollard, and on the flat lid of a lamp of the group `street`
 
 # The track's own bollards stand at 12 m and each 24 m from there. Those with a rope have a boat beside them.
 BOLLARDS = range(-252, 444, 24)
@@ -16,23 +16,23 @@ MOORED = (-204, -180, -156, -132, -108, -84, -60, -36, -12, 84, 228)
 # A shape, x, m from the edge, and how it is turned in degrees: at 0 its front looks to the track.
 THINGS = [
     # Where the small boats lie
-    ("landing_b", -166.0, 3.6, 4), ("poles", -173.5, 3.0, 8), ("handcart", -159.2, 5.6, 28), ("net_green", -180.4, 3.4, 65), ("coil", -177.2, 2.0, 0),
+    ("landing_b", -166.0, 3.6, 4), ("poles", -173.5, 3.0, 8), ("handcart", -159.2, 5.6, 28), ("net_green", -180.4, 3.4, 65),
     ("net_drying", -186.0, 6.0, -5), ("floats", -191.5, 2.8, 20),
     # Between the sailing ships
-    ("landing_c", -119.5, 3.4, -3), ("crates", -114.0, 6.6, 6), ("coil_thick", -124.8, 2.2, 0),
-    ("landing_a", -77.0, 3.5, 5), ("net_drying", -83.6, 7.2, 7), ("handcart", -71.6, 5.4, -152), ("net_orange", -88.0, 3.0, 40), ("coil", -73.0, 1.9, 90),
-    ("landing_b", -33.0, 3.5, 182), ("crates", -27.4, 5.4, 94), ("floats", -40.5, 2.8, -30), ("coil_thick", -30.0, 2.0, 50),
+    ("landing_c", -119.5, 3.4, -3), ("crates", -114.0, 6.6, 6),
+    ("landing_a", -77.0, 3.5, 5), ("net_drying", -79.0, 7.0, 4), ("handcart", -71.6, 5.4, -152), ("net_orange", -88.0, 3.0, 40),
+    ("landing_b", -33.0, 3.5, 182), ("crates", -27.4, 5.4, 94), ("floats", -40.5, 2.8, -30),
     # Buoys ashore, before the containers
-    ("mark_yellow", 14.5, 6.2, 20), ("mark_green", 18.2, 5.4, -40), ("mark_yellow", 21.0, 7.8, 75), ("coil_thick", 16.4, 3.4, 20), ("floats", 23.4, 4.4, 0),
+    ("mark_yellow", 14.5, 6.2, 20), ("mark_green", 18.2, 5.4, -40), ("mark_yellow", 21.0, 7.8, 75), ("floats", 23.4, 4.4, 0),
     # Beyond the freighter, and where the promenade ends
-    ("landing_a", 221.0, 3.6, -4), ("net_green", 214.6, 3.6, 10), ("poles", 226.6, 3.2, -6), ("coil", 217.2, 2.0, 0),
+    ("landing_a", 221.0, 3.6, -4), ("net_green", 214.6, 3.6, 10), ("poles", 226.6, 3.2, -6),
     ("landing_c", 384.0, 3.6, 4), ("handcart", 390.4, 5.2, 160), ("mark_green", 378.0, 5.6, 10),
 ]
 LIFEBUOYS = (396, 306, 208, 98, 4, -94, -152)
 # Gulls: which one, x, m from the edge, how high it stands above the ground, how it is turned
 GULLS = [
     ("gull_stands", -168.4, 6.4, 0, 30), ("gull_looks", -169.3, 7.1, 0, 200), ("gull_stands", -164.0, 6.9, 0, 110), ("gull_looks", -122.0, 6.0, 0, 60), ("gull_stands", -121.0, 6.6, 0, 250),
-    ("gull_stands", -78.6, 6.3, 0, 330), ("gull_looks", -75.2, 6.6, 0, 140), ("gull_sits", -80.6, 8.6, 0, 80), ("gull_stands", 222.6, 6.4, 0, 20), ("gull_looks", 219.0, 6.9, 0, 260),
+    ("gull_stands", -78.6, 6.3, 0, 330), ("gull_looks", -75.2, 6.6, 0, 140), ("gull_looks", -81.6, 9.0, 0, 80), ("gull_stands", 222.6, 6.4, 0, 20), ("gull_looks", 219.0, 6.9, 0, 260),
     ("gull_stands", -156, 0.45, COPING + HEAD, 100), ("gull_sits", -108, 0.45, COPING + HEAD, 15), ("gull_looks", -60, 0.45, COPING + HEAD, 170), ("gull_stands", 12, 0.45, COPING + HEAD, 60),
     ("gull_sits", 36, 0.45, COPING + HEAD, 200), ("gull_stands", 252, 0.45, COPING + HEAD, 120), ("gull_sits", 348, 0.45, COPING + HEAD, 340),
 ]
@@ -53,9 +53,10 @@ def place(land):
     out += [rows(land, name, x, EDGE + back, turn, reach=0.5) for name, x, back, turn in THINGS]
     out += [rows(land, "lifebuoy", x, EDGE + 2.0, 0) for x in LIFEBUOYS]
     out += [rows(land, name, x, EDGE + back, turn, up, 0.0) for name, x, back, up, turn in GULLS]
+    old = land.old("street")
+    lamps = old.foot[old.kind == "street lamp"][:, :2]
     for name, d, turn in ON_LAMPS:
-        foot = land.beside(d % land.length, 1, 2.7)[0]
-        out.append(rows(land, name, *foot, turn, LAMP, 0.0))
+        out.append(rows(land, name, *lamps[np.hypot(*(lamps - land.beside(d % land.length, 1, 2.7)[0]).T).argmin()], turn, LAMP, 0.0))
     for name, x, y, up, turn, size in IN_THE_AIR:
         row = rows(land, name, x, y, turn)
         row[:, 3], row[:, 5] = up, size

@@ -60,11 +60,15 @@ class Paper:
         for i, letter in enumerate(text):
             for r, row in enumerate(bytes.fromhex(GLYPHS[letter])):
                 dots[r + 1, 6 * i + 1 : 6 * i + 6] = [row >> (4 - c) & 1 for c in range(5)]
-        u, v = (self.x - left) / cell + 0.5, (self.y - top) / cell + 0.5
-        i, j = np.clip(u.astype(int), 0, dots.shape[1] - 2), np.clip(v.astype(int), 0, 7)
-        fu, fv = np.clip(u - i, 0, 1), np.clip(v - j, 0, 1)
-        much = (dots[j, i] * (1 - fu) + dots[j, i + 1] * fu) * (1 - fv) + (dots[j + 1, i] * (1 - fu) + dots[j + 1, i + 1] * fu) * fv
-        return np.clip((much - 0.42) * cell / 1.4 + 0.5, 0, 1) * ((u > 0) & (v > 0) & (u < dots.shape[1] - 1) & (v < 8))
+        # Each dot spreads over its neighbours, so that strokes are even, as painted through a stencil.
+        fine = np.kron(dots, np.ones((8, 8)))
+        spread = np.exp(-0.5 * (np.arange(-10, 11) / 4.0) ** 2)
+        spread /= spread.sum()
+        for axis in (0, 1):
+            fine = np.apply_along_axis(np.convolve, axis, fine, spread, "same")
+        i, j = ((at - low) / cell * 8 for at, low in ((self.x, left - cell), (self.y, top - cell)))
+        inside = (i > 0) & (j > 0) & (i < fine.shape[1] - 1) & (j < fine.shape[0] - 1)
+        return np.clip((fine[np.clip(j.astype(int), 0, fine.shape[0] - 1), np.clip(i.astype(int), 0, fine.shape[1] - 1)] - 0.40) * 5 + 0.5, 0, 1) * inside
 
 
 def paint(k):
@@ -242,11 +246,16 @@ class Quay(Solids):
         out = [self.skin(place, normal, self.net, colour, uv=uv)]
         return out + [self.skin(place, -normal, self.net, colour, uv=uv)] if both else out
 
+    def faded(self, name, much=1.0):
+        """Plastic and nets that lie in sun and salt all year: a third of their colour has gone."""
+        one = np.asarray(self.k.colour(name, much))
+        return one + (one @ np.array([0.2126, 0.7152, 0.0722]) + 0.18 - one) * 0.36
+
     # ---- Bollards and ropes
 
     def bollard(self, level, ropes=0):
         """It hides the track's own one, a block of 48 by 34 cm and 46 cm high, whose place it takes."""
-        iron, sides = self.k.surface("rust"), (18, 10, 7)[level]
+        iron, sides = self.k.surface("rust"), (18, 14, 8)[level]
         dark, worn = self.k.colour("iron", 0.75), self.k.colour("rust_dark", 1.0)
         foot = [(0.34, -0.3), (0.34, 0.035), (0.32, 0.05), (0.22, 0.06)]
         stem = [(0.20, 0.09), (0.19, 0.20), (0.20, 0.27)]
@@ -307,10 +316,11 @@ class Quay(Solids):
             """At places from -1 to 1."""
             r = np.hypot(x, y)
             base = np.clip(1 - r**2.2, 0, 1) ** 0.75
-            fold = sum(much * np.abs(np.sin(f * (x * np.cos(a) + y * np.sin(a)) + s * r)) for f, a, s, much in waves) / 3.7
-            return high * (base * (0.62 + 0.38 * fold) + sum(much * np.exp(-((x - bx) ** 2 + (y - by) ** 2) / size**2) for bx, by, size, much in bumps) * base * 0.6)
+            # Loops of net laid over each other: round ridges with sharp creases between them.
+            fold = sum(much * np.sqrt(np.abs(np.sin(f * (x * np.cos(a) + y * np.sin(a)) + s * r + 0.9 * np.sin(3 * x + a)))) for f, a, s, much in waves) / sum(wave[3] for wave in waves)
+            return high * (base * (0.15 + 0.85 * fold) + sum(much * np.exp(-((x - bx) ** 2 + (y - by) ** 2) / size**2) for bx, by, size, much in bumps) * base * 0.6)
 
-        rings, sides = ((13, 36), (6, 16), (3, 9))[level]
+        rings, sides = ((18, 52), (7, 20), (4, 10))[level]
         r, q = np.linspace(0, 1, rings + 1)[:, None], np.linspace(0, 2 * np.pi, sides + 1)[None]
         jag = 1 + 0.10 * np.sin(3 * q + waves[0][1]) + 0.06 * np.sin(5 * q + waves[1][1])
         x, y = r * np.cos(q), r * np.sin(q)
@@ -321,8 +331,10 @@ class Quay(Solids):
         e = 0.03
         dx, dy = (height(x + e, y) - height(x - e, y)) / (e * wide), (height(x, y + e) - height(x, y - e)) / (e * deep)
         normal = np.stack([-dx, -dy, np.ones_like(dx)], -1)
-        tone = np.asarray(self.k.colour(colour))
-        hollow = np.clip(0.42 + 0.75 * height(x, y) / high, 0.35, 1.15)
+        tone = self.faded(colour, 0.72 if colour == "net_orange" else 0.95)
+        smooth = np.clip(1 - np.hypot(x, y) ** 2.2, 0, 1) ** 0.75 * high
+        # Dark in the creases and at the foot.
+        hollow = np.clip(0.30 + 0.55 * height(x, y) / np.maximum(smooth, 0.15 * high) + 0.25 * height(x, y) / high, 0.30, 1.2)
         uv = place[..., :2] / 0.5 + 6 + place[..., 2:] * 1.3
         out = [self.skin(place, normal, self.k.surface("rope_net"), tone * hollow[..., None], uv=uv)]
         if level < 2:
@@ -353,7 +365,7 @@ class Quay(Solids):
         x = np.linspace(-long / 2 + 0.1, long / 2 - 0.1, columns)
         for part, (a, b) in enumerate(((0, 0.46), (0.52, 1))):
             mine = x[0] + (x[-1] - x[0]) * (a + (b - a) * np.linspace(0, 1, columns // 2 + 1))
-            dye = np.asarray(self.k.colour((colour, "net_orange" if colour == "net_green" else "net_green")[part], 0.9 if part else 1))
+            dye = self.faded((colour, "net_orange" if colour == "net_green" else "net_green")[part], 0.68 if part else 0.95)
             for side in (-1, 1):
                 deep = 1.05 + 0.35 * np.sin(1.9 * mine + side + part) + 0.10 * np.sin(5.3 * mine)
                 v = np.linspace(0, 1, rows + 1)[:, None]
@@ -448,7 +460,7 @@ class Quay(Solids):
         for x, y, turn, paints, inside in stacks:
             for i, paint_ in enumerate(paints):
                 is_top = i == len(paints) - 1
-                colour = np.asarray(self.k.colour(paint_, rng.uniform(0.80, 1.02)))
+                colour = self.faded(paint_, rng.uniform(0.75, 1.0))
                 # Each a little beside the one below. They sit 1 cm in it.
                 by, more = rng.normal(0, 0.009, 2) * min(i, 2), rng.normal(0, 1.3) * (i > 0)
                 out += [moved(one, (x + by[0], y + by[1], i * 0.24), np.radians(turn + more + 180 * rng.integers(2))) for one in self.crate(level, colour, int(rng.integers(3)), inside if is_top else None)]
@@ -458,7 +470,7 @@ class Quay(Solids):
 
     def float_(self, level, centre, r, colour, lean=0.0):
         """A net float or fender: a ball of plastic with an eye."""
-        out = [self.ball(centre, r, (14, 8, 6)[level], (8, 5, 3)[level], self.k.surface("plastic_worn"), colour)]
+        out = [self.ball(centre, r, (14, 11, 7)[level], (8, 6, 4)[level], self.k.surface("plastic_worn"), colour)]
         if level == 0:
             q = np.linspace(0, 2 * np.pi, 9)[:-1]
             c = np.asarray(centre) + [r * np.sin(lean), 0, r * np.cos(lean)]
@@ -661,8 +673,8 @@ class Quay(Solids):
             out.append(self.skin(place, normal, self.paint, np.broadcast_to(tone, place.shape), uv=np.broadcast_to(at(PLAIN, 0.5, 0.5), (*place.shape[:2], 2)), sees=0.86))
             if level == 0:
                 out.append(turn(self.ball((side * 0.0375, -0.214, 0.408), 0.0062, 5, 4, self.paint, black, 1.0)))
-            if not sits and level < 2:
-                out.append(self.tube([(side * 0.030, 0.035, 0.20), (side * 0.032, 0.05, 0.105), (side * 0.034, 0.02, 0.008)], 0.0065, (5, 3)[level], self.k.surface("plastic_worn"), pink))
+            if not sits:
+                out.append(self.tube([(side * 0.030, 0.035, 0.20), (side * 0.032, 0.05, 0.105), (side * 0.034, 0.02, 0.008)], (0.0065, 0.0065, 0.009)[level], (5, 3, 3)[level], self.k.surface("plastic_worn"), pink))
                 foot = np.array([(side * 0.034, 0.03, 0.012), (side * 0.034 - 0.024, -0.035, 0.004), (side * 0.034 + 0.024, -0.035, 0.004)])
                 out.append(shape(foot, at(PLAIN, [0.4, 0.5, 0.6], 0.5), (0, 0, 1.0), 0.6, pink, self.paint, 1, facing(foot, np.broadcast_to([0, 0, 1.0], (3, 3)), [[0, 1, 2]])))
         if sits:
@@ -749,13 +761,11 @@ def make(k):
     k.dice(19)
     q = Quay(k)
     every = lambda draw, *rest: [together(draw(level, *rest)) for level in range(3)]
-    two = lambda draw, *rest: [together(draw(level, *rest)) for level in range(2)] + [None]
     heap = lambda draw: [together(draw(q, level)) for level in range(3)]
     return {
-        "bollard": every(q.bollard), "bollard_moored": every(q.moored), "coil": two(q.coil), "coil_thick": two(q.coil, 0.46, 4, 0.03, "rope_nylon", 3),
-        "net_green": every(q.heap, 2.0, 1.5, 0.66, 1), "net_orange": every(q.heap, 1.6, 1.2, 0.50, 2, "net_orange", 12), "net_drying": every(q.drying),
+        "bollard": every(q.bollard), "bollard_moored": every(q.moored), "net_green": every(q.heap, 2.0, 1.5, 0.66, 1), "net_orange": heap(lambda q, level: q.heap(level, 1.6, 1.2, 0.50, 2, "net_orange", 12) + [moved(one, (1.35, -0.3, 0), 2.0) for one in q.coil(level)]), "net_drying": every(q.drying),
         "landing_a": heap(landing_a), "landing_b": heap(landing_b), "landing_c": heap(landing_c), "crates": heap(stacked),
-        "floats": every(q.floats, 5, 9), "mark_yellow": every(q.mark), "mark_green": every(q.mark, "steel_green", "can"), "poles": every(q.poles),
+        "floats": heap(lambda q, level: q.floats(level, 5, 9) + [moved(one, (-1.35, -0.45, 0)) for one in q.coil(level, 0.46, 4, 0.03, "rope_nylon", 3)]), "mark_yellow": every(q.mark), "mark_green": every(q.mark, "steel_green", "can"), "poles": heap(lambda q, level: q.poles(level) + [moved(one, (1.65, 0.0, 0), 0.7) for one in q.coil(level)]),
         "lifebuoy": every(q.lifebuoy), "handcart": every(q.handcart),
         "gull_stands": every(q.gull), "gull_looks": every(q.gull, False, 70.0), "gull_sits": every(q.gull, True, -35.0),
         "gull_glides": every(q.glider), "gull_banks": every(q.glider, 0.7, 24.0),

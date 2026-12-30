@@ -4,7 +4,8 @@ use super::Part;
 use super::blocks;
 use super::build::Builder;
 use super::site::{Body, Site};
-use super::taste::{scanned, Taste};
+use super::scans::{BRICK_SOOTY, PLANKS_PAINTED, ROOF_METAL, STEEL_CORRUGATED, STEEL_PAINTED, STONE_DRESSED, STONE_GRANITE, TIMBER_BEAM};
+use super::taste::{Taste, bricked, roofed, scanned};
 use super::town::{House, Style};
 use super::yards;
 use math::{UP, Vec3, blend};
@@ -13,13 +14,15 @@ use tb_types::{Finish, Material};
 const SHEETS: [[f64; 3]; 4] = [[0.30, 0.34, 0.37], [0.13, 0.23, 0.31], [0.42, 0.41, 0.38], [0.23, 0.10, 0.08]];
 const PANE: Finish = Finish::new(Material::Glass, [0.028, 0.036, 0.044]);
 const FRAME: Finish = Finish::new(Material::Plain, [0.74, 0.73, 0.69]);
-const TRIM: Finish = Finish::new(Material::Concrete, [0.50, 0.47, 0.41]);
-const PLINTH: Finish = Finish::new(Material::Concrete, [0.23, 0.22, 0.205]);
+const TRIM: Finish = Finish::new(Material::Concrete, [0.50, 0.47, 0.41]).scanned(STONE_DRESSED);
+const PLINTH: Finish = Finish::new(Material::Concrete, [0.23, 0.22, 0.205]).scanned(STONE_GRANITE);
 const WOOD: Finish = Finish::new(Material::Plain, [0.095, 0.060, 0.040]);
-const CHIMNEY: Finish = Finish::new(Material::Concrete, [0.215, 0.078, 0.052]);
+const CHIMNEY: Finish = Finish::new(Material::Concrete, [0.215, 0.078, 0.052]).scanned(BRICK_SOOTY);
+/// White boards along the edge of a roof.
+const BOARD: Finish = FRAME.scanned(PLANKS_PAINTED);
 pub(super) const DOORS: [[f64; 3]; 4] = [[0.045, 0.110, 0.075], [0.125, 0.040, 0.030], [0.030, 0.065, 0.125], [0.110, 0.066, 0.036]];
 /// Of old beams, of iron, and of what grows in the boxes under windows.
-const TIMBER: Finish = Finish::new(Material::Plain, [0.085, 0.052, 0.034]);
+const TIMBER: Finish = Finish::new(Material::Plain, [0.085, 0.052, 0.034]).scanned(TIMBER_BEAM);
 const IRON: Finish = Finish::new(Material::Steel, [0.060, 0.064, 0.070]);
 const LEAVES: Finish = Finish::new(Material::Plain, [0.050, 0.120, 0.030]);
 pub(super) const FLOWERS: [[f64; 3]; 3] = [[0.55, 0.035, 0.040], [0.62, 0.20, 0.28], [0.66, 0.42, 0.05]];
@@ -38,16 +41,16 @@ pub(super) enum Detail {
     Little,
 }
 
-/// `free` is from how high up one sees the left side and the right one.
-pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_timbered]: [bool; 2], free: [f64; 2], (taste, detail): (&Taste, Detail), dice: &impl Fn(u64) -> f64, walls: &mut Builder, details: &mut Builder) {
+/// `free` is from how high up one sees the left side and the right one. The last two of the builders are for walls and details that only photographs show.
+pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_timbered]: [bool; 2], free: [f64; 2], (taste, detail): (&Taste, Detail), dice: &impl Fn(u64) -> f64, [walls, details, photo_walls, photo]: [&mut Builder; 4]) {
     if !matches!(style, Style::Town | Style::Warehouse | Style::Hall) {
         let site = Site { foot: house.foot, ahead: house.out, left: house.right, size: 1.0 };
         let body = Body { site, half: house.half, depth: house.depth, high: house.high, down: house.down, free };
         match style {
             Style::City => blocks::city(&body, floors, house.roof, taste, dice, walls, details),
-            Style::Loft => blocks::loft(&body, floors, dice, walls, details),
+            Style::Loft => blocks::loft(&body, floors, dice, walls, details, photo),
             Style::Villa => blocks::villa(&body, floors, house.roof, taste, dice, walls, details),
-            Style::Works => yards::works(&body, dice, walls, details),
+            Style::Works => yards::works(&body, dice, [walls, details, photo_walls, photo]),
             Style::Containers => details.as_part(Part::CONTAINERS, |details| yards::containers(&body, floors, dice, walls, details)),
             Style::Tanks => yards::tanks(&body, dice, walls, details),
             Style::Huts => walls.as_part(Part::HUTS, |walls| details.as_part(Part::HUTS, |details| yards::huts(&body, dice, walls, details))),
@@ -65,31 +68,41 @@ pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_t
     }
     .times(shade);
     let coat = match coat.material {
+        Material::Plain if is_timbered => scanned(coat, taste.scans.between, dice(58)),
         Material::Plain => scanned(coat, taste.scans.plasters, dice(58)),
-        Material::Concrete => scanned(coat, taste.scans.bricks, dice(58)),
-        _ => coat,
+        Material::Concrete => bricked(coat, &taste.scans, dice(58)),
+        _ => coat.scanned(STEEL_CORRUGATED),
     };
     let tiles = match style {
-        Style::Hall => Finish::new(Material::Steel, [0.20, 0.205, 0.21]),
-        _ => scanned(Finish::new(Material::Plain, pick(taste.tiles, dice(13))), taste.scans.tiles, dice(59)),
+        Style::Hall => Finish::new(Material::Steel, [0.20, 0.205, 0.21]).scanned(ROOF_METAL),
+        _ => roofed(Finish::new(Material::Plain, pick(taste.tiles, dice(13))), &taste.scans, dice(59)),
     };
     let at = |across: f64, up: f64, back: f64| house.at(across, up, back);
     let (half, depth, high, ridge) = (house.half, house.depth, house.high, house.high + house.roof);
     // Less sky gets to the foot of a wall, between the houses.
-    let wall = |builder: &mut Builder, corners: [Vec3; 4]| {
+    // `Vertex::place` says how far below the eaves it is, so that Photo lets the rain draw dirt down from there: `EAVES` less that
+    // many m. No other quality looks at a place below 0. At the edge of a far wall a pixel's middle may be some m beyond it, so
+    // `EAVES` is far below 0 itself.
+    const EAVES: f64 = -1000.0;
+    let wall = |builder: &mut Builder, corners: [Vec3; 4], has_eaves: bool| {
         let normal = (corners[1] - corners[0]).cross(corners[3] - corners[0]).normalized_or(UP);
         let shades = [0.55, 0.55, 0.95, 0.95];
         let mut points = [0; 4];
         for i in 0..4 {
             points[i] = builder.vertex(corners[i], normal, coat.seeing(shades[i]));
         }
+        if has_eaves {
+            for i in 0..4 {
+                builder.place(points[i], [0.0, if i < 2 { EAVES - house.down - house.high } else { EAVES }]);
+            }
+        }
         builder.quad(points[0], points[1], points[2], points[3]);
     };
     let low = -house.down;
-    wall(walls, [at(-half, low, 0.0), at(half, low, 0.0), at(half, high, 0.0), at(-half, high, 0.0)]);
-    wall(walls, [at(half, low, 0.0), at(half, low, depth), at(half, high, depth), at(half, high, 0.0)]);
-    wall(walls, [at(half, low, depth), at(-half, low, depth), at(-half, high, depth), at(half, high, depth)]);
-    wall(walls, [at(-half, low, depth), at(-half, low, 0.0), at(-half, high, 0.0), at(-half, high, depth)]);
+    wall(walls, [at(-half, low, 0.0), at(half, low, 0.0), at(half, high, 0.0), at(-half, high, 0.0)], !is_gabled);
+    wall(walls, [at(half, low, 0.0), at(half, low, depth), at(half, high, depth), at(half, high, 0.0)], is_gabled);
+    wall(walls, [at(half, low, depth), at(-half, low, depth), at(-half, high, depth), at(half, high, depth)], !is_gabled);
+    wall(walls, [at(-half, low, depth), at(-half, low, 0.0), at(-half, high, 0.0), at(-half, high, depth)], is_gabled);
     // The roof hangs over by `HANG`, but not into the neighbour.
     const HANG: f64 = 0.35;
     // Steps of brick or plaster hide the roof's front.
@@ -106,7 +119,7 @@ pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_t
                 let (foot, top) = (at(side * half, high, near - 0.01), at(0.0, ridge, near - 0.01));
                 let drop = UP * -0.28;
                 let corners = if side < 0.0 { [foot + drop, top + drop, top, foot] } else { [top + drop, foot + drop, foot, top] };
-                details.face(&corners, if style == Style::Hall { coat.times(0.7) } else { FRAME.times(0.9) });
+                details.face(&corners, if style == Style::Hall { coat.times(0.7) } else { BOARD.times(0.9) });
             }
         }
     } else {
@@ -119,7 +132,7 @@ pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_t
         walls.face(&[at(-half, hang, -HANG), at(half, hang, -HANG), at(half, ridge, middle), at(-half, ridge, middle)], tiles);
         walls.face(&[at(half, hang, depth + HANG), at(-half, hang, depth + HANG), at(-half, ridge, middle), at(half, ridge, middle)], tiles);
         // The gutter's side, and a dormer or two.
-        details.face(&[at(-half, hang - 0.18, -HANG), at(half, hang - 0.18, -HANG), at(half, hang, -HANG), at(-half, hang, -HANG)], FRAME.times(0.8));
+        details.face(&[at(-half, hang - 0.18, -HANG), at(half, hang - 0.18, -HANG), at(half, hang, -HANG), at(-half, hang, -HANG)], BOARD.times(0.8));
         let dormers = if dice(15) < 0.7 { (half / 2.6) as usize } else { 0 };
         for i in 0..dormers {
             let across = (2.0 * (i as f64 + 0.5) / dormers as f64 - 1.0) * half;
@@ -155,6 +168,44 @@ pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_t
             window(&|x, y, out| at(across - x, up + y, depth + out), 0.5, 1.3, details);
         }
     }
+}
+
+/// What only Photo shows of a house, besides all else: round gutters below its eaves, and caps along its ridge. `free` is as for
+/// `build`.
+pub(super) fn trimmings(house: &House, style: Style, is_gabled: bool, free: [f64; 2], taste: &Taste, dice: &impl Fn(u64) -> f64, photo: &mut Builder) {
+    if !matches!(style, Style::Town | Style::Warehouse) {
+        return;
+    }
+    const HANG: f64 = 0.35;
+    const ZINC: Finish = Finish::new(Material::Steel, [0.30, 0.31, 0.31]).scanned(STEEL_PAINTED);
+    /// Of a gutter, from the roof's edge out and up, in m.
+    const ROUND: [(f64, f64); 5] = [(0.0, -0.05), (0.03, -0.12), (0.08, -0.14), (0.13, -0.10), (0.15, 0.0)];
+    let at = |across: f64, up: f64, back: f64| house.at(across, up, back);
+    let (half, depth, high, ridge) = (house.half, house.depth, house.high, house.high + house.roof);
+    // From its left end to its right one, as seen from where its roof looks to.
+    let mut gutter = |left: Vec3, right: Vec3, out: Vec3| {
+        for pair in ROUND.windows(2) {
+            let [low, top] = [pair[0], pair[1]].map(|(aside, up)| out * aside + UP * up);
+            photo.face(&[left + low, right + low, right + top, left + top], ZINC);
+        }
+    };
+    if is_gabled {
+        for (side, free) in [(-1.0, free[0]), (1.0, free[1])] {
+            if free < high - 0.5 {
+                let (near, far) = (at(side * half, high, 0.0), at(side * half, high, depth));
+                let (left, right) = if side > 0.0 { (near, far) } else { (far, near) };
+                gutter(left, right, house.right * side);
+            }
+        }
+    } else {
+        let hang = high - HANG * house.roof / (0.5 * depth);
+        gutter(at(-half, hang, -HANG), at(half, hang, -HANG), house.out);
+        gutter(at(half, hang, depth + HANG), at(-half, hang, depth + HANG), house.out * -1.0);
+    }
+    let tiles = roofed(Finish::new(Material::Plain, pick(taste.tiles, dice(13))), &taste.scans, dice(59)).times(0.85);
+    // Round enough from the street: a bar that stands on its edge.
+    let (from, to) = if is_gabled { (at(0.0, ridge, 0.0), at(0.0, ridge, depth)) } else { (at(-half, ridge, 0.5 * depth), at(half, ridge, 0.5 * depth)) };
+    photo.bar(from, to, 0.07, tiles);
 }
 
 /// Those of a house that one sees only between or above others, on its front and its back.
@@ -478,7 +529,7 @@ fn front(house: &House, style: Style, floors: usize, [is_gabled, is_stepped]: [b
     if dice(40) < 0.75 {
         // A drainpipe at one end, from below the roof into the ground, with a square head.
         let across = (half - 0.16) * if dice(41) < 0.5 { -1.0 } else { 1.0 };
-        let finish = if dice(42) < 0.6 { IRON } else { Finish::new(Material::Steel, [0.24, 0.25, 0.26]) };
+        let finish = if dice(42) < 0.6 { IRON } else { Finish::new(Material::Steel, [0.24, 0.25, 0.26]).scanned(STEEL_PAINTED) };
         // Without a gable, the roof comes down over it.
         let top = if is_gabled { house.high } else { house.high - 0.4 * house.roof / (0.5 * house.depth) - 0.03 };
         details.bar(on(across, -house.down, 0.1), on(across, top - 0.1, 0.1), 0.05, finish);

@@ -1,5 +1,5 @@
 """The track's woods, in the places where the other qualities have them: oaks and birches, and conifers above the Hohlweg. Their edges
-are low and thick. On the ridge only some single trees and small groups stay, so that one sees into the valley."""
+are low and thick. From the ridge down to the meadows only some single trees and small groups stay, so that one sees into the valley."""
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -28,13 +28,19 @@ RIDGE = (
     (1318, -1, 40, (("birch_c", 0, 0, 0.75), ("young_a", 5, 2, 0.9), ("bramble_b", 3, -2, 1.1))),
     (1372, -1, 50, (("oak_d", 0, 0, 1.0),)),
     (1404, -1, 27, (("young_b", 0, 0, 1.2), ("young_a", 4, 5, 1.0))),
+    (1474, 1, 41, (("oak_a", 0, 0, 1.0), ("young_a", 9, -5, 0.9), ("trunk_a", -3, -8, 1.0))),
+    (1535, 1, 19, (("birch_d", 0, 0, 0.9), ("bramble_a", -4, -2, 1.1), ("pile_a", 5, -7, 1.0), ("pile_b", 8.4, -6.8, 1.0))),
+    (1604, 1, 52, (("oak_d", 0, 0, 0.95), ("bramble_a", 4, 1, 1.1))),
 )
-# On top of the waterfall's rock and behind it, in m of the world.
-KNOLL = (("oak_c", -31, 285, 0.9), ("birch_a", -28, 299, 0.95), ("oak_e", -20, 313, 0.9), ("birch_d", -31, 331, 0.9), ("oak_b", -14, 341, 1.0), ("birch_c", -9, 293, 0.8), ("young_a", -34, 316, 1.1), ("oak_d", -4, 324, 0.9), ("bramble_a", -34, 307, 1.2))
+# In m of the world, and the size: behind the waterfall's rock, by the chapel, and near the viaduct's halt and mound.
+ALONE = (("oak_c", 58, 300, 0.9), ("birch_a", 66, 312, 0.95), ("oak_e", 74, 328, 0.9), ("birch_d", 56, 276, 0.9), ("oak_b", 24, 366, 1.0), ("birch_c", 38, 361, 0.8), ("young_a", 8, 362, 1.1),
+         ("oak_d", 30, 249, 0.9), ("bramble_a", 57, 288, 1.2),
+         ("oak_e", 385.0, -51.2, 1.0), ("oak_d", 392.2, -12.7, 0.74), ("oak_a", 417.3, -21.9, 1.0), ("oak_c", 412.7, -40.4, 0.72),
+         ("birch_b", -262, 571, 0.9), ("birch_a", -256, 566, 0.8), ("oak_b", -274, 630, 0.9), ("oak_e", 352, 712, 0.85), ("birch_c", 366, 709, 0.8), ("young_b", 339, 708, 1.1))
 # Things below the trees: a shape, m of the lap, side, how far into the wood from its first trees, turned by degrees.
-LYING = (("trunk_a", 1512, 1, 1.0, 12), ("trunk_b", 1590, -1, 2.0, -25), ("trunk_b", 2650, -1, 1.5, 30), ("trunk_a", 2870, -1, 2.0, -8), ("trunk_a", 3310, -1, 1.5, 15),
+LYING = (("trunk_b", 1590, -1, 2.0, -25), ("trunk_b", 2650, -1, 1.5, 30), ("trunk_a", 2870, -1, 2.0, -8), ("trunk_a", 3310, -1, 1.5, 15),
          ("trunk_b", 3420, -1, 3.0, 50), ("trunk_a", 3700, 1, 2.0, -14))
-PILES = (("pile_a", 1556, 1, -4.0, 4), ("pile_b", 1560.5, 1, -3.8, -3), ("pile_a", 2905, -1, -4.0, -5), ("pile_a", 2909.5, -1, -4.2, 3), ("pile_b", 3352, -1, -4.0, 6))
+PILES = (("pile_a", 2905, -1, -4.0, -5), ("pile_a", 2909.5, -1, -4.2, 3), ("pile_b", 3352, -1, -4.0, 6))
 
 
 def place(land):
@@ -53,14 +59,11 @@ def place(land):
     here = land.noise(70, 31)[land.cell_of(old)] + rng.normal(0, 0.10, len(old))
     room = lambda name: next(far for word, far in ROOM.items() if name.startswith(word))
     placed, rooms, names = np.zeros((0, 2)), [], []
-    low = land.low[land.cell_of(old)]
     for i in rng.permutation(len(old)):
         if conifers[i]:
             choice = [rng.choice(pines if here[i] > 0.58 else firs), rng.choice(birches)][:: -1 if rng.random() < 0.06 else 1]
         else:
             choice = [rng.choice(oaks if here[i] < 0.62 else birches), rng.choice(birches), "slopes/young_a"]
-        if low[i]:
-            choice = ["slopes/young_b"] if rng.random() < 0.3 else ["slopes/bramble_a"]
         away = np.hypot(*(placed - old[i]).T) if len(placed) else np.zeros(0)
         for name in choice:
             # Crowns in a wood reach into each other.
@@ -80,8 +83,8 @@ def place(land):
             first[name, d] = land.put("slopes/" + name, d, side, back + into, turn, reach=0.8)
     out += first.values()
     for d, side, back, parts in RIDGE:
-        out += [land.put("slopes/" + name, d, side, back + away, rng.uniform(0, 360), size, along, 0.12, bright=(0.9, 1.1)) for name, along, away, size in parts]
-    out += [land.rows(land.kind("slopes/" + name), [(x, y)], size, 0.12) for name, x, y, size in KNOLL]
+        out += [land.put("slopes/" + name, d, side, back + away, rng.uniform(-6, 6) if name.startswith("pile") else rng.uniform(0, 360), size, along, 0.12, bright=(0.9, 1.1)) for name, along, away, size in parts]
+    out += [land.rows(land.kind("slopes/" + name), [(x, y)], size, 0.12) for name, x, y, size in ALONE]
     return out
 
 

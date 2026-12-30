@@ -6,6 +6,7 @@ young_     oaks of 4 to 6 m                                     bramble_, fern_
 
 Its two sheets hold several pictures each: LEAVES has sprays, a frond, bark and a cut end, FAR has all that is seen from afar.
 """
+import bpy
 import numpy as np
 
 from lib.files import OWN, SIDE
@@ -108,6 +109,12 @@ class Slopes(Solids):
         self.afar = k.add_sheet(np.zeros((SIDE, SIDE, 3), np.float32), np.zeros((SIDE, SIDE, 1), np.float32))
         self.draw_leaves()
 
+    def photograph(self, whole, name):
+        """As `set_up`, with fewer rays: each picture here is taken twice as large and then averaged."""
+        thing, camera = self.k.set_up(whole, name)
+        bpy.context.scene.cycles.samples = 5
+        return thing, camera
+
     # ---- The sheet with the leaves
 
     def leaf_cards(self, places, ways, ups, sizes, sheet, spots, half, tint=(1, 1, 1), narrow=1.0, sees=None):
@@ -139,7 +146,7 @@ class Slopes(Solids):
         at = lambda t: foot + way * t + across * bend * 4 * t * (1 - t)
         line = [at(t) for t in np.linspace(0, 1, 5)]
         parts += [self.twig(a, b, wide) for a, b in zip(line, line[1:])]
-        t = np.sort(rng.uniform(0.12, 1.0, leaves))
+        t = np.sort(np.r_[rng.uniform(0.12, 1.0, leaves - 3), 0.95, 0.98, 1.0])
         side = np.where(np.arange(leaves) % 2, 1, -1)
         ways = [unit(way) * rng.uniform(0.3, 1.1) + unit(across) * s * rng.uniform(0.5, 1.1) * (1.1 - 0.6 * q) + (0, 0, rng.normal(0, 0.3)) for s, q in zip(side, t)]
         ups = [(rng.normal(0, 0.45), rng.normal(0, 0.45), 1) for _ in t]
@@ -157,7 +164,7 @@ class Slopes(Solids):
         def take(name, parts, wide, tall):
             """`wide` by `tall` m seen from above, whose foot is at the picture's bottom."""
             left, top, right, bottom = LEAVES[name]
-            thing, camera = k.set_up(together(parts), name)
+            thing, camera = self.photograph(together(parts), name)
             seen = k.shot(camera, (0, tall / 2, 50), (0, 0, 0), max(wide, tall), 2 * (right - left), 2 * (bottom - top))
             k.remove(thing)
             both[top:bottom, left:right] = seen.reshape(bottom - top, 2, right - left, 2, 4).mean((1, 3))
@@ -188,11 +195,11 @@ class Slopes(Solids):
                     at = foot + (tip - foot) * t + unit(way) * 0.02 + (0, 0, k.rng.uniform(0.01, 0.1))
                     turned = [way, way + 1.3 * np.array((-way[1], way[0], 0)), way - 1.3 * np.array((-way[1], way[0], 0))]
                     parts += self.leaf_cards([at] * 3, turned, [(k.rng.normal(0, 0.4), k.rng.normal(0, 0.4), 1)] * 3, [0.052, 0.042, 0.042], beech, BEECH, (0.16, 0.125))
-            take(f"bramble_{i}", parts, 0.72, 0.72)
+            take(f"bramble_{i}", parts, 0.80, 0.80)
         # A frond: narrow leaflets, shorter towards its tip.
         parts = [self.twig((0, 0, 0), (0, 0.98, 0), 0.012)]
-        for t in np.linspace(0.16, 0.985, 34):
-            long = 0.235 * np.sin(np.pi * np.clip((1.06 - t) / 1.0, 0, 1) ** 0.8) ** 0.8 + 0.012
+        for t in np.linspace(0.12, 0.985, 44):
+            long = 0.225 * min(((1 - t) / 0.66) ** 0.85, 0.45 + 0.55 * t / 0.34) + 0.010
             for s in (-1, 1):
                 parts += self.leaf_cards([(0, t, 0.02)], [(s, 0.38, 0)], [(0, 0, 1)], [long], beech, BEECH, (0.16, 0.125), narrow=0.021 / max(long, 0.02) / 0.78)
         take("fern", parts, 1.0, 1.0)
@@ -330,11 +337,11 @@ class Slopes(Solids):
         for i in range(count):
             t = (i + 0.5) / count
             a = turn + i * 2.39996 + rng.normal(0, 0.35)
-            z = trunk + (tall - trunk) * (0.16 + 0.76 * t ** 0.9) + rng.normal(0, 0.05) * tall
+            z = trunk + (tall - trunk) * (0.06 + 0.86 * t ** 0.95) + rng.normal(0, 0.05) * tall
             # Widest somewhat below the middle.
             r = wide / 2 * np.sqrt(np.clip(1 - ((t - 0.36) / 0.70) ** 2, 0.03, 1)) * rng.uniform(1 - gaps, 1.06)
             r *= 1 + one_sided * np.cos(a - turn)
-            size = wide * rng.uniform(0.125, 0.205) * (1 - 0.25 * t)
+            size = wide * rng.uniform(0.095, 0.185) * (1 - 0.25 * t)
             out.append(((r - 0.55 * size) * np.cos(a) + lean * z * np.cos(turn), (r - 0.55 * size) * np.sin(a) + lean * z * np.sin(turn), min(z, tall - size * flat), size, size * flat))
         return np.array(out)
 
@@ -355,7 +362,7 @@ class Slopes(Solids):
         picked = [picked[i % len(picked)] for i in range(count)]
         at = tree.nodes[picked]
         ways = unit(at - tree.nodes[[tree.parent[i] for i in picked]])
-        at = at + rng.normal(0, 0.16, at.shape) - ways * 0.35 * size
+        at = at + rng.normal(0, 0.30 if word == "oak" else 0.20, at.shape) - ways * 0.35 * size
         hangs = word == "birch"
         for p, way in zip(at, ways):
             way = unit(way + rng.normal(0, 0.55, 3) + ((0, 0, -1.7) if hangs else (0, 0, -0.10)))
@@ -377,7 +384,7 @@ class Slopes(Solids):
         tall = corners[:, 2].max() * 1.02
         half = max(np.abs(corners[:, :2]).max() * 1.02, tall * aspect / 2)
         tall = 2 * half / aspect
-        thing, camera = self.k.set_up(whole, name)
+        thing, camera = self.photograph(whole, name)
         out = []
         for view, (l, t, r, b) in enumerate(rects):
             turn = view * np.pi / 2
@@ -428,7 +435,7 @@ class Slopes(Solids):
         """Slender, with a white stem to the top, thin boughs that rise and twigs that hang."""
         k = self.k
         k.dice(seed)
-        rng, lines, clouds, points = k.rng, [], [], []
+        rng, lines, clouds, points, many = k.rng, [], [], [], 30 if stems == 1 else 18
         for i in range(stems):
             top = tall * (1 if i == 0 else rng.uniform(0.72, 0.92))
             a, out = rng.uniform(0, 6.28) + i * 2.1, 0.0 if stems == 1 else 0.11
@@ -436,14 +443,14 @@ class Slopes(Solids):
             sway = rng.normal(0, 0.16, 2)
             line = np.column_stack([out * z * np.cos(a) + sway[0] * np.sin(z / top * 5), out * z * np.sin(a) + sway[1] * np.sin(z / top * 4), z])
             lines.append(line)
-            for j in range(15 if stems == 1 else 10):
-                t = 0.30 + 0.68 * (j + 0.5) / (15 if stems == 1 else 10)
+            for j in range(many):
+                t = 0.30 + 0.68 * (j + 0.5) / many
                 at = np.array([np.interp(t * top, z, line[:, m]) for m in range(3)])
                 q, r = j * 2.4 + rng.normal(0, 0.4), wide / 2 * (np.sin(np.pi * np.clip(1.12 - t, 0, 1)) ** 0.75) * rng.uniform(0.35, 1.05)
-                size = wide * rng.uniform(0.13, 0.22) * (1.15 - 0.55 * t)
+                size = wide * rng.uniform(0.10, 0.19) * (1.2 - 0.6 * t)
                 c = (at[0] + r * 0.75 * np.cos(q), at[1] + r * 0.75 * np.sin(q), at[2] + 0.25 * r, size, size * 1.5)
                 clouds.append(c)
-                points.append(unit(rng.normal(0, 1, (12, 3))) * rng.uniform(0.2, 0.9, 12)[:, None] * (size, size, size * 1.2) + c[:3])
+                points.append(unit(rng.normal(0, 1, (7, 3))) * rng.uniform(0.2, 1.1, 7)[:, None] * (size, size, size * 1.2) + c[:3])
         clouds = np.array(clouds)
         tree = Tree(rng, lines, np.concatenate(points), 0.62, 5.0, 0.62, 0.26, 0.30).thicken(0.008, 2.1, foot)
         # The stems get thinner evenly.
@@ -453,7 +460,7 @@ class Slopes(Solids):
             tree.r[at : at + len(line)] = foot * (1 if i == 0 else 0.75) * (0.10 + 0.90 * share**0.9)
             at += len(line)
         light = self.light_in(clouds)
-        sees = lambda p: np.clip(light(p)[0] * 0.6 + 0.35, 0.35, 0.9)
+        sees = lambda p: np.clip(light(p)[0] * 0.45 + 0.52, 0.5, 0.95)
         near = self.wood(tree, 40, 0.010, 7, sees, True) + self.crown(tree, clouds, "birch", cards[0], 1.0, light)
         middle = self.wood(tree, 9, 0.03, 4, sees, True) + self.crown(tree, clouds, "birch", cards[1], 1.75, light)
         full = self.wood(tree, 70, 0.009, 6, sees, True) + self.crown(tree, clouds, "birch", cards[0] * 2, 0.8, light)
@@ -577,8 +584,8 @@ class Slopes(Solids):
             while x < long / 2 - 0.05:
                 r = rng.uniform(0.065, 0.11)
                 logs.append((x + r, z + r * rng.uniform(0.85, 1.1), r, rng.uniform(-0.05, 0.05)))
-                x += 2 * r * 0.97
-            z, row = z + 0.155, row + 1
+                x += 2 * r * 0.93
+            z, row = z + 0.138, row + 1
         colour = np.array(k.colour("bark"))
         posts = [part for x in (-long / 2 - 0.07, long / 2 + 0.07) for part in self.beam((x, 0, -0.3), (x + 0.02, 0.0, high + 0.25), 0.09, self.bark, colour * 1.1)]
         top = max(z + 2 * r for _, z, r, _ in logs)
@@ -591,11 +598,15 @@ class Slopes(Solids):
         # From further away a box with the picture of all these ends.
         rect, = FAR["pile"]
         l, t, r, b = rect
-        thing, camera = k.set_up(near, "pile")
+        thing, camera = self.photograph(near, "pile")
         wide = long + 0.3
         seen = k.shot(camera, (0, -100, wide / 4), (np.pi / 2, 0, 0), wide, 2 * (r - l), 2 * (b - t))
         k.remove(thing)
-        self.far[t:b, l:r] = seen.reshape(b - t, 2, r - l, 2, 4).mean((1, 3))
+        seen = seen.reshape(b - t, 2, r - l, 2, 4).mean((1, 3))
+        # Between the ends it is dark.
+        inner = (np.arange(b - t)[::-1] + 0.5) / (b - t) * wide / 2 < top
+        seen[inner] += (1 - seen[inner, :, 3:]) * (0.012, 0.009, 0.006, 1.0)
+        self.far[t:b, l:r] = seen
         out, half = [], long / 2 - 0.02
         for sign in (-1, 1):
             corners = [(-half * -sign, sign * deep / 2, 0), (half * -sign, sign * deep / 2, 0), (half * -sign, sign * deep / 2, top - 0.06), (-half * -sign, sign * deep / 2, top - 0.06)]
@@ -611,17 +622,17 @@ class Slopes(Solids):
 def make(k):
     s, kinds = Slopes(k), {}
     # Each of another habit: an old one, wide and low, one that the wind has bent, a tall one from a wood, one with a dead top, and one in between.
-    oaks = (("a", 101, dict(tall=13.5, wide=16.0, trunk=2.6, foot=0.62, count=15, flat=0.55, gaps=0.40, dead=2, cards=(1150, 300))),
-            ("b", 102, dict(tall=12.0, wide=13.0, trunk=2.9, foot=0.45, count=11, flat=0.55, lean=0.09, one_sided=0.42, gaps=0.45, cards=(900, 240))),
-            ("c", 103, dict(tall=17.0, wide=11.0, trunk=5.0, foot=0.42, count=12, flat=0.80, gaps=0.45, dead=1, cards=(950, 260))),
-            ("d", 104, dict(tall=14.5, wide=12.5, trunk=3.4, foot=0.55, count=9, flat=0.60, one_sided=0.2, gaps=0.55, dead=5, cards=(760, 210))),
-            ("e", 105, dict(tall=15.0, wide=13.5, trunk=3.6, foot=0.46, count=13, flat=0.66, lean=0.03, one_sided=0.15, gaps=0.40, cards=(1050, 280))))
+    oaks = (("a", 101, dict(tall=13.5, wide=16.0, trunk=2.6, foot=0.62, count=25, flat=0.70, gaps=0.42, dead=2, cards=(1150, 300))),
+            ("b", 102, dict(tall=12.0, wide=13.0, trunk=2.9, foot=0.45, count=18, flat=0.70, lean=0.045, one_sided=0.30, gaps=0.48, cards=(900, 240))),
+            ("c", 103, dict(tall=17.0, wide=11.0, trunk=4.6, foot=0.40, count=19, flat=0.95, gaps=0.45, dead=1, cards=(950, 260))),
+            ("d", 104, dict(tall=14.5, wide=12.5, trunk=3.4, foot=0.48, count=15, flat=0.75, one_sided=0.2, gaps=0.55, dead=5, cards=(760, 210))),
+            ("e", 105, dict(tall=15.0, wide=13.5, trunk=3.6, foot=0.44, count=21, flat=0.80, lean=0.03, one_sided=0.15, gaps=0.40, cards=(1050, 280))))
     for letter, seed, how in oaks:
         kinds["oak_" + letter] = s.broadleaf("oak_" + letter, seed, "oak", **how)
     for letter, seed, stems, tall, wide, foot, cards in (("a", 201, 1, 17.0, 6.6, 0.17, (620, 170)), ("b", 202, 1, 14.5, 5.8, 0.14, (520, 140)), ("c", 203, 1, 18.0, 5.6, 0.18, (560, 150)), ("d", 204, 3, 14.0, 7.0, 0.15, (760, 210))):
         kinds["birch_" + letter] = s.birch("birch_" + letter, seed, stems, tall, wide, foot, cards)
     for letter, seed, tall, wide in (("a", 301, 5.6, 4.0), ("b", 302, 4.2, 3.4)):
-        kinds["young_" + letter] = s.broadleaf("young_" + letter, seed, "oak", tall, wide, 0.9, 0.07, 8, flat=0.9, gaps=0.5, cards=(260, 70), size=0.80)
+        kinds["young_" + letter] = s.broadleaf("young_" + letter, seed, "oak", tall, wide, 0.7, 0.07, 11, flat=1.0, gaps=0.5, cards=(260, 70), size=0.80)
     for letter, seed, long, deep, tall, cards in (("a", 401, 3.4, 2.2, 1.35, 230), ("b", 402, 2.4, 2.0, 1.0, 170)):
         kinds["bramble_" + letter] = s.bramble("bramble_" + letter, seed, long, deep, tall, cards)
     for letter, seed, plants, spread, tall in (("a", 501, 6, 0.75, 0.62), ("b", 502, 4, 0.5, 0.75)):

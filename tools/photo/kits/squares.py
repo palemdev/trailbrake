@@ -605,6 +605,7 @@ class Squares(Solids):
     def cafe(self, level, seats, wood, cloth=None):
         """A table with chairs, and a parasol through its middle if `cloth` is its colour. Chairs aren't quite in their places."""
         out = self.table(level)
+        # `seats` in places/moewenkai/squares.py throws the same dice, to tell where people can sit.
         self.k.dice(2310 + seats)
         for i in range(seats):
             q, far = 2 * np.pi * i / seats + 0.5 + self.k.rng.normal(0, 0.12), self.k.rng.uniform(0.60, 0.74)
@@ -729,11 +730,11 @@ class Squares(Solids):
             # Thin sheets of water, where the bowl has eight lips.
             for q in np.arange(8) * np.pi / 4:
                 way, side = np.array([np.cos(q), np.sin(q)]), np.array([-np.sin(q), np.cos(q)])
-                steps = [(1.23, 1.89, 0.045), (1.36, 1.72, 0.035), (1.46, 1.32, 0.026), (1.54, 0.62, 0.035)][:: 1 if level == 0 else 3]
+                steps = [(1.22, 1.89, 0.034), (1.36, 1.72, 0.022), (1.46, 1.32, 0.014), (1.54, 0.62, 0.020)][:: 1 if level < 2 else 3]
                 for (r0, z0, w0), (r1, z1, w1) in zip(steps[:-1], steps[1:]):
                     c = [(*(way * r1 - side * w1), z1), (*(way * r1 + side * w1), z1), (*(way * r0 + side * w0), z0), (*(way * r0 - side * w0), z0)]
                     for order in ((0, 1, 2, 3), (1, 0, 3, 2)):
-                        parts.append(self.picture([c[i] for i in order], ICE, (0.95, 0.98, 1.0), 0.9))
+                        parts.append(self.picture([c[i] for i in order], ICE, (0.72, 0.76, 0.78), 0.85))
             out.append(together(parts))
         return out
 

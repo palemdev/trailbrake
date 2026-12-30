@@ -42,9 +42,24 @@ def bunting(land, side=-1):
     return rows + [land.rows(land.kind("squares/post"), np.array(list(posts.values())), 1.0, 0.02, 0.0, (0.95, 1.0))]
 
 
+def put(land, name, d, side, back, turn):
+    whole = int(d)
+    return land.put("squares/" + name, whole, side, back, turn, along=(d - whole) * side, sunk=0.0)
+
+
 def place(land):
-    out = bunting(land)
-    for name, d, side, back, turn in STALLS + TABLES + OTHERS:
-        whole = int(d)
-        out.append(land.put("squares/" + name, whole, side, back, turn, along=(d - whole) * side, sunk=0.0))
-    return out
+    return bunting(land) + [put(land, *one) for one in STALLS + TABLES + OTHERS]
+
+
+def seats(land):
+    """For who sits people down: x, y, z of each chair's middle on the ground, and the turn in rad for `rows` of who looks to the
+    table. The seat is 0.46 m above, and the back begins 0.2 m behind the middle."""
+    out = []
+    for row, (name, *_) in zip(np.concatenate([put(land, *one) for one in TABLES]), TABLES):
+        many, (x, y, z, turn) = {"cafe_two": 2, "cafe_three": 3}.get(name, 4), row[1:5]
+        # The same chance as in `cafe` of the kit.
+        rng = np.random.default_rng(2310 + many)
+        for i in range(many):
+            q, far = 2 * np.pi * i / many + 0.5 + rng.normal(0, 0.12), rng.uniform(0.60, 0.74)
+            out.append((x + far * np.cos(q + turn), y + far * np.sin(q + turn), z, turn + q - np.pi / 2 + rng.normal(0, 0.16)))
+    return np.array(out)

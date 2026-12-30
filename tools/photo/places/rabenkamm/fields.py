@@ -1,166 +1,463 @@
-"""The farmland around the Rabenkamm: fields, and the hedges, fences, gates, bales and tracks between them.
+"""The farmland around the Rabenkamm: fields, and the hedges, fences, gates, bales and woods between them.
 
-`FieldMap` divides 4 km of land into fields. It is the one source for both: what the ground looks like (`picture`, for whoever
-paints it), and where hedges and all else stand. Its fields are rectangles, cut in two again and again on a grid that is bent
-smoothly, so that no border is quite straight, and rows of a crop follow the borders.
+`FieldMap` is the one source for both: `areas` says what the ground looks like, for whoever paints it, and `place` puts hedges and
+all else on the borders of the same fields. Inside the lap and around the valley, meadows lie between lines of the same height, as
+a farmer would mow them. On the level land outside are strips of crops, cut in two again and again on a grid that is bent smoothly.
 """
 import numpy as np
+from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates
+from scipy.spatial import cKDTree
 
-KITS = ("fields",)
+KITS = ("fields", "trees")
 
 # The map: m on each side, m for each of its pixels, and its middle.
 WIDE, CELL, MIDDLE = 4096.0, 2.0, np.array([100.0, 520.0])
 # What a field is, and its colour in linear light, by colours.txt. The ground's scans give the structure.
-KINDS = ("meadow", "mown", "dry", "stubble", "ploughed", "green", "ripe", "wood", "track")
+KINDS = ("meadow", "mown", "dry", "stubble", "ploughed", "green", "ripe", "wood", "lane")
+MEADOW, MOWN, DRY, STUBBLE, PLOUGHED, GREEN, RIPE, WOOD, LANE_KIND = range(9)
 COLOURS = np.array([(0.110, 0.128, 0.040), (0.150, 0.158, 0.058), (0.180, 0.158, 0.076), (0.300, 0.230, 0.118), (0.135, 0.098, 0.062),
-                    (0.078, 0.110, 0.032), (0.300, 0.232, 0.108), (0.040, 0.046, 0.018), (0.230, 0.175, 0.115)])
-MEADOW, MOWN, DRY, STUBBLE, PLOUGHED, GREEN, RIPE, WOOD, TRACK = range(9)
-SHARE = np.array([0.31, 0.20, 0.10, 0.13, 0.05, 0.10, 0.08, 0.03])
+                    (0.078, 0.110, 0.032), (0.300, 0.232, 0.108), (0.040, 0.046, 0.018), (0.215, 0.170, 0.108)])
+OUTSIDE = np.array([0.40, 0.17, 0.12, 0.10, 0.025, 0.10, 0.075, 0.01])
+INSIDE = np.array([0.50, 0.17, 0.33])
 VERGE = 16.0  # behind the walls no field begins before this
-SMALLEST = 11000.0  # m2 of a field
+
+# The valley's lowest place, and the heights of the lines around it between two meadows.
+VALLEY, LINES = np.array([-110.0, 900.0]), (-15.0, -8.0, -1.5, 7.0, 16.0, 26.0, 36.0)
+# For other groups: the village and the waterfall, and the stream. Nothing of ours stands in these boxes, nor this near to the stream.
+KEPT = [(-240, -35, 392, 565), (-80, 55, 260, 355)]
+STREAM = np.array([(-75, 310), (-66, 352), (-32, 388), (-12, 440), (-15, 480), (-30, 560), (-28, 600), (-40, 640), (-62, 735)], float)
+# The viaduct: from, to, and how far off it we keep. The embankments at its ends are wider, and so is the mound.
+VIADUCT = [((-173, 605), (215, 650), 8), ((-242, 597), (-173, 605), 22), ((215, 650), (313, 661), 22), ((313, 661), (408, 672), 36)]
+# Lanes: from the village past the stream's culvert and up the slope that one sees from the ridge, with one to a gate at the track.
+LANES = [np.array(line, float) for line in ([(-140, 566), (-152, 640), (-118, 706), (-60, 748), (60, 742), (190, 716), (300, 728), (430, 722), (500, 650), (490, 520), (470, 400)],
+                                            [(190, 716), (240, 770), (262, 815)], [(430, 722), (500, 745), (575, 742)])]
+LANE = 3.0  # m wide
+# Orchards: their middle, how far they go to both sides, and how they are turned in degrees.
+ORCHARDS = [((60, 480), 45, 34, 20), ((-300, 560), 30, 40, 65), ((330, 520), 42, 30, 128)]
+# Stretches of the track, by its side, that others hold up to so far behind the wall: the farm, and the viaduct.
+HELD = [(895, 995, -1, 58), (3095, 3255, 1, 130), (3095, 3255, -1, 130)]
 
 
 class FieldMap:
     def __init__(self, land):
         self.land, self.rng = land, np.random.default_rng(1200)
         self.waves = [(self.rng.uniform(-1, 1, 2) / size, self.rng.uniform(0, 6.28, 2), much) for size, much in ((420, 55), (300, 32), (120, 7), (70, 3.0))]
-        self.turn = np.radians(14)
-        self.fields = []
-        self.split((-2700.0, -2700.0, 2700.0, 2700.0), 0)
-        self.fields = np.array(self.fields)
-        self.kinds = self.chosen()
+        self.loop = land.middle[::4]
+        self.heights()
+        # Each field: its outline, kind, colour and the way of its rows. Each border: its line, and the fields beside it.
+        self.outlines, self.kinds, self.ways, self.borders, self.is_inside = [], [], [], [], []
+        self.strips()
+        self.meadows()
+        self.kinds, self.is_inside = np.array(self.kinds), np.array(self.is_inside)
+        self.bright = self.rng.uniform(0.86, 1.14, len(self.kinds))
+        self.warm = self.rng.uniform(-1, 1, len(self.kinds))
 
-    # ---- The bent grid
+    def heights(self):
+        """The hills, smoothly, each 10 m."""
+        self.low = np.array([-1000.0, -500.0])
+        x, y = np.meshgrid(self.low[0] + np.arange(220) * 10, self.low[1] + np.arange(200) * 10, indexing="ij")
+        self.hills = gaussian_filter(self.land.height(np.column_stack([x.ravel(), y.ravel()])).reshape(x.shape), 2.5)
+        self.steep = np.hypot(*np.gradient(self.hills, 10.0))
 
-    def out(self, u):
-        """From the grid into the world."""
+    def of_hills(self, grid, xy):
+        return map_coordinates(grid, (np.asarray(xy, float).reshape(-1, 2) - self.low).T / 10, order=1, mode="nearest")
+
+    # ---- Level land: strips
+
+    def out(self, u, turn=np.radians(14)):
+        """From the bent grid into the world."""
         u = np.asarray(u, float)
-        c, s = np.cos(self.turn), np.sin(self.turn)
+        c, s = np.cos(turn), np.sin(turn)
         p = np.stack([u[..., 0] * c - u[..., 1] * s, u[..., 0] * s + u[..., 1] * c], -1)
-        return p + self.bend(p) + MIDDLE
+        return p + sum(much * np.stack([np.sin(p @ way + at[0]), np.cos(p @ way * 0.9 + at[1])], -1) for way, at, much in self.waves) + MIDDLE
 
-    def bend(self, p):
-        return sum(much * np.stack([np.sin(p @ way + at[0]), np.cos(p @ way * 0.9 + at[1])], -1) for way, at, much in self.waves)
+    def line(self, a, b, step=12.0):
+        """A border from one place of the grid to another, in the world."""
+        a, b = np.asarray(a, float), np.asarray(b, float)
+        n = max(2, int(np.ceil(np.linalg.norm(b - a) / step)) + 1)
+        return self.out(a + (b - a) * np.linspace(0, 1, n)[:, None])
 
-    def back(self, xy):
-        """From the world into the grid."""
-        q = np.asarray(xy, float) - MIDDLE
-        p = q.copy()
-        for _ in range(12):
-            p = q - self.bend(p)
-        c, s = np.cos(self.turn), np.sin(self.turn)
-        return np.stack([p[..., 0] * c + p[..., 1] * s, -p[..., 0] * s + p[..., 1] * c], -1)
-
-    def split(self, box, deep):
+    def split(self, box, wide, found):
+        """Large pieces first, and then each into strips beside each other, of a width and a way of its own."""
         x0, y0, x1, y1 = box
         w, h = x1 - x0, y1 - y0
-        area = w * h
-        if area < SMALLEST * 2.1 or (area < 70000 and self.rng.random() < 0.30 + 0.35 * (area < 34000)):
-            self.fields.append(box)
+        if w * h < wide or min(w, h) < 170:
+            across = w > h
+            if self.rng.random() < 0.25:
+                across = not across
+            at, end = (x0, x1) if across else (y0, y1)
+            while at < end - 1:
+                step = self.rng.choice([46, 62, 80, 110, 160]) * self.rng.uniform(0.85, 1.2)
+                to = end if at + 1.5 * step > end else at + step
+                found.append((at, y0, to, y1) if across else (x0, at, x1, to))
+                at = to
             return
-        # Mostly across the longer side, but strips may get long.
-        across = w > h * self.rng.uniform(0.62, 1.35)
-        share = self.rng.uniform(0.34, 0.66)
-        for part in ((0, share), (share, 1)):
-            self.split((x0 + w * part[0], y0, x0 + w * part[1], y1) if across else (x0, y0 + h * part[0], x1, y0 + h * part[1]), deep + 1)
+        share = self.rng.uniform(0.36, 0.64)
+        for a, b in ((0, share), (share, 1)):
+            self.split((x0 + w * a, y0, x0 + w * b, y1) if w > h * self.rng.uniform(0.75, 1.3) else (x0, y0 + h * a, x1, y0 + h * b), wide, found)
 
-    def middles(self):
-        return self.out((self.fields[:, :2] + self.fields[:, 2:]) / 2)
-
-    def chosen(self):
-        """A kind for each field: woods in groups and away from the track, no plough where it is steep, no neighbours alike."""
-        middle, land = self.middles(), self.land
-        kinds = self.rng.choice(len(SHARE), len(self.fields), p=SHARE)
+    def strips(self):
+        f = []
+        self.split((-2700.0, -2700.0, 2700.0, 2700.0), 85000, f)
+        # Some of the cuts went the other way in both halves, which would leave gaps: only whole ones stay.
+        f = np.array(f)
+        middle, land = self.out((f[:, :2] + f[:, 2:]) / 2), self.land
+        kinds = self.rng.choice(len(OUTSIDE), len(f), p=OUTSIDE)
         back = land.past_walls(middle, False)[0]
         clump = np.sin(middle[:, 0] / 260 + 1.0) + np.sin(middle[:, 1] / 210 + 2.2) + np.sin((middle[:, 0] + middle[:, 1]) / 330)
-        kinds[(clump > 1.55) & (back > 260)] = WOOD
-        kinds[(kinds == WOOD) & (back < 200)] = MEADOW
-        steep = np.hypot(*land.slope(middle).T)
-        kinds[(steep > 0.12) & (kinds >= STUBBLE) & (kinds <= RIPE)] = MOWN
-        f = self.fields
-        for i in range(1, len(f)):
-            touch = (f[:i, 0] <= f[i, 2] + 1) & (f[:i, 2] >= f[i, 0] - 1) & (f[:i, 1] <= f[i, 3] + 1) & (f[:i, 3] >= f[i, 1] - 1)
-            if kinds[i] != WOOD and (kinds[:i][touch] == kinds[i]).any():
-                free = [k for k in ((MEADOW, MOWN, DRY) if steep[i] > 0.12 else range(WOOD)) if k not in kinds[:i][touch]]
-                kinds[i] = self.rng.choice(free) if free else kinds[i]
-        return kinds
-
-    def field_at(self, xy, chunk=200_000):
-        """The number of the field at each place, or -1, and its place in the grid."""
-        u = self.back(xy)
-        order = np.full(len(u), -1)
-        # Squares of 50 m, each with the fields that reach into it.
-        cell = np.floor((u + 2700) / 50).astype(int)
-        inside = ((cell >= 0) & (cell < 108)).all(1)
-        table = {}
-        for i, (x0, y0, x1, y1) in enumerate(self.fields):
-            for a in range(int((x0 + 2700) // 50), min(107, int((x1 + 2700) // 50)) + 1):
-                for b in range(int((y0 + 2700) // 50), min(107, int((y1 + 2700) // 50)) + 1):
-                    table.setdefault(a * 108 + b, []).append(i)
-        most = max(map(len, table.values()))
-        look = np.full((108 * 108, most), -1)
-        for key, some in table.items():
-            look[key, :len(some)] = some
-        mine = look[cell[inside, 0] * 108 + cell[inside, 1]]
-        got, at = np.full(len(mine), -1), u[inside]
-        for column in mine.T:
-            f = self.fields[column]
-            hit = (column >= 0) & (at[:, 0] >= f[:, 0]) & (at[:, 0] < f[:, 2]) & (at[:, 1] >= f[:, 1]) & (at[:, 1] < f[:, 3])
-            got[hit] = column[hit]
-        order[inside] = got
-        return order, u
-
-    def borders(self):
-        """Each border between two fields once, as its two ends in the grid, and the fields on both sides."""
-        out, f = [], self.fields
+        kinds[(clump > 1.7) & (back > 300)] = WOOD
+        kinds[(kinds == WOOD) & (back < 220)] = MEADOW
+        near = ((middle > self.low + 50) & (middle < self.low + (2100, 1900))).all(1)
+        grassy = near & (self.of_hills(self.steep, middle) > 0.035)
+        kinds[grassy] = self.rng.choice(3, grassy.sum(), p=INSIDE)
+        touches = lambda i: np.flatnonzero((f[:, 0] <= f[i, 2] + 1) & (f[:, 2] >= f[i, 0] - 1) & (f[:, 1] <= f[i, 3] + 1) & (f[:, 3] >= f[i, 1] - 1))
+        for i in range(len(f)):
+            if kinds[i] in (STUBBLE, PLOUGHED, GREEN, RIPE) and (kinds[touches(i)] == kinds[i]).sum() > 1:
+                kinds[i] = self.rng.choice((MEADOW, MOWN, DRY))
+        for i, (x0, y0, x1, y1) in enumerate(f):
+            sides = [self.line(a, b) for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0)))]
+            self.outlines.append(np.concatenate([side[:-1] for side in sides]))
+            long = sides[0] if x1 - x0 > y1 - y0 else sides[1]
+            self.ways.append(np.arctan2(*(long[-1] - long[0])[::-1]) % np.pi)
+            self.is_inside.append(False)
+        self.kinds += list(kinds)
         for axis in (0, 1):
             other = 1 - axis
             for i in range(len(f)):
                 for j in np.flatnonzero(np.abs(f[:, axis] - f[i, axis + 2]) < 1e-6):
                     low, high = max(f[i, other], f[j, other]), min(f[i, other + 2], f[j, other + 2])
-                    if high - low > 8:
+                    if high - low > 20:
                         ends = np.zeros((2, 2))
                         ends[:, axis], ends[:, other] = f[i, axis + 2], (low, high)
-                        out.append((ends, i, j))
+                        self.borders.append((self.line(*ends), i, j))
+
+    # ---- The valley and the infield: meadows between lines of the same height
+
+    def meadows(self):
+        q = np.arange(720) / 720 * 2 * np.pi
+        way = np.column_stack([np.cos(q), np.sin(q)])
+        r = np.arange(0, 1300, 5.0)
+        z = self.of_hills(self.hills, (VALLEY + way[:, None] * r[:, None]).reshape(-1, 2)).reshape(720, -1)
+        rings = [np.zeros(720)]
+        for number, height in enumerate(LINES):
+            above = z >= height
+            at = np.where(above.any(1), above.argmax(1) * 5.0, 1300.0)
+            at = np.clip(at, rings[-1] + 80, rings[-1] + 210)
+            rings.append(gaussian_filter1d(at, 14, mode="wrap") + 7 * np.sin(q * (5 + number) + number))
+        self.rings = np.array(rings + [np.full(720, 1500.0)])
+        first = len(self.kinds)
+        for k in range(len(self.rings) - 1):
+            inner, outer = self.rings[k], np.minimum(self.rings[k + 1], self.rings[k] + 210)
+            # A cut goes straight up the slope, each 120 to 260 m.
+            cuts, at = [], self.rng.uniform(0, 0.8)
+            begin = at
+            while at < begin + 2 * np.pi - 0.05:
+                cuts.append(at)
+                middle = np.interp(at, q, (inner + outer) / 2, period=2 * np.pi)
+                at += self.rng.uniform(130, 270) / max(middle, 90)
+            cuts.append(begin + 2 * np.pi)
+            for a, b in zip(cuts[:-1], cuts[1:]):
+                turn = np.linspace(a, b, max(3, int((b - a) * outer.mean() / 12)))
+                on = lambda ring: VALLEY + np.column_stack([np.cos(turn), np.sin(turn)]) * np.interp(turn, q, ring, period=2 * np.pi)[:, None]
+                low, high = on(inner), on(outer)
+                self.outlines.append(np.concatenate([low, high[::-1]]) if k else np.concatenate([[VALLEY], high]))
+                before = self.kinds[-1] if len(self.kinds) > first else -1
+                self.kinds.append(self.rng.choice([kind for kind in (MEADOW, MOWN, DRY) if kind != before or kind == MEADOW]))
+                along = high[-1] - high[0]
+                self.ways.append(np.arctan2(along[1], along[0]) % np.pi)
+                self.is_inside.append(True)
+                number = len(self.kinds) - 1
+                if k < len(self.rings) - 2:
+                    self.borders.append((high, number, -1))
+                if k:
+                    n = max(3, int(np.linalg.norm(high[0] - low[0]) / 12))
+                    wave = 5 * np.sin(np.linspace(0, np.pi * 2, n))[:, None] * np.array([-np.sin(a), np.cos(a)])
+                    self.borders.append((low[0] + (high[0] - low[0]) * np.linspace(0, 1, n)[:, None] + wave, number, -1))
+
+    def in_lap(self, xy):
+        """Whether places are inside the lap."""
+        xy, a = np.asarray(xy, float).reshape(-1, 2), self.loop
+        b = np.roll(a, -1, 0)
+        out = np.zeros(len(xy), bool)
+        for part in np.array_split(np.arange(len(xy)), len(xy) // 4000 + 1):
+            p = xy[part, None]
+            crosses = (a[:, 1] > p[..., 1]) != (b[:, 1] > p[..., 1])
+            with np.errstate(divide="ignore", invalid="ignore"):
+                out[part] = (crosses & (p[..., 0] < a[:, 0] + (p[..., 1] - a[:, 1]) * (b[:, 0] - a[:, 0]) / (b[:, 1] - a[:, 1]))).sum(1) % 2 == 1
         return out
+
+    def has_meadows(self, xy):
+        """Where the meadows of the valley are, and not the strips: in the lap, and north of it up to the rim."""
+        xy = np.asarray(xy, float).reshape(-1, 2)
+        way = xy - VALLEY
+        q = np.arange(720) / 720 * 2 * np.pi
+        rim = np.interp(np.arctan2(way[:, 1], way[:, 0]) % (2 * np.pi), q, self.rings[3], period=2 * np.pi)
+        return self.in_lap(xy) | ((np.hypot(*way.T) < rim) & (way[:, 1] > -60))
 
     # ---- What the ground looks like
 
-    def picture(self):
-        """Rows from south to north, columns from west to east: the colour in linear light, the kind of each pixel, and the way
-        of its rows in rad."""
-        n = int(WIDE / CELL)
-        at = np.arange(n) * CELL + CELL / 2 - WIDE / 2
-        x, y = np.meshgrid(at + MIDDLE[0], at + MIDDLE[1])
-        xy = np.column_stack([x.ravel(), y.ravel()])
-        number, u = self.field_at(xy)
-        kind = self.kinds[number]
-        colour = COLOURS[kind] * np.random.default_rng(3).uniform(0.88, 1.12, len(self.fields))[number][:, None]
-        f = self.fields[number]
-        edge = np.minimum(np.minimum(u[:, 0] - f[:, 0], f[:, 2] - u[:, 0]), np.minimum(u[:, 1] - f[:, 1], f[:, 3] - u[:, 1]))
-        # Rows go along the longer side.
-        flat = (f[:, 2] - f[:, 0]) > (f[:, 3] - f[:, 1])
-        across = np.where(flat, u[:, 1], u[:, 0])
-        rows = np.where(kind == MOWN, 0.09 * np.sign(np.sin(across * 2 * np.pi / 16)), 0) + np.where(np.isin(kind, (STUBBLE, PLOUGHED)), 0.06 * np.sin(across * 2 * np.pi / 9), 0)
-        lanes = np.isin(kind, (GREEN, RIPE)) & (np.abs(across % 24 - 12) < 1.1)
-        colour = colour * (1 + rows - 0.22 * lanes)[:, None]
-        # A strip of rough grass where fields meet, and the headland, ploughed the other way, a little lighter.
-        rough = np.clip(1 - np.abs(edge) / 3.0, 0, 1)[:, None]
-        colour = colour * (1 - rough) + COLOURS[DRY] * 0.8 * rough
-        ends = np.where(flat, np.minimum(u[:, 0] - f[:, 0], f[:, 2] - u[:, 0]), np.minimum(u[:, 1] - f[:, 1], f[:, 3] - u[:, 1]))
-        colour *= np.where((ends < 11) & (kind >= STUBBLE) & (kind <= RIPE), 1.07, 1.0)[:, None]
-        # Dry places and damp ones, broad and small.
-        spots = sum(np.sin(xy @ way + k) for k, way in enumerate(np.random.default_rng(8).normal(0, 1, (9, 2)) / 22)) / 9
-        broad = sum(np.sin(xy @ way + k) for k, way in enumerate(np.random.default_rng(9).normal(0, 1, (7, 2)) / 90)) / 7
-        colour = colour * (1 + 0.16 * broad + 0.10 * spots)[:, None]
-        grassy = np.isin(kind, (MEADOW, MOWN, DRY))[:, None]
-        colour = np.where(grassy, colour + (COLOURS[DRY] - colour) * np.clip(broad * 0.9 - 0.12, 0, 0.5)[:, None], colour)
-        # The verge stays the game's own grass.
-        back = self.land.past_walls(xy, False)[0]
-        share = np.clip((back - VERGE) / 5, 0, 1)
-        way = self.out(u + np.where(flat[:, None], (1.0, 0.0), (0.0, 1.0))) - self.out(u)
-        return colour.reshape(n, n, 3), np.where(share > 0, kind, 255).reshape(n, n).astype(np.uint8), (np.arctan2(way[:, 1], way[:, 0]) % np.pi).reshape(n, n), share.reshape(n, n)
+    def colour(self, i):
+        """Each field a little different, the greens calmly."""
+        c = COLOURS[self.kinds[i]] * self.bright[i]
+        return c * (1 + 0.07 * self.warm[i], 1, 1 - 0.07 * self.warm[i])
+
+    def areas(self):
+        """All fields in the order in which they are painted: outline, kind, colour in linear light, the way of its rows, and
+        whether only what `has_meadows` says is painted."""
+        for i, outline in enumerate(self.outlines):
+            yield outline, KINDS[self.kinds[i]], self.colour(i), self.ways[i], bool(self.is_inside[i])
+        for line in LANES:
+            line = smooth(line)
+            way = np.gradient(line, axis=0)
+            aside = np.column_stack([-way[:, 1], way[:, 0]]) / np.hypot(*way.T)[:, None] * LANE / 2
+            yield np.concatenate([line + aside, (line - aside)[::-1]]), "lane", COLOURS[LANE_KIND], 0.0, True
+
+
+# ---- What stands there
+
+def smooth(line, step=6.0):
+    """A line through few places, bent smoothly, with one each few m."""
+    run = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(line, axis=0).T))])
+    at = np.linspace(0, run[-1], int(run[-1] / step) + 1)
+    p = np.column_stack([np.interp(at, run, line[:, axis]) for axis in (0, 1)])
+    return gaussian_filter1d(p, 3.0, axis=0, mode="nearest")
+
+
+def pieces(line, long, gap=0.0):
+    """Middles and ways of pieces of a line, `long` m each."""
+    run = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(line, axis=0).T))])
+    n = int((run[-1] - 2 * gap) / long)
+    if n < 1:
+        return np.zeros((0, 2)), np.zeros(0)
+    ends = np.arange(n + 1) * long + (run[-1] - n * long) / 2
+    p = np.column_stack([np.interp(ends, run, line[:, axis]) for axis in (0, 1)])
+    way = np.diff(p, axis=0)
+    return (p[1:] + p[:-1]) / 2, np.arctan2(way[:, 1], way[:, 0])
+
+
+def sloping(land, kind, middle, turn, long, sunk, bright=(0.9, 1.1), slopes=(0, 5, 10, 15, 20)):
+    """Pieces that rise with the land, of the shapes `kind`_0 to `kind`_20. Where it is steeper, none stand."""
+    if not len(middle):
+        return np.zeros((0, 8))
+    way = np.column_stack([np.cos(turn), np.sin(turn)]) * long / 2
+    low, high = land.height(middle - way), land.height(middle + way)
+    rise = (high - low) / long * 100
+    turn = np.where(rise < 0, turn + np.pi, turn)
+    nearest = np.abs(np.abs(rise)[:, None] - slopes).argmin(1)
+    good = np.abs(rise) < slopes[-1] + 4
+    rows = land.rows(np.array([land.kind(f"{kind}_{slope}") for slope in slopes])[nearest], middle, 1.0, 0.0, turn, bright)
+    rows[:, 3] = (low + high) / 2 - sunk
+    return rows[good]
+
+
+class Free:
+    """Where our things may stand."""
+
+    def __init__(self, land, fields):
+        self.land, self.fields = land, fields
+        self.taken = land.away_from((land.built | land.stands_on) & (land.behind > 0))
+        vines = [row[:, :2] for row in land.vine_rows()]
+        self.vines = cKDTree(np.concatenate(vines)) if vines else None
+        n = np.linspace(0, 1, 40)[:, None]
+        self.lanes = cKDTree(np.concatenate([smooth(line, 1.0) for line in LANES]))
+        self.stream = cKDTree(np.concatenate([a + (b - a) * n for a, b in zip(STREAM[:-1], STREAM[1:])]))
+
+    def __call__(self, xy, reach, behind=VERGE, beside_lane=False):
+        xy = np.asarray(xy, float).reshape(-1, 2)
+        back, at, left = self.land.past_walls(xy, False)
+        good = back > behind + reach * 0.5
+        near = self.land.on_grid(xy)
+        good &= ~near | (self.taken[self.land.cell_of(xy)] > reach + 2)
+        for x0, x1, y0, y1 in KEPT:
+            good &= ~((xy[:, 0] > x0 - reach) & (xy[:, 0] < x1 + reach) & (xy[:, 1] > y0 - reach) & (xy[:, 1] < y1 + reach))
+        good &= self.stream.query(xy)[0] > 8 + reach
+        for a, b, off in VIADUCT:
+            a, way = np.array(a, float), np.subtract(b, a).astype(float)
+            share = np.clip((xy - a) @ way / (way @ way), 0, 1)
+            good &= np.hypot(*(xy - a - share[:, None] * way).T) > off + reach
+        good &= self.lanes.query(xy)[0] > LANE / 2 + 0.8 + (0 if beside_lane else 0.35 * reach)
+        for a, b, side, deep in HELD:
+            good &= ~((at > a) & (at < b) & (left == (side > 0)) & (back < deep + reach))
+        if self.vines:
+            good &= self.vines.query(xy)[0] > 4 + reach
+        return good
+
+
+def hedges(land, fields, free):
+    """On some borders, with gaps to drive through, and single trees in those further away."""
+    rng, out = np.random.default_rng(41), []
+    broad = land.kinds("trees/broad_")
+    # Along the lanes, now on one side and now on the other.
+    for number, line in enumerate(LANES):
+        line = smooth(line)
+        way = np.gradient(line, axis=0)
+        aside = np.column_stack([-way[:, 1], way[:, 0]]) / np.hypot(*way.T)[:, None]
+        for part, at in enumerate(np.array_split(np.arange(len(line)), max(1, len(line) // 16))):
+            if part % 3 == 2 or len(at) < 4:
+                continue
+            spots, turn = pieces(line[at] + aside[at] * (4.2 if (part + number) % 2 else -4.2), 12.0)
+            good = free(spots, 6, beside_lane=True)
+            out.append(sloping(land, "fields/hedge_a", spots[good], turn[good], 12.0, 0.12, (0.88, 1.1)))
+    for line, i, j in fields.borders:
+        is_in = bool(fields.is_inside[i])
+        middle = line[len(line) // 2]
+        back = land.past_walls(middle[None], False)[0][0]
+        # Far away to the south and east nobody looks.
+        if back > (950 if middle[1] > 300 else 420) or rng.random() > (0.62 if is_in else 0.42):
+            continue
+        look = "b" if rng.random() < 0.55 else "a"
+        is_far = back > 330
+        long = 24.0 if is_far else 12.0
+        spots, turn = pieces(line, long, rng.uniform(0, 14))
+        good = free(spots, long / 2) & (fields.has_meadows(spots) == is_in)
+        if len(good) > 4:
+            good &= rng.random(len(good)) > 0.07
+        spots, turn = spots[good], turn[good]
+        if not len(spots):
+            continue
+        if is_far:
+            out.append(land.rows(land.kind(f"fields/hedge_far_{look}"), spots, 1.0, 0.15, turn, (0.85, 1.1)))
+        else:
+            out.append(sloping(land, "fields/hedge_" + look, spots, turn, long, 0.12, (0.88, 1.1)))
+        trees = spots[rng.random(len(spots)) < (0.16 if is_far else 0.07)]
+        # None where they would hide the village from the ridge.
+        trees = trees[~(is_in & (trees[:, 0] < 330) & (trees[:, 1] > 380))]
+        if len(trees) and (back > 120 or is_in):
+            out.append(land.rows(rng.choice(broad, len(trees)), trees, rng.uniform(0.45, 0.95, len(trees))))
+    return out
+
+
+def woods(land, fields, free):
+    """Small woods outside: trees at their edges, and pictures of forest behind them."""
+    rng, out = np.random.default_rng(42), []
+    firs, broad = land.kinds("trees/fir_"), land.kinds("trees/broad_")
+    walls = land.kinds("trees/wall_")
+    for i in np.flatnonzero(fields.kinds == WOOD):
+        outline = fields.outlines[i]
+        middle = outline.mean(0)
+        back = land.past_walls(middle[None], False)[0][0]
+        if back > (1150 if middle[1] > 300 else 500) or fields.has_meadows(middle[None])[0]:
+            continue
+        closed = np.concatenate([outline, outline[:1]])
+        spots, turn = pieces(closed, 11.0)
+        inwards = np.column_stack([-np.sin(turn), np.cos(turn)])
+        spots = spots + inwards * rng.uniform(2, 9, len(spots))[:, None] + rng.normal(0, 1.5, (len(spots), 2))
+        spots = spots[free(spots, 6)]
+        kind = np.where(rng.random(len(spots)) < 0.22, rng.choice(firs, len(spots)), rng.choice(broad, len(spots)))
+        out.append(land.rows(kind, spots, rng.uniform(0.65, 1.15, len(spots))))
+        spots, turn = pieces(closed, 14.0)
+        spots = spots + np.column_stack([-np.sin(turn), np.cos(turn)]) * 12
+        good = free(spots, 8)
+        out.append(land.rows(rng.choice(walls, good.sum()), spots[good], rng.uniform(0.50, 0.66, good.sum()), 0.3, turn[good], (0.85, 1.0)))
+    return out
+
+
+def orchards(land, free):
+    """Old fruit trees in rows, some of them missing."""
+    rng, out, broad = np.random.default_rng(44), [], land.kinds("trees/broad_")
+    for middle, a, b, turn in ORCHARDS:
+        c, s = np.cos(np.radians(turn)), np.sin(np.radians(turn))
+        x, y = (v.ravel() for v in np.meshgrid(np.arange(-a, a + 1, 9.0), np.arange(-b, b + 1, 10.0)))
+        x, y = x + rng.normal(0, 0.5, len(x)), y + rng.normal(0, 0.5, len(y))
+        spots = np.array(middle) + np.column_stack([c * x - s * y, s * x + c * y])
+        spots = spots[(rng.random(len(spots)) > 0.12) & free(spots, 3)]
+        out.append(land.rows(rng.choice(broad, len(spots)), spots, rng.uniform(0.24, 0.40, len(spots)), bright=(0.95, 1.25)))
+    return out
+
+
+# From, to, side, m behind the wall, and where the gate is.
+FENCES = [(905, 1090, 1, 13, 0.6), (1680, 2010, 1, 12, 0.35), (1700, 1890, -1, 14, 0.7), (2690, 2960, 1, 12, 0.5), (3300, 3420, 1, 12, 0.5)]
+# Along the track, side, m behind the wall, and how it is turned.
+TROUGHS = [(1010, 1, 17, 20), (1822, 1, 17, -8), (2850, 1, 16, 12)]
+WRAPPED = [(1770, -1, 30, 6), (2905, 1, 27, -10), (1055, 1, 32, 15)]
+
+
+def fences(land, free):
+    out = []
+    for start, end, side, back, share in FENCES:
+        line = np.array([land.beside(d, side, back)[0] for d in range(start, end, 3)])
+        run = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(line, axis=0).T))])
+        # Whole pieces up to the gate and behind it.
+        gate = 10 * round(run[-1] * share / 10)
+        for a, b in ((0, gate), (gate + 4.2, run[-1])):
+            ends = np.arange(a, b + 0.1, 10)
+            p = np.column_stack([np.interp(ends, run, line[:, axis]) for axis in (0, 1)])
+            way = np.diff(p, axis=0)
+            spots, turn = (p[1:] + p[:-1]) / 2, np.arctan2(way[:, 1], way[:, 0]) + (np.pi if side < 0 else 0)
+            good = free(spots, 4, 6)
+            out.append(sloping(land, "fields/fence", spots[good], turn[good], 10.0, 0.0))
+        at = np.array([[np.interp(gate + 2.1 + by, run, line[:, axis]) for axis in (0, 1)] for by in (-1, 0, 1)])
+        if free(at[1:2], 3, 6)[0]:
+            out.append(land.rows(land.kind("fields/gate"), at[1:2], 1.0, 0.02, np.arctan2(*(at[2] - at[0])[::-1]) + (np.pi if side < 0 else 0), (0.95, 1.05), 1.0))
+    return out
+
+
+def in_outline(outline, xy):
+    a, b = outline, np.roll(outline, -1, 0)
+    p = xy[:, None]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return (((a[:, 1] > p[..., 1]) != (b[:, 1] > p[..., 1])) & (p[..., 0] < a[:, 0] + (p[..., 1] - a[:, 1]) * (b[:, 0] - a[:, 0]) / (b[:, 1] - a[:, 1]))).sum(1) % 2 == 1
+
+
+def rows_in(outline, way, apart, step, rng=None):
+    """Places in a field, in rows that go its way."""
+    along, across = np.array([np.cos(way), np.sin(way)]), np.array([-np.sin(way), np.cos(way)])
+    middle = outline.mean(0)
+    reach = np.abs((outline - middle) @ np.column_stack([along, across])).max(0)
+    a, b = np.arange(-reach[0], reach[0], step), np.arange(-reach[1], reach[1], apart)
+    a, b = (v.ravel() for v in np.meshgrid(a, b))
+    if rng is not None:
+        a, b = a + rng.uniform(-0.3, 0.3, len(a)) * step, b + rng.normal(0, 0.04, len(b)) * apart
+    xy = middle + a[:, None] * along + b[:, None] * across
+    return xy[in_outline(outline, xy)]
+
+
+def harvest(land, fields, free):
+    """Round bales on stubble and on some mown meadows, raked hay on others, and wheat where one sees it from near."""
+    rng, out = np.random.default_rng(43), []
+    bales, wheat = land.kinds("fields/bale_"), land.kinds("fields/wheat_")
+    hay = 0
+    for i, kind in enumerate(fields.kinds):
+        if kind not in (STUBBLE, MOWN, RIPE):
+            continue
+        outline, way = fields.outlines[i], fields.ways[i]
+        back = land.past_walls(outline, False)[0].min()
+        is_in = bool(fields.is_inside[i])
+        if back > (450 if kind == STUBBLE else 200) or (fields.has_meadows(outline.mean(0)[None])[0] != is_in):
+            continue
+        if kind == RIPE:
+            spots = rows_in(outline, way, 4.0, 4.0)
+            spots = spots[(land.past_walls(spots, False)[0] < 95) & free(spots, 2.5) & (fields.has_meadows(spots) == is_in)]
+            out.append(land.rows(rng.choice(wheat, len(spots)), spots, 1.0, 0.05, way + rng.integers(4, size=len(spots)) * np.pi / 2, (0.92, 1.06)))
+        elif kind == MOWN and hay < 3 and back < 60 and rng.random() < 0.6:
+            hay += 1
+            spots = rows_in(outline, way, 10.0, 8.0)
+            good = free(spots, 4) & (fields.has_meadows(spots) == is_in) & (land.past_walls(spots, False)[0] < 160)
+            out.append(sloping(land, "fields/swath", spots[good], np.full(good.sum(), way), 8.0, 0.03))
+        elif kind == STUBBLE or rng.random() < 0.55:
+            spots = rows_in(outline, way, 26.0, 21.0, rng)
+            good = free(spots, 1.5) & (fields.has_meadows(spots) == is_in) & (np.hypot(*land.slope(spots).T) < 0.16) if len(spots) else np.zeros(0, bool)
+            # The baler drives along the rows and drops them behind itself.
+            if good.any():
+                out.append(land.rows(rng.choice(bales, good.sum()), spots[good], rng.uniform(0.95, 1.05, good.sum()), 0.03, way + np.pi / 2 + rng.normal(0, 0.25, good.sum()), (0.88, 1.08)))
+    return out
+
+
+# One map for `clear`, `ground` and `place` of a build.
+made = {}
+
+
+def fields_of(land):
+    if land.track not in made:
+        made[land.track] = FieldMap(land)
+    return made[land.track]
 
 
 def place(land):
-    return []
+    fields = fields_of(land)
+    free = Free(land, fields)
+    some = hedges(land, fields, free) + woods(land, fields, free) + harvest(land, fields, free) + orchards(land, free)
+    some = [one for one in some if len(one)]
+    put = fences(land, free) + [land.put("fields/trough", d, side, back, turn, reach=1.0) for d, side, back, turn in TROUGHS]
+    put += [land.put("fields/wrapped_row", d, side, back, turn, reach=4.0) for d, side, back, turn in WRAPPED]
+    return [land.fitting(np.concatenate(some))] + put

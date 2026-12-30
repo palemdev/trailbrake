@@ -1,9 +1,10 @@
 #!/bin/bash
 # Builds, proves and tests everything, and compiles the simulation crates with stock Rust. tools/merge runs it.
-#   ci.sh            uses the shared cache, so it proves only what is new
-#   ci.sh --cold     uses no cache at all, for a milestone; Rattle's library alone takes three minutes
-#   ci.sh STEP...    only these steps, and those that they need
-#   ci.sh --list     the names of the steps
+#   ci.sh                    uses the shared cache, so it proves only what is new
+#   ci.sh --cold             uses no cache at all, for a milestone; Rattle's library alone takes three minutes
+#   ci.sh --fail-fast[=S]    stop launching new steps after the first failure, and stop running ones after S s (default 0)
+#   ci.sh STEP...            only these steps, and those that they need
+#   ci.sh --list             the names of the steps
 # Steps that need nothing of each other run side by side, and those that measure time run alone. target/ci/STEP.txt has
 # what each one said, and a failure in any fails the whole. Tests tagged `gpu` need the owner's desktop, so they are built
 # and not run.
@@ -91,6 +92,8 @@ step() {
             tools/simrun --test
             # That game/check/run.py holds timing-checks.lock on standalone # Alone: checks without self-deadlocking.
             python3 game/check/run.py --test
+            # That tools/together's --fail-fast grace window stops long steps cleanly.
+            tools/together --test
             ;;
         # The track file is made from its layout.
         track) tools/track/track.py --check ;;
@@ -221,29 +224,40 @@ step() {
 }
 
 only=
-case ${1:-} in
-    "") ;;
-    --cold) export CI_COLD=1 ;;
-    --list) awk 'NF { print $1 }' <<< "$steps"; exit ;;
-    --step)
-        # For tools/together, in a shell of its own: a failure in the middle of a step has to end it.
-        trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
-        step "$2"
-        exit
-        ;;
-    -*) sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
-    *)
-        # With what each needs, and what that needs.
-        only=" $* "
-        for name in "$@"; do
-            line=$(awk -v name="$name" '$1 == name' <<< "$steps")
-            [ -n "$line" ] || { echo "ci.sh: there is no step $name. \`ci.sh --list\` names them" >&2; exit 2; }
-            read -r _ _ _ after <<< "$line"
-            only+="$after "
-        done
-        steps=$(awk -v only="$only" 'index(only, " " $1 " ")' <<< "$steps")
-        ;;
-esac
+fail_fast=()
+while [ $# -gt 0 ]; do
+    case $1 in
+        --cold) export CI_COLD=1; shift ;;
+        --fail-fast) fail_fast=(--fail-fast=0); shift ;;
+        --fail-fast=*)
+            val=${1#--fail-fast=}
+            [[ $val =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "ci.sh: invalid --fail-fast value: $val" >&2; exit 2; }
+            fail_fast=("$1")
+            shift
+            ;;
+        --list) awk 'NF { print $1 }' <<< "$steps"; exit ;;
+        --step)
+            [ $# -ge 2 ] || { echo "ci.sh: --step needs a step name" >&2; exit 2; }
+            # For tools/together, in a shell of its own: a failure in the middle of a step has to end it.
+            trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
+            step "$2"
+            exit
+            ;;
+        -*) sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+if [ $# -gt 0 ]; then
+    # With what each needs, and what that needs.
+    only=" $* "
+    for name in "$@"; do
+        line=$(awk -v name="$name" '$1 == name' <<< "$steps")
+        [ -n "$line" ] || { echo "ci.sh: there is no step $name. \`ci.sh --list\` names them" >&2; exit 2; }
+        read -r _ _ _ after <<< "$line"
+        only+="$after "
+    done
+    steps=$(awk -v only="$only" 'index(only, " " $1 " ")' <<< "$steps")
+fi
 mkdir -p target
 exec 9> target/ci.lock
 flock -n 9 || { echo "ci.sh: it already runs in this folder" >&2; exit 2; }
@@ -251,5 +265,5 @@ rm -rf target/ci
 # Whoever waits for this waits longer than for other work, so it gets more of the processor. game/check.sh gets the most.
 first=(systemd-run --user --scope --quiet --collect -p CPUWeight=1000 --)
 "${first[@]}" true 2> /dev/null || first=()
-"${first[@]}" tools/together target/ci ./ci.sh --step <<< "$steps"
+"${first[@]}" tools/together "${fail_fast[@]}" target/ci ./ci.sh --step <<< "$steps"
 [ -n "$only" ] || echo "ci.sh: everything passes"

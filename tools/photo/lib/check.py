@@ -19,6 +19,7 @@ ASIDE, HIDES, EDGE = 0.8, 8.0, 1.5
 # So near to the track's own thing has to be what stands in for it, and its parts before a wall to one of the own one's feet.
 SAME, FOOT = 0.1, 0.6
 STEP = 4.0  # m of the lap from one look of a camera to the next
+EDGE = 0.3  # m above the land that a building's wall reaches at least
 CAR = 0.6  # what is to be seen of a car, above the road
 KINDS = ("the road", "a kerb", "the grass before the wall", "gravel", "the run-off")
 
@@ -73,6 +74,11 @@ class Check:
         who = np.repeat(np.arange(len(faces)), count)
         share = (np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count) + 0.5) / count[who]
         self.upright = faces
+        # An edge of stone just above the land, such as a quay's, is no wall of a building.
+        middle = (faces[:, 0:2] + faces[:, 2:4]) / 2
+        low = np.flatnonzero(faces[:, 5] < land.rough_height(middle) + 3.0) if len(faces) else np.zeros(0, int)
+        beside = np.maximum(land.height(middle[low] - faces[low, 6:8] * EDGE), land.height(middle[low] + faces[low, 6:8] * EDGE)) if len(low) else np.zeros(0)
+        self.walls = np.delete(faces, low[faces[low, 5] <= beside + EDGE], 0)
         self.faces = cKDTree(faces[who, :2] + (faces[who, 2:4] - faces[who, :2]) * share[:, None]) if len(who) else None
         looks = []
         for number, (eye, to, left, wide) in enumerate(land.looks(STEP, 0)):
@@ -84,9 +90,10 @@ class Check:
         self.looks = np.concatenate(looks)
         self.sight, self.sight_flat = cKDTree(self.looks[:, 1:]), cKDTree(self.looks[:, 1:3])
 
-    def wrong(self, rows, stands_in={}):
+    def wrong(self, rows, stands_in={}, instead={}):
         """For each row that mustn't stay its number, how bad it is, and why in words. `stands_in` says for kinds that take the
-        place of a thing of the track's own which one that is."""
+        place of a thing of the track's own which one that is. `instead` says the same for those of land.old, such as windows:
+        they may be behind an eave or a sign, if one of the track's own was right there."""
         found, self.stands_in = {}, {kind: self.land.own[name] for kind, name in stands_in.items() if name in self.land.own}
         # A barrier is judged by the track's own one alone. If it is right there, it may stay.
         sorts = np.array([stands_in.get(int(kind)) if int(kind) not in self.stands_in else None for kind in rows[:, 0]], object)
@@ -94,9 +101,15 @@ class Check:
             found[number] = (much, why)
         others = np.flatnonzero(np.equal(sorts, None))
         rows = rows[others]
+        was_there = np.zeros(len(rows), bool)
+        for name in set(instead.values()):
+            olds, mine = self.land.old(name).foot, np.flatnonzero([instead.get(int(kind)) == name for kind in rows[:, 0]])
+            if len(olds) and len(mine):
+                was_there[mine] = cKDTree(olds).query(rows[mine, 1:4])[0] <= SAME
         for part in (self.on_road, self.in_wall, self.before_camera):
             for number, much, why in part(rows):
-                found.setdefault(others[number], (much, why))
+                if part != self.in_wall or not was_there[number]:
+                    found.setdefault(others[number], (much, why))
         return [(number, *found[number]) for number in sorted(found)]
 
     def on_road(self, rows):
@@ -143,7 +156,7 @@ class Check:
     def is_inside(self, at, z, cell=20.0, furthest=40.0):
         """Several ways out lead through the back of a wall. Not all do: houses of a row have no walls between them. From behind a
         board, or beside a house, it is one at most."""
-        backs, f = np.zeros(len(at), int), self.upright
+        backs, f = np.zeros(len(at), int), self.walls
         cells = np.floor(at / cell).astype(int)
         for one in np.unique(cells, axis=0):
             # All at once that are near each other, since they have the same walls around them.
@@ -151,6 +164,8 @@ class Check:
             middle = (one + 0.5) * cell
             low, high = np.minimum(f[:, :2], f[:, 2:4]) - middle, np.maximum(f[:, :2], f[:, 2:4]) - middle
             near = f[((low < cell / 2 + furthest) & (high > -cell / 2 - furthest)).all(1)]
+            if not len(near):
+                continue
             for part in np.array_split(mine, len(mine) * len(near) // 2_000_000 + 1):
                 a, along = near[None, :, :2] - at[part, None], near[:, 2:4] - near[:, :2]
                 level = (near[None, :, 4] < z[part, None]) & (near[None, :, 5] > z[part, None])

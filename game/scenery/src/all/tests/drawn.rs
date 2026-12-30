@@ -275,25 +275,52 @@ fn each_part_is_what_its_name_says() {
     let track = oval();
     let scene = read_scene(super::scene::FULL, track.info().length).unwrap();
     let pieces = super::pieces(&track, &scene);
-    let has = |piece: &Piece, material: Material| piece.shape.vertices.iter().any(|vertex| vertex.surface & 255 == material as u32);
-    let count = |part: u8| pieces.iter().filter(|piece| piece.part == part).count();
-    for part in [0, Part::PEOPLE, Part::BARRIERS, Part::STANDS, Part::TYRES, Part::FENCES, Part::FENCES | Part::INSTEAD] {
-        assert!(count(part) > 0, "{part}");
-    }
+    let mut found = 0;
     for piece in &pieces {
-        assert!(has(piece, Material::Net) == (piece.part == Part::FENCES && piece.flags == Draw::GLASS && has(piece, Material::Net)));
-        match piece.part {
-            Part::TYRES => assert!(has(piece, Material::Rubber) && !has(piece, Material::Concrete) && !has(piece, Material::Steel)),
-            Part::BARRIERS => assert!(!has(piece, Material::Rubber)),
-            Part::FENCES => assert!(!has(piece, Material::Concrete) && !has(piece, Material::Rubber)),
-            Part::PEOPLE => assert!(piece.flags == Draw::LEAVES),
-            _ => {}
+        assert!(piece.runs.last().map(|run| run.0) == Some(piece.shape.indices.len()) && piece.parts().count() * 3 == piece.shape.indices.len());
+        for (corners, part) in piece.shape.indices.chunks_exact(3).zip(piece.parts()) {
+            found |= part;
+            let is = |material: Material| piece.shape.vertices[corners[0] as usize].surface & 255 == material as u32;
+            assert!(!is(Material::Net) || part == Part::FENCES || part == 0);
+            assert!(match part {
+                0 | Part::STANDS | Part::SHADE => true,
+                Part::PEOPLE => piece.flags == Draw::LEAVES,
+                Part::TYRES => is(Material::Rubber),
+                Part::BARRIERS | Part::FENCES | Part::CHAPEL => !is(Material::Rubber) && !is(Material::Leaves),
+                Part::LAMPS => is(Material::Steel) || is(Material::Lantern),
+                Part::CONTAINERS => !is(Material::Concrete),
+                Part::VINES => is(Material::Leaves) || is(Material::Plain) || is(Material::Dirt),
+                // Walls and roofs stay, and so does the lawn. A box of a shop's or a window's wood is no wall.
+                _ => !is(Material::Grass) && !is(Material::Leaves),
+            });
+        }
+        for old in &piece.old {
+            assert!((old.out.length() - 1.0).abs() < 1e-6 && old.size.iter().all(|&long| long >= 0.0 && long < 200.0), "{old:?}");
+            assert!(old.part == 0 || piece.has(old.part));
         }
     }
+    let all = Part::PEOPLE | Part::BARRIERS | Part::STANDS | Part::TYRES | Part::FENCES | Part::SHADE;
+    assert!(found & all == all, "{found}");
     // One drives by the braking boards, and starts from the boxes.
     let mut kept = Vec::new();
     furniture::boards(&track.parts(), &speed::Pace::new(&track.parts().lay.line), &mut kept);
-    assert!(!kept.is_empty() && kept.iter().all(|piece| piece.part == 0));
+    assert!(!kept.is_empty() && kept.iter().all(|piece| !piece.has(u16::MAX)));
+}
+
+/// What a kit doesn't replace is there once with kits and once without, to the last triangle.
+#[test]
+fn what_is_left_out_leaves_the_rest() {
+    let track = oval();
+    let scene = read_scene(super::scene::FULL, track.info().length).unwrap();
+    let before = super::pieces(&track, &scene);
+    let count = |pieces: &[Piece], which: &dyn Fn(&Piece) -> bool| pieces.iter().filter(|piece| which(piece)).map(|piece| piece.shape.indices.len() / 3).sum::<usize>();
+    for left_out in [0, Part::TYRES, Part::ALL] {
+        let mut pieces = before.clone();
+        leave_out(&mut pieces, left_out);
+        let gone = before.iter().flat_map(|piece| piece.parts()).filter(|part| part & left_out != 0).count();
+        assert!((gone > 0) == (left_out > 0) && count(&pieces, &|piece| piece.when != When::New) == count(&before, &|_| true));
+        assert!(count(&pieces, &|piece| piece.when != When::Old) + gone == count(&before, &|_| true));
+    }
 }
 
 /// Its normals could all be wrong together with the order of its corners, so ask the track where it is.

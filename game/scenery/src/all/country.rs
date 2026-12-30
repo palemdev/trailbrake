@@ -1,7 +1,7 @@
 //! What makes the land beside a track a place of its own: rows of vines, steep banks and a chapel. All of it stands behind
 //! the walls, where no car gets.
 
-use super::Piece;
+use super::{Part, Piece};
 use super::build::{Builder, Coat, chance, noise};
 use super::furniture::axes;
 use super::plots::{self, Plot};
@@ -114,7 +114,10 @@ impl Meshes {
         Meshes { woods: Builder::new(), leaves: Builder::new(), earth: Builder::new(), plants: 0 }
     }
 
-    fn finish(self, pieces: &mut Vec<Piece>) {
+    /// The bare soil is there with kits too.
+    fn finish(mut self, pieces: &mut Vec<Piece>) {
+        self.woods.mark(Part::VINES);
+        self.leaves.mark(Part::VINES);
         self.woods.finish(pieces);
         self.leaves.finish_sheet(pieces);
         self.earth.finish_flat(pieces);
@@ -136,6 +139,8 @@ impl Meshes {
             }
             let next = feet[i + 1];
             self.plant(foot, next, across, &|use_of| dice(i, use_of));
+            let way = next - foot;
+            self.woods.note_vine((foot + next) * 0.5, across, [way.length(), LEAVES[1], 0.9]);
             // Bare soil below the vines, and grass between two rows.
             let (a, b) = (across * 0.45, UP * 0.05);
             let found = [foot + a + b, foot - a + b, next - a + b, next + a + b].map(|corner| self.earth.coated(corner, UP, Coat::plain(EARTH)));
@@ -441,7 +446,11 @@ pub(super) fn chapel_trees(track: &Parts, scene: &Scene, terraces: &Terraces, pl
 pub(super) fn chapels(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
     for site in sites(track, scene) {
         let mut builder = Builder::new();
-        chapel(&site, &mut builder);
+        builder.as_part(Part::CHAPEL, |builder| {
+            // From its door to the end of its nave.
+            builder.note((Part::CHAPEL, "chapel"), site.at(3.3, 0.0, 0.0), site.front, [6.6, 18.3, 14.3].map(|long| long * site.size), None);
+            chapel(&site, builder);
+        });
         builder.finish(pieces);
     }
 }

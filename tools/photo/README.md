@@ -30,7 +30,7 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 
 - **In m, front to -y,** which is where the track is. x goes along it, z up. The foot is at 0, and walls go down to `FOOT`, since land is never level.
 - **`Solids(k)`** has `face`, `box`, `beam`, `log`, `mound`, `gable`, `window` and `model`, which takes an object of a scan and thins it to so many triangles. Corners of a face go counterclockwise as seen from outside, and only that side is drawn.
-- **`Growing(k)`** in `lib/growing.py` has trees, low plants and cards of grass. Write `THREADS = 4` at the top of a kit that makes pictures of trees.
+- **`Growing(k)`** in `lib/growing.py` has trees, low plants and cards of grass.
 - **Chance** is `k.rng`, after `k.dice(NUMBER)`. Never take other chance or the time, or a build differs from the last one.
 - **`fine`:** the middle shape should have a quarter of the triangles or fewer. Only something as simple as the bench can't save that much.
 
@@ -67,6 +67,7 @@ They come from `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `
 | `land.height(xy)`, `lowest(xy, reach)`, `slope(xy)` | Exact heights, on banks too |
 | `land.is_made_of(xy, "grass", "paving")` | What the ground is there |
 | `land.behind`, `depth`, `stands_on`, `sight` | Grids of 2 m, read with `land.cell_of(xy)`: m behind the wall, m into the forest, what the scene has, where cameras look |
+| `land.old("windows")` | The track's own things of a sort that kits may replace, each with `kind`, `foot`, `turn`, `size`, `colour`, `house` and `side`. `land.old("houses")` has the houses. `lib/land.py` says more. |
 | `land.vine_rows()`, `land.scene["lamps"]` | The feet of the vines, and any section of the `.scene` file |
 | `land.fitting(rows)` | Leaves out what the build would refuse. Only for plants by chance. |
 
@@ -74,7 +75,7 @@ They come from `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `
 - **`clear(land)`,** if your file has it, keeps plants of the land's plan away: `land.keep_free(xy, reach)`.
 - **Forest, lawn and the like** are in `lib/planting.py`. `places/falkenbruch/sites.py` shows places with many things.
 
-**In place of the track's own.** `REPLACES` in the track's `land.py` names what the kits bring anew: `people`, `stands`, `rails` (with concrete), `tyres` (with belts) and `fences`. The game no longer draws the track's own ones of a sort once something of it is placed: by the group of that name for the first two, and for the others of a shape that a places file names, such as `STANDS_IN = {"barriers/rail*": "rails"}`, where `*` is for all that begin so. `--only` counts just the groups that it builds.
+**In place of the track's own.** `REPLACES` in the track's `land.py` names what the kits bring anew: `people`, `stands`, `rails` (with concrete), `tyres` (with belts), `fences`, `windows` (with doors, frames, sills, shutters and boxes, but not those of modern houses, of large single buildings, and of walls that look away from the road), `shops` (fronts, panes, their doors, awnings, boards and signs), `street` (lamps), `boats` (not the freighters), `yards` (containers), `beach` (huts), `gardens` (fences, hedges, bushes and beds, but not the lawn), `chapel` and `vines` (not the soil below them). The wall behind a window or a shop is whole. `land.old(NAME)` has the places of the last nine, and a kit of a sort has to cover all of them. The game no longer draws the track's own ones of a sort once something of it is placed: by the group of that name for the first two, and for the others of a shape that a places file names, such as `STANDS_IN = {"barriers/rail*": "rails"}`, where `*` is for all that begin so. `--only` counts just the groups that it builds.
 
 **Barriers named in `STANDS_IN`** may stand at the wall, but only where the track has its own of that sort, with face and top within 5 cm of it. For the face of rails and concrete, the wall that a car touches counts as well, which in bends is a little beside the drawn one. `land.faces` has the faces as the game draws them, and `land.upright` all upright ones. The build writes each one that is off into `refused.txt` in OUT.
 

@@ -36,24 +36,25 @@ STAINS = [
     ("rust", 540.4, 354.0, 20, 0.9), ("plates", 541.0, 346.4, 92, 0.7), ("work", 541.0, 334.6, 50, 1.0), ("rust", 541.4, 320.0, 160, 0.9), ("work", 540.8, 307.6, 0, 0.8), ("oil", 534.0, 296.0, 10, 1.0),
     ("rust", 511.0, 437.0, 220, 0.9), ("oil", 518.4, 441.0, 40, 1.0), ("rust", 524.8, 441.0, 100, 0.8),
 ]
-# Concrete where the map has grass: from x, from y, and how many slabs of 11 m to the east and to the north.
-FLOORS = [(465.5, 303.5, 4, 7), (509.5, 303.5, 2, 5)]
+# Concrete slabs where the track has grass: from x, to x, from y and to y.
+PAVED = [(465.5, 509.5, 303.5, 380.5), (509.5, 531.5, 303.5, 358.5)]
 
 
 def rows_of(land, name, x, y, front, size=1.0, sunk=0.02):
-    """Its front looks to -y, so `front` is a quarter ahead of its turn. What is on a slab stands higher than the land."""
-    if any(fx < x < fx + 11 * nx and fy < y < fy + 11 * ny for fx, fy, nx, ny in FLOORS):
-        sunk -= 0.06
+    """Its front looks to -y, so `front` is a quarter ahead of its turn."""
     return land.rows(land.kind("shipyard/" + name), [(x, y)], size, sunk, np.radians(front + 90), (0.96, 1.04))
 
 
-def floors():
-    return [(x + 11 * i + 5.5, y + 11 * j + 5.5) for x, y, nx, ny in FLOORS for i in range(nx) for j in range(ny)]
+def ground(paint):
+    for x0, x1, y0, y1 in PAVED:
+        paint.area([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], "slabs", soft=0.2)
 
 
 def clear(land):
-    for x, y in floors():
-        land.keep_free((x, y), 9)
+    for x0, x1, y0, y1 in PAVED:
+        for x in np.arange(x0 + 5.5, x1, 11):
+            for y in np.arange(y0 + 5.5, y1, 11):
+                land.keep_free((x, y), 9)
     for _, x, y, *_ in THINGS:
         land.keep_free((x, y), 5)
 
@@ -64,7 +65,5 @@ def place(land):
     for side, front in ((1, EAST), (-1, WEST)):
         for i, kind in enumerate("abca" if side > 0 else "caba"):
             out.append(rows_of(land, "scaffold_" + kind, DOCK + side * 10.75, 317.6 + 10.8 * i, front))
-    slabs = np.array(floors())
-    out.append(land.rows(land.kind("shipyard/floor"), slabs, 1.0, 0.0, np.zeros(len(slabs)), (0.93, 1.05)))
     out += [rows_of(land, "stain_" + name, x, y, turn, size, -0.012) for name, x, y, turn, size in STAINS]
     return np.concatenate(out)

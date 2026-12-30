@@ -895,15 +895,6 @@ class Yard(Solids):
         return shape(c, uv, (0, 0, 1), 0.9, (1, 1, 1), self.stains, 1, t)
 
 
-    def floor(self):
-        """A slab of concrete of 11 m, a hand above the land, with a joint around it."""
-        steps, out = np.linspace(-5.48, 5.48, 5), []
-        for a, b in zip(steps[:-1], steps[1:]):
-            for c, d in zip(steps[:-1], steps[1:]):
-                out.append(self.face([(a, c, 0.06), (b, c, 0.06), (b, d, 0.06), (a, d, 0.06)], self.cement, self.c("concrete", 0.95), sees=0.92))
-        return together(out + self.box((-5.48, 5.48), (-5.48, 5.48), (-0.5, 0.06), self.cement, self.c("concrete_old", 0.8), top=False))
-
-
 def make(k):
     m = Yard(k)
     # Chance begins anew for each level, or the middle shape would have other lengths than the near one.
@@ -924,5 +915,4 @@ def make(k):
         kinds[name] = three(what, *rest)
     for name, wide, deep in (("rust", 8, 8), ("plates", 8, 7), ("work", 7, 7), ("oil", 4.6, 8)):
         kinds["stain_" + name] = [m.stain(name, wide, deep)] * 3
-    kinds["floor"] = [m.floor()] * 3
     return kinds

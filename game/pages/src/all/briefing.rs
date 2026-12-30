@@ -1,12 +1,11 @@
 //! What to do in an exercise of the coach's, before it begins. The car waits at its start.
 
-use coach::Shelf;
 use exercise::Braking;
 use hud::{Sketch, SketchStretch};
 use math::Vec3;
 use menu::{Id, Item, Page, Place};
 use telling::practice::goal_text;
-use training::{Briefing, Part};
+use training::{Briefing, Part, Trainer};
 
 use super::coach::Reader;
 use super::review::name_of;
@@ -20,9 +19,12 @@ pub const SHEET: Id = 4;
 
 const HOW: &str = "The car drives up by itself. Three lamps count down, and then it is yours. After each attempt it waits for you again.";
 
-pub fn page(briefing: &Briefing, reader: &Reader, shelf: Option<&Shelf>, is_mph: bool) -> Page {
+pub fn page(briefing: &Briefing, reader: &Reader, trainer: Option<&Trainer>, is_mph: bool) -> Page {
+    let shelf = trainer.and_then(|trainer| trainer.shelf());
     let present = reader.present(shelf).filter(|_| reader.has_room());
-    let mut items = vec![Item::button(START, "Start").large().with_help("Nothing begins before you press this.")];
+    // A newer one that came meanwhile begins instead.
+    let start = if trainer.is_some_and(|trainer| trainer.is_replaced()) { "Go to your coach's new exercise" } else { "Start" };
+    let mut items = vec![Item::button(START, start).large().with_help("Nothing begins before you press this.")];
     if present.is_some() {
         items.push(Item::button(COACH, "This piece of the track").with_help("The picture of it."));
     } else {

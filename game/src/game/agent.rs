@@ -228,9 +228,9 @@ impl Game<'_> {
         self.train(|trainer, _| trainer.open_review());
     }
 
-    /// A page of the coach's or a review opens, which has the trainer's last words itself.
-    pub fn clear_notice(&mut self) {
-        if let Some(text) = self.train(|trainer, _| trainer.take_told()).flatten() {
+    /// A page of the coach's or a review opens, which says the same itself. `has_words` if that goes for what the coach has said too.
+    pub fn clear_notice(&mut self, has_words: bool) {
+        if let Some(text) = self.train(|trainer, _| trainer.take_told(has_words)).flatten() {
             self.notice.forget(self.painter.hud(), &text);
         }
     }

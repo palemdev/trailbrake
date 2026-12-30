@@ -46,6 +46,9 @@ for line in "2-first over" "4-other refused" "$second over" "6-late missed"; do
 done
 speed() { row_of "$1" "starts 1" 1 | cut -d, -f3; }
 expect "$(speed 2-first) > 29.5 && $(speed 2-first) < 30.5 && $(speed "$second") > 24.5 && $(speed "$second") < 25.5" "the starts"
+# What to do was there before each new exercise, and not again before another start of the last one.
+told=$(sed -n 's/^Exercise: what to do in //p' "$out/agent" | paste -sd ';')
+[ "$told" = "1 of 1;1 of 2;2 of 2" ] || late "the player was told what to do in $told"
 # At least the first attempt, with its verdict.
 [[ "$(row_of 2-first "attempts 1" 1)" == "1, 1, 0, "* ]] || late "the first attempt isn't in the result"
 [ ! -e "$box/game.txt" ] || fail "a game that is closed still says that it runs"

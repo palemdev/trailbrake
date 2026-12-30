@@ -9,7 +9,7 @@ use tb_types::Quad;
 
 pub(super) fn open(game: &mut Game) -> Screen {
     // What a notice says of them is here.
-    game.clear_notice();
+    game.clear_notice(false);
     Screen::Coached(Reader::new(game.shelf()))
 }
 

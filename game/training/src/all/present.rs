@@ -207,7 +207,7 @@ impl Trainer {
     }
 
     /// A new plan of the agent's that waits already takes the place of all that would follow this exercise.
-    pub(super) fn is_replaced(&self) -> bool {
+    pub fn is_replaced(&self) -> bool {
         self.coming.iter().any(|(_, coming)| matches!(coming, Coming::Agent { .. }))
     }
 

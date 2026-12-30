@@ -532,7 +532,7 @@ impl Pages {
         if !self.is_open() {
             if let Some(is_sudden) = game.takes_review() {
                 // The page says how it went, and what the exercise is about.
-                game.clear_notice();
+                game.clear_notice(true);
                 self.open(Screen::Review { is_sudden, reader: Reader::beside_review(game.shelf()) });
             } else if let Some(screen) = briefing::next(game) {
                 self.open(screen);
@@ -551,7 +551,11 @@ impl Pages {
 
     /// Whether it is open, also below another page.
     pub fn has_review(&self) -> bool {
-        !matches!(self.stack.top(), Some(Screen::Briefing { .. })) && self.stack.has(|screen| matches!(screen, Screen::Review { .. }))
+        !self.has_briefing() && self.stack.has(|screen| matches!(screen, Screen::Review { .. }))
+    }
+
+    fn has_briefing(&self) -> bool {
+        self.stack.has(|screen| matches!(screen, Screen::Briefing { .. }))
     }
 
     /// Takes in one event. What the car or the game is to do goes to `commands`. False if the game is to end.
@@ -726,6 +730,8 @@ impl Pages {
             Step::Stay => {}
             Step::Back => self.stack.close(),
             Step::Open(screen) => self.open(screen),
+            // Only its own button begins the exercise.
+            Step::Drive(_) if self.has_briefing() && !matches!(self.stack.top(), Some(Screen::Briefing { .. })) => self.stack.close(),
             Step::Drive(None) if self.is_too_early(game) => {
                 self.stack.close_to_first();
                 if let Some(Screen::Start(start)) = self.stack.first_mut() {

@@ -167,7 +167,10 @@ pub struct Trainer {
 
 impl Trainer {
     pub fn new(folder: Folder) -> Trainer {
-        Trainer { agent: Agent::new(folder), present: Present::NONE, next: None, coming: Vec::new(), lessons: 0, now: PracticeNow::Off, standing: None, is_to_vary: false, reviewer: Reviewer::default(), untold: None, last_page: 0, told: None, words: None, outlook: None }
+        let agent = Agent::new(folder);
+        // The pages stay in the folder, and those of a drive before this one explain nothing here.
+        let last_page = agent.newest_page();
+        Trainer { agent, present: Present::NONE, next: None, coming: Vec::new(), lessons: 0, now: PracticeNow::Off, standing: None, is_to_vary: false, reviewer: Reviewer::default(), untold: None, last_page, told: None, words: None, outlook: None }
     }
 
     /// Once per frame: what the session has said of exercises since the last time, and how the exercise stands.
@@ -189,6 +192,7 @@ impl Trainer {
                     self.reviewer.end();
                     self.untold = None;
                     self.last_page = self.newest_page();
+                    self.drop_words();
                     self.drop_coming(host, |_, coming| coming.is_next(), State::Missed, "The player ended the exercise before it began.");
                 }
                 PracticeNote::Attempt(outcome) => {
@@ -221,9 +225,9 @@ impl Trainer {
         host.show(text, seconds);
     }
 
-    /// The notice that isn't needed any more once a page is open.
-    pub fn take_told(&mut self) -> Option<String> {
-        self.told.take()
+    /// The notice that isn't needed any more once a page is open. What the coach has said is only on a review and a briefing.
+    pub fn take_told(&mut self, has_words: bool) -> Option<String> {
+        self.told.take_if(|told| has_words || self.words.as_ref() != Some(told))
     }
 
     /// The pages that the agent has made. `None` while it is switched off.

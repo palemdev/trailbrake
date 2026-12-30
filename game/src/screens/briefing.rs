@@ -12,13 +12,13 @@ use training::Briefing;
 /// The one that is to open now.
 pub(super) fn next(game: &mut Game) -> Option<Screen> {
     let briefing = game.take_briefing()?;
-    game.clear_notice();
+    game.clear_notice(true);
     let reader = Reader::beside_briefing(game.shelf(), briefing.has_page);
     Some(Screen::Briefing { briefing: Box::new(briefing), reader })
 }
 
 pub(super) fn page(briefing: &Briefing, reader: &Reader, game: &Game) -> Page {
-    Page { subtitle: game.title(), ..briefing::page(briefing, reader, game.shelf(), game.is_mph()) }
+    Page { subtitle: game.title(), ..briefing::page(briefing, reader, game.trainer(), game.is_mph()) }
 }
 
 pub(super) fn answer(answer: &Answer, reader: &mut Reader, game: &mut Game) -> Step {

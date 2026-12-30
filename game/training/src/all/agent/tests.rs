@@ -10,14 +10,15 @@ use store::Store;
 use tb_types::Aids;
 
 use super::super::making::{Search, Task};
-use super::Told;
-use super::super::{Gaze, Why, Coming, Host, MadeFor, Next, Starts, Trainer};
+use super::{Taken, Told};
+use super::super::{Briefing, Gaze, Why, Coming, Host, MadeFor, Next, Starts, Trainer};
 
 #[derive(Default)]
 struct Program {
     shown: Vec<String>,
     dropped: Vec<u32>,
     is_reviewing: bool,
+    is_racing: bool,
     gaze: Gaze,
 }
 
@@ -66,7 +67,7 @@ impl Host for Program {
         false
     }
     fn has_no_exercises(&self) -> bool {
-        false
+        self.is_racing
     }
     fn is_mph(&self) -> bool {
         false
@@ -84,7 +85,11 @@ fn plan(then: &str) -> Plan {
 
 /// The first of three exercises runs. Its goal is a clean attempt.
 fn trainer(then: &str) -> Trainer {
-    let mut trainer = Trainer::new(Folder::new());
+    trainer_with(Folder::new(), then)
+}
+
+fn trainer_with(folder: Folder, then: &str) -> Trainer {
+    let mut trainer = Trainer::new(folder);
     trainer.agent.running = Some((String::from("plan"), Course::new(plan(then))));
     let mark = Mark { ticks: 1, keys: Keys { braking: Braking::Never, lowest_speed: 1.0, last_speed: 1.0 } };
     trainer.now = PracticeNow::On(ExerciseNow {
@@ -126,7 +131,7 @@ fn nothing_gets_faster_once_the_next_one_waits() {
 #[test]
 fn a_wish_is_refused_once_a_new_plan_waits() {
     let mut trainer = trainer("next");
-    let told = Told { name: String::from("newer"), message: None, made_for: MadeFor { car: (String::new(), 0), set: None }, plan: plan("next") };
+    let told = Told { name: String::from("newer"), message: None, made_for: MadeFor { car: (String::new(), 0), set: None }, page_before: 0, plan: plan("next") };
     trainer.coming.push((1, Coming::Agent { told, starts: Vec::new(), is_next: true }));
     let mut program = Program::default();
     trainer.faster(&mut program, 1.0);
@@ -260,7 +265,7 @@ fn a_new_exercise_follows_the_review() {
         trainer.follows()
     };
     assert!(follows(Coming::Variant) == "Next attempt" && follows(Coming::Step { step: Step { at: 1, faster: 0.0 }, starts: Vec::new() }) == "Next exercise");
-    let told = Told { name: String::from("newer"), message: None, made_for: MadeFor { car: (String::new(), 0), set: None }, plan: plan("next") };
+    let told = Told { name: String::from("newer"), message: None, made_for: MadeFor { car: (String::new(), 0), set: None }, page_before: 0, plan: plan("next") };
     assert!(follows(Coming::Agent { told, starts: Vec::new(), is_next: true }) == "Go to your coach's new exercise");
     // Out of a pause in the middle of an attempt, that one goes on, whatever waits.
     is_at(&mut trainer, Stage::Driving { ticks: 1 });
@@ -295,7 +300,7 @@ fn a_goal_brings_a_review_and_then_what_to_do_next() {
     drives(&mut trainer, &mut program, &[300]);
     assert!(reviewed(&trainer) == Some((300, Why::Goal)) && reported(&trainer) == Some(300));
     // The notice makes way for the page, which says the same.
-    assert!(trainer.review().unwrap().outlook == Some("It goes on as before") && trainer.take_told() == program.shown.last().cloned());
+    assert!(trainer.review().unwrap().outlook == Some("It goes on as before") && trainer.take_told(true) == program.shown.last().cloned());
     trainer.coming.push((4, Coming::Step { step: Step { at: 1, faster: 0.0 }, starts: Vec::new() }));
     let made = [PracticeNote::Made(outcome(0, End::Done, 90), Beginning { lesson: 4, start: Start::NONE, is_variant: false })];
     let now = trainer.now;
@@ -303,12 +308,12 @@ fn a_goal_brings_a_review_and_then_what_to_do_next() {
     // The page is still about the one before.
     assert!(trainer.goal().map(|(goal, _)| *goal) != trainer.review().unwrap().goal && trainer.review().unwrap().goal.is_some());
     // The review comes first, and what is known of the car is still from before.
-    assert!(trainer.take_briefing(&program).is_none() && trainer.takes_review() && trainer.take_briefing(&program).is_none());
+    assert!(trainer.take_briefing(&mut program).is_none() && trainer.takes_review() && trainer.take_briefing(&mut program).is_none());
     let PracticeNow::On(now) = &mut trainer.now else { unreachable!() };
     now.lesson = 4;
-    let briefing = trainer.take_briefing(&program).unwrap();
+    let briefing = trainer.take_briefing(&mut program).unwrap();
     assert!(briefing.title == "a" && briefing.place == (2, 3) && briefing.goal.is_some() && !briefing.has_page);
-    assert!(briefing.parts[0].name == "Kanzel" && trainer.take_briefing(&program).is_none());
+    assert!(briefing.parts[0].name == "Kanzel" && trainer.take_briefing(&mut program).is_none());
     // On the way to the start it is there once more.
     program.shown.clear();
     trainer.close_briefing(&mut program);
@@ -330,7 +335,7 @@ fn only_a_new_exercise_of_the_coachs_is_explained() {
         let made = [PracticeNote::Made(outcome(0, End::Done, 90), Beginning { lesson, start: Start::NONE, is_variant })];
         let now = trainer.now;
         trainer.pass(&mut program, made.iter(), &now);
-        assert!(trainer.take_briefing(&program).is_none());
+        assert!(trainer.take_briefing(&mut program).is_none());
     }
 }
 
@@ -346,12 +351,89 @@ fn words_that_come_during_an_attempt_are_in_its_review() {
     assert!(trainer.review().unwrap().words.is_none());
 }
 
+fn page() -> Plan {
+    Plan::read("[practice]\nversion = 1\ntrack = other\ncar = other\n[page]\ntitle = Look\n[block 1]\nkind = text\ntext_1 = Later.\n").unwrap()
+}
+
+/// The coach's exercise `at` of its set begins, and the player is to read what to do.
+fn begins(trainer: &mut Trainer, program: &mut Program, coming: Coming) -> Option<Briefing> {
+    trainer.coming.push((4, coming));
+    let PracticeNow::On(now) = &mut trainer.now else { unreachable!() };
+    now.lesson = 4;
+    let now = trainer.now;
+    let made = [PracticeNote::Made(outcome(0, End::Done, 90), Beginning { lesson: 4, start: Start::NONE, is_variant: false })];
+    trainer.pass(program, made.iter(), &now);
+    trainer.reviewer.is_due = false;
+    trainer.take_briefing(program)
+}
+
+fn told(page_before: u32) -> Coming {
+    let told = Told { name: String::from("newer"), message: None, made_for: MadeFor { car: (String::new(), 0), set: None }, page_before, plan: plan("next") };
+    Coming::Agent { told, starts: Vec::new(), is_next: true }
+}
+
+/// One that came after its plan, also if the player has read it beside the review, but none about the attempt before it.
+#[test]
+fn a_page_that_explains_an_exercise_is_beside_it() {
+    let now = Now::read("");
+    // How many pages there were as the plan came, of the one that comes in the review.
+    for (page_before, is_beside) in [(0, true), (1, false)] {
+        let (mut trainer, mut program) = (trainer("stay"), Program { is_reviewing: true, ..Program::default() });
+        trainer.agent.is_on = true;
+        trainer.reviewer.begin(&outcome(0, End::Done, 100), false);
+        drives(&mut trainer, &mut program, &[300]);
+        trainer.agent.take_plan(&mut program, String::from("page"), page(), &now);
+        trainer.read_page(&mut program, 1);
+        let briefing = begins(&mut trainer, &mut program, told(page_before)).unwrap();
+        assert!(briefing.has_page == is_beside, "{page_before}");
+    }
+    // The next exercise of the same set doesn't have it once more.
+    let (mut trainer, mut program) = (trainer("stay"), Program::default());
+    trainer.agent.is_on = true;
+    trainer.reviewer.begin(&outcome(0, End::Done, 100), false);
+    trainer.agent.take_plan(&mut program, String::from("page"), page(), &now);
+    drives(&mut trainer, &mut program, &[300]);
+    let next = Coming::Step { step: Step { at: 1, faster: 0.0 }, starts: Vec::new() };
+    assert!(!begins(&mut trainer, &mut program, next).unwrap().has_page);
+}
+
+/// The folder keeps its pages for the next track.
+#[test]
+fn a_page_of_another_track_explains_nothing() {
+    let mut program = Program::default();
+    let mut folder = Folder::new();
+    folder.keep_page("old", page().page.unwrap(), 1);
+    let mut trainer = trainer_with(folder, "stay");
+    trainer.agent.is_on = true;
+    assert!(!begins(&mut trainer, &mut program, told(1)).unwrap().has_page);
+}
+
+/// What is refused isn't said later, and what was said with no exercise about isn't there before the next one.
+#[test]
+fn words_go_with_what_they_were_about() {
+    let words = |car: &str| Plan::read(&format!("[practice]\nversion = 1\ntrack = a\ncar = {car}\nmessage = Well done.\n")).unwrap();
+    let now = Now::read("");
+    let say = |trainer: &mut Trainer, program: &mut Program| trainer.take_up(program, String::from("say"), words("b"), &now);
+    let (mut one, mut program) = (trainer("stay"), Program { is_racing: true, ..Program::default() });
+    say(&mut one, &mut program);
+    assert!(one.words.is_none() && program.shown.is_empty());
+    assert!(one.agent.take_plan(&mut program, String::from("page"), page(), &now) == Taken::Refused);
+    program.is_racing = false;
+    say(&mut one, &mut program);
+    assert!(one.words.is_some() && program.shown == ["Well done."]);
+    // The page "From your coach" hasn't got it, and a review has.
+    assert!(one.take_told(false).is_none() && one.take_told(true).as_deref() == Some("Well done."));
+    one.pass(&mut program, [PracticeNote::Ended].iter(), &PracticeNow::Off);
+    assert!(one.words.is_none());
+    say(&mut one, &mut program);
+    assert!(one.words.is_none() && one.take_told(true).is_none() && program.shown.len() == 2);
+}
+
 /// The player hears of it, unless they look at a review, where it opens by itself. The agent hears once that they opened it.
 #[test]
 fn a_page_waits_until_it_is_opened() {
     let (mut trainer, mut program) = (trainer("stay"), Program::default());
     trainer.agent.is_on = true;
-    let page = || Plan::read("[practice]\nversion = 1\ntrack = other\ncar = other\n[page]\ntitle = Look\n[block 1]\nkind = text\ntext_1 = Later.\n").unwrap();
     let now = Now::read("");
     trainer.agent.take_plan(&mut program, String::from("one"), page(), &now);
     program.is_reviewing = true;

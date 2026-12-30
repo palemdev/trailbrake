@@ -1,9 +1,9 @@
 """Vehicles that serve a race: race trucks with trailers, ambulance, recovery truck, fire engine and course car. All are our own designs.
 
-The first half is for any vehicle, as plain functions: `from kits.service import tower, hull, ...`. All is in m, and a vehicle stands
+The first half is for any vehicle, as plain functions: `from kits.service import tower, wheel, ...`. All is in m, and a vehicle stands
 with its nose to +x, its right side to -y and its wheels on z 0. How one is made:
 
-1. A closed body: `tower` stacks outlines over each other (cabs, vans, boxes), and `hull` puts cross sections behind each other (cars).
+1. A closed body: `tower` stacks outlines over each other (cabs, boxes). The estate car and the van are those of the kit `paddock`.
 2. `carved` cuts arches and windows out of it with Blender. What a cutter leaves behind has the cutter's paint, such as the glass.
 3. `Skin` knows the finished surface. It lays windows' seals, lamps, seams and writing on it, however it is curved.
 4. `wheel` turns a wheel, and `pillow`, `tube` and `ribbon` make the small things.
@@ -17,8 +17,10 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 from lib.files import SIDE
-from lib.shapes import shape, together, unit
-from lib.solids import FOOT
+from lib.shapes import moved, shape, together, unit
+from lib.solids import FOOT, Solids
+
+from kits.paddock import CARS, RIMS, Area, Body, Things, mirrored, paint_vehicles, sheet_of
 
 
 # ---- For any vehicle: colours
@@ -167,27 +169,6 @@ def tower(levels, steps=4, bow=0.0):
             ring[:, 0] -= share * bow * (ring[:, 1] / half) ** 2
         rings.append(np.column_stack([ring, np.full(len(ring), z)]))
     return lofted(rings)
-
-
-def hull(stations, count=30, bow=(0.10, 0.08), at=None):
-    """A car from cross sections. A station is x, z of its floor, half its width at the sill, half its largest width, z of its
-    shoulder, z of its top, and half the width of its top. `bow` rounds it seen from above, at the back and at the front."""
-    s = np.asarray(sorted(stations), float)
-    x = np.linspace(s[0, 0], s[-1, 0], count) if at is None else np.asarray(at, float)
-    v = np.column_stack([x, even(s[:, 0], s[:, 1:], x)])
-    rings = []
-    for x0, floor, sill, wide, shoulder, top, roof in v:
-        gone = max(top - shoulder, 0.0)
-        side = [(sill - 0.12, floor), (sill, floor + 0.05), (sill + 0.6 * (wide - sill), floor + 0.35 * (shoulder - floor)), (wide, floor + 0.72 * (shoulder - floor)),
-                (wide - 0.015, shoulder - 0.03), (wide - 0.05, shoulder + 0.02 * min(1, gone / 0.2)), (roof + 0.45 * (wide - 0.06 - roof), shoulder + 0.55 * gone),
-                (roof + 0.05, top - 0.12 * gone - 0.01), (roof - 0.05, top - 0.03 * gone), (0.55 * roof, top + 0.012)]
-        half = np.array(side)
-        ring = np.concatenate([half * (-1, 1), [(0, top + 0.018)], half[::-1], [(0, floor)]])
-        near = np.array([np.clip(1 - (x0 - s[0, 0]) / 0.9, 0, 1), np.clip(1 - (s[-1, 0] - x0) / 0.9, 0, 1)])
-        bend = (ring[:, 0] / max(wide, 0.1)) ** 2
-        rings.append(np.column_stack([x0 + bend * (near[0] * bow[0] - near[1] * bow[1]), ring]))
-    points, faces = lofted(np.array(rings)[:, ::-1])
-    return points, faces
 
 
 def pillow(x, y, z, r=0.03, steps=2):
@@ -416,16 +397,17 @@ def turned(profile, sides, paint):
     return t, np.full(len(t), paint)
 
 
-def wheel(x, y, radius, wide, rim, sides, paints, face=None, dish=0.05, out=None, spin=0.0):
+def wheel(x, y, radius, wide, rim, sides, paints, face=None, dish=0.05, out=None, spin=0.0, is_plain=False):
     """A wheel whose outer side is at `y`, and right of the middle if that is negative. `paints` are the numbers for tyre, tread and rim.
-    The rim's sheet should have the wheel's face, and `rim` is its radius. `dish` is how deep it lies, below 0 for one that stands out."""
+    The rim's sheet should have the wheel's face, and `rim` is its radius. `is_plain` leaves out what one sees only from near. `dish` is how deep it lies, below 0 for one that stands out."""
     tyre, tread, metal = paints
     r, w = radius, wide
-    if sides < 12:
-        parts = [turned([(rim * 1.02, 0.0), (r - 0.01, 0.0)], sides, tyre), turned([(r - 0.01, 0.0), (r, w)], sides, tread), turned([(0, dish), (rim * 0.86, dish), (rim * 1.02, 0.0)], sides, metal)]
+    if is_plain:
+        # Round all the same, with an edge between side and tread for the light.
+        parts = [turned([(rim * 1.02, 0.0), (r - 0.022, 0.0), (r, 0.045)], sides, tyre), turned([(r, 0.045), (r, w)], sides, tread), turned([(0, dish), (rim * 1.02, 0.0)], sides, metal)]
     else:
         parts = [turned([(rim * 1.02, 0.012), (rim * 1.06, 0.0), (rim + 0.55 * (r - rim), -0.012), (r - 0.018, 0.012), (r, 0.045)], sides, tyre),
-                 turned([(r, 0.045), (r, w - 0.04)], sides, tread), turned([(r, w - 0.04), (rim, w)], sides, tyre),
+                 turned([(r, 0.045), (r, w)], sides, tread),
                  turned([(0, dish * 0.35), (rim * 0.30, dish * 0.35), (rim * 0.42, dish), (rim * 0.86, dish * 0.8), (rim * 0.93, 0.004), (rim * 1.02, 0.004), (rim * 1.02, 0.012)], sides, metal)]
     t, p = np.concatenate([one[0] for one in parts]), np.concatenate([one[1] for one in parts])
     c, s = np.cos(spin), np.sin(spin)
@@ -578,7 +560,7 @@ class Vehicle:
         # In triangles, so that the carved body is bent in the same places as the skin.
         body = body[0], [(f[0], f[i], f[i + 1]) for f in body[1] for i in range(1, len(f) - 1)]
         self.skin = Skin(body)
-        cutters = [(one, self.number("dark")) for a in arches for one in arch(*a, sides=20 if not self.far else 8)] if self.far < 2 else []
+        cutters = [(one, self.number("dark")) for a in arches for one in arch(*a, sides=20 if not self.far else 15)] if self.far < 2 else []
         cutters += [(body, self.number(name)) for body, name in holes] if self.far < 2 else []
         if not self.far:
             cutters += [(self.skin.cutter(*window), self.number(glass)) for window in windows]
@@ -630,13 +612,13 @@ class Vehicle:
         if self.far == 2:
             # Before the body, since no arch is cut into it.
             for y in (-1, 1):
-                r, parts = radius, [turned([(rim, 0.0), (radius, 0.0)], 10, self.number("tyre")), turned([(radius, 0.0), (radius, wide)], 10, self.number("tread")), turned([(0, 0.0), (rim, 0.0)], 10, face)]
+                r, parts = radius, [turned([(rim, 0.0), (radius, 0.0)], 12, self.number("tyre")), turned([(radius, 0.0), (radius, wide)], 12, self.number("tread")), turned([(0, 0.0), (rim, 0.0)], 12, face)]
                 t, p = np.concatenate([one[0] for one in parts]), np.concatenate([one[1] for one in parts])
                 self.corners.append((t if y < 0 else (t * (1, -1, 1))[:, ::-1]) + (x, y * (half + 0.045), radius))
                 self.which.append(p)
             return
         for y in (-half, half):
-            t, p = wheel(x, y, radius, wide, rim, (28, 11)[self.far], (self.number("tyre"), self.number("tread"), face), dish=dish, spin=0.3 * x + y)
+            t, p = wheel(x, y, radius, wide, rim, (24, 16)[self.far], (self.number("tyre"), self.number("tread"), face), dish=dish, spin=0.3 * x + y, is_plain=self.far == 1)
             self.corners.append(t)
             self.which.append(p)
             if twin and not self.far:
@@ -653,13 +635,16 @@ class Vehicle:
 # ---- Our vehicles: their two sheets. Boxes are in pixels of a sheet.
 
 PARTS = {
-    "truck_front": (0, 0, 256, 256), "truck_rear": (256, 0, 512, 256), "van_wheel": (512, 0, 768, 256), "car_wheel": (768, 0, 1024, 256),
-    "truck_lamp": (0, 256, 192, 384), "car_lamp": (192, 256, 448, 352), "van_lamp": (448, 256, 640, 384), "truck_tail": (640, 256, 896, 320),
-    "car_tail": (640, 320, 832, 384), "van_tail": (896, 256, 960, 384), "plate": (192, 352, 448, 384), "round_lamp": (960, 256, 1024, 320),
+    "truck_front": (0, 0, 256, 256), "truck_rear": (256, 0, 512, 256), 
+    "truck_lamp": (0, 256, 192, 384), "truck_tail": (640, 256, 896, 320),
     "shutter": (0, 384, 256, 640), "chevron": (256, 384, 512, 640), "blue_bar": (512, 384, 768, 448), "amber_bar": (512, 448, 768, 512),
     "grille": (768, 384, 1024, 512), "deck": (512, 512, 768, 768), "drawers": (0, 640, 256, 896), "shelves": (256, 640, 512, 896),
     "doors": (768, 512, 1024, 768), "tyres": (512, 768, 768, 1024), "locker": (768, 768, 1024, 896), "vent": (0, 896, 256, 1024), "checks": (256, 896, 512, 1024),
 }
+# A number for each vehicle and each trailer, in no country's form.
+PLATES = {"red": "29 417 D", "red trailer": "29 562 D", "blue": "46 083 K", "blue trailer": "46 118 K", "open": "77 340 S", "open trailer": "77 351 S",
+          "ambulance": "11 206 A", "fire_engine": "11 802 F", "recovery": "35 694 B", "course_car": "52 071 R"}
+PARTS |= {"plate " + name: (512 + 256 * (i % 2), 50 * (i // 2), 768 + 256 * (i % 2), 50 * (i // 2) + 50) for i, name in enumerate(PLATES)}
 MARKS = {
     "distelwerk": (0, 0, 1024, 168), "siebenpunkt": (0, 168, 1024, 336), "kraehenfels": (0, 336, 1024, 504),
     "ambulanz": (0, 504, 512, 632), "rettung": (512, 504, 1024, 632), "rennleitung": (0, 632, 512, 760), "bergung": (512, 632, 1024, 760),
@@ -719,32 +704,22 @@ def parts_sheet():
     white = (0.60, 0.60, 0.58)
     rim_picture(c, PARTS["truck_front"], white, 10, 0.105, 0.70, 10, 0.30)
     rim_picture(c, PARTS["truck_rear"], (0.52, 0.52, 0.50), 10, 0.10, 0.74, 10, 0.36)
-    rim_picture(c, PARTS["van_wheel"], (0.50, 0.51, 0.52), 14, 0.055, 0.74, 5, 0.22)
-    rim_picture(c, PARTS["car_wheel"], (0.42, 0.43, 0.45), 0, 0, 0, 5, 0.13, spokes=6)
     lamp(c, PARTS["truck_lamp"], [(0.42, 0.40, 0.29), (1.06, 0.40, 0.27)])
     x0, y0, x1, y1 = PARTS["truck_lamp"]
     c.rect(x0 + 10, y1 - 30, x1 - 10, y1 - 10, (0.70, 0.36, 0.12), 6)
-    lamp(c, PARTS["car_lamp"], [(0.75, 0.52, 0.32), (1.62, 0.55, 0.26)])
-    c.rect(400, 268, 436, 340, (0.68, 0.38, 0.16), 8)
-    lamp(c, PARTS["van_lamp"], [(0.45, 0.42, 0.33), (1.08, 0.36, 0.22)])
-    c.rect(460, 350, 628, 374, (0.68, 0.38, 0.16), 6)
 
     def ribs(colour, step=6.0):
         return lambda x, y: np.asarray(colour) * (0.86 + 0.14 * np.sin(x * 2 * np.pi / step))[..., None] * (0.92 + 0.08 * np.sin(y * 2 * np.pi / step))[..., None]
-    for name, areas in (("truck_tail", [(0, 0.36, (0.50, 0.075, 0.065)), (0.36, 0.60, (0.62, 0.30, 0.08)), (0.60, 0.78, (0.62, 0.61, 0.58)), (0.78, 1, (0.45, 0.06, 0.055))]),
-                        ("car_tail", [(0, 0.60, (0.48, 0.06, 0.055)), (0.60, 0.80, (0.62, 0.60, 0.58)), (0.80, 1, (0.55, 0.11, 0.06))])):
+    for name, areas in (("truck_tail", [(0, 0.36, (0.50, 0.075, 0.065)), (0.36, 0.60, (0.62, 0.30, 0.08)), (0.60, 0.78, (0.62, 0.61, 0.58)), (0.78, 1, (0.45, 0.06, 0.055))]),):
         x0, y0, x1, y1 = PARTS[name]
         c.rect(*PARTS[name], (0.07, 0.07, 0.07))
         for a, b, colour in areas:
             c.rect(x0 + 3 + a * (x1 - x0 - 6), y0 + 5, x0 + 1 + b * (x1 - x0 - 6), y1 - 5, ribs(colour), 3)
-    x0, y0, x1, y1 = PARTS["van_tail"]
-    c.rect(x0, y0, x1, y1, (0.07, 0.07, 0.07))
-    for a, b, colour in ((0, 0.42, (0.50, 0.07, 0.06)), (0.42, 0.66, (0.62, 0.30, 0.08)), (0.66, 0.84, (0.62, 0.61, 0.58)), (0.84, 1, (0.45, 0.06, 0.055))):
-        c.rect(x0 + 4, y0 + 3 + a * 122, x1 - 4, y0 + 1 + b * 122, ribs(colour), 3)
-    c.rect(*PARTS["plate"], (0.10, 0.10, 0.10))
-    c.rect(195, 355, 445, 381, (0.72, 0.72, 0.68), 3)
-    c.write("R 2917", 320, 377, 18, (0.09, 0.09, 0.10), wide=150)
-    lamp(c, PARTS["round_lamp"], [(0.5, 0.5, 0.44)])
+    for name, words in PLATES.items():
+        x0, y0, x1, y1 = PARTS["plate " + name]
+        c.rect(x0, y0, x1, y1, (0.10, 0.10, 0.10))
+        c.rect(x0 + 3, y0 + 3, x1 - 3, y1 - 3, (0.72, 0.72, 0.68), 4)
+        c.write(words, (x0 + x1) / 2, y1 - 11, 28, (0.09, 0.09, 0.10), wide=200)
 
     # Slats of a roller shutter, with its bar at the foot.
     x0, y0, x1, y1 = PARTS["shutter"]
@@ -883,6 +858,7 @@ class Fleet:
     def __init__(self, k):
         self.k = k
         self.parts, self.marks = k.add_sheet(parts_sheet()), k.add_sheet(*marks_sheet())
+        self.cars = Cars(k, self.parts, self.marks)
         self.dust = np.array(k.colour("farm_track", 0.9))
 
     def vehicle(self, far, body, trim=None, dust=1.0, **more):
@@ -937,7 +913,7 @@ class Fleet:
         def uv(place, normal):
             u0, v0, u1, v1 = np.array(box, float) / SIDE
             return np.stack([u0 + (u1 - u0) * np.clip((place[..., 1] + half) / (2 * half), 0.01, 0.99), v1 + (v0 - v1) * np.clip((place[..., 2] - z) / high, 0.03, 0.97)], -1)
-        body = v.box((x - deep / 2, x + deep / 2), (-half, half), (z + (0.01 if v.far < 2 else -0.06), z + high), 0.045, 3)
+        body = v.box((x - deep / 2, x + deep / 2), (-half, half), (z + (0.01 if v.far < 2 else -0.06), z + high), 0.045, 3 if not v.far else 1)
         v.add(body, self.paint_of(v, "parts", uv=uv, dust=0.1))
 
     @staticmethod
@@ -965,7 +941,7 @@ class Fleet:
         v.patch("front", [(-0.88, 1.00), (0.88, 1.00), (0.94, 1.60), (-0.94, 1.60)], "plastic", 0, 0.005)
         v.picture("front", -0.74, 0.74, (1.04, 1.40), PARTS["grille"], "parts", 0.012)
         v.picture("front", -0.55, 0.55, (0.52, 0.72), PARTS["grille"], "parts", rings=2, most=1)
-        v.picture("front", -0.28, 0.28, (0.79, 0.90), PARTS["plate"], "parts", 0.012, 0)
+        v.picture("front", -0.28, 0.28, (0.79, 0.90), PARTS["plate " + v.plate], "parts", 0.012, 1)
         for y0, y1 in ((-1.10, -0.70), (0.70, 1.10)):
             v.picture("front", y0, y1, (0.60, 0.86), PARTS["truck_lamp"], "parts", rings=2)
         v.seam("front", [(-half + 0.20, 0.96), (half - 0.20, 0.96)], wide=0.014)
@@ -1052,7 +1028,7 @@ class Fleet:
                 v.picture(view, front - 7.85 + 1.48 * i, front - 6.43 + 1.48 * i, (0.46, low - 0.02), PARTS["locker"], "parts")
         v.picture("back", -half + 0.10, -0.55, (0.62, 0.80), PARTS["truck_tail"], "parts")
         v.picture("back", 0.55, half - 0.10, (0.62, 0.80), tuple(np.array(PARTS["truck_tail"])[[2, 1, 0, 3]]), "parts")
-        v.picture("back", -0.28, 0.28, (0.64, 0.76), PARTS["plate"], "parts", most=0)
+        v.picture("back", -0.28, 0.28, (0.64, 0.76), PARTS[f"plate {v.plate} trailer"], "parts", most=1)
         for i in range(3):
             v.wheels(back + 2.05 + 1.31 * i, half - 0.06, 0.50, 0.38, 0.30, PARTS["truck_front"], self.paint_of(v, "parts"), 0.02)
             if v.far < 2:
@@ -1086,8 +1062,8 @@ class Fleet:
             v.add(box_of((a + 1.85, b - 2.35), (0.18, 0.74), (floor + 0.95, floor + 1.0)), self.paint_of(v, "inside", colour=self.k.colour("galvanised")))
         # The side that is folded up, and cloth from it to two posts, which sags a little.
         out, edge = 4.2, high - 0.62
-        n = (13, 5, 2)[v.far]
-        m = (9, 4, 2)[v.far]
+        n = (10, 5, 2)[v.far]
+        m = (6, 4, 2)[v.far]
         x, t = np.linspace(a - 2.4, b + 1.4, n), np.linspace(0, 1, m)
         gx, gt = np.meshgrid(x, t, indexing="ij")
         ribs = 0.09 * np.abs(np.sin((gx - x[0]) / (x[-1] - x[0]) * 3 * np.pi)) - 0.09
@@ -1147,9 +1123,10 @@ class Fleet:
                 for y0 in (-half - 3.2, -half - 2.7):
                     v.add(tube([(x0, y0, 0.0), (x0, y0, 0.73)], 0.016, 5), "steel")
 
-    def transporter(self, far, body, trim, team, sign_, opened=False, letters_="steel_graphite"):
+    def transporter(self, far, plate, body, trim, team, sign_, opened=False, letters_="steel_graphite"):
         """Tractor and trailer, 16.4 m long."""
         v = self.vehicle(far, body, trim, 0.9)
+        v.plate = plate
         colours = {"letters": (letters_, 0.9), "sign": ("steel_white", 1.05), "back": (body if isinstance(body, str) else body[0], 1.0)}
         self.truck(v, 8.2, colours)
         self.sides(lambda view, sign: self.write(v, view, sign_, 7.05, 7.55, 1.02, "steel_white", most=1))
@@ -1159,60 +1136,25 @@ class Fleet:
     # ---- The others
 
     def ambulance(self, far):
-        v = self.vehicle(far, ("steel_white", 1.05), "steel_red", 0.85, yellow=("steel_yellow", 1.0))
-        levels = [(0.28, -2.93, 2.76, 0.93, 0.08, 0.20), (0.42, -3.0, 2.95, 0.98, 0.08, 0.22), (0.70, -3.0, 3.0, 1.0, 0.07, 0.23), (0.98, -3.0, 2.95, 1.0, 0.07, 0.24), (1.12, -3.0, 2.80, 1.0, 0.07, 0.26),
-                  (1.24, -3.0, 2.48, 0.995, 0.07, 0.32), (1.33, -3.0, 2.12, 0.985, 0.07, 0.24), (1.75, -2.99, 1.72, 0.965, 0.07, 0.20), (2.15, -2.98, 1.33, 0.94, 0.08, 0.20), (2.42, -2.97, 0.98, 0.915, 0.09, 0.22),
-                  (2.60, -2.93, 0.45, 0.86, 0.12, 0.26), (2.70, -2.84, -0.05, 0.76, 0.16, 0.28), (2.74, -2.62, -0.60, 0.55, 0.16, 0.26)]
-        z = {0: np.concatenate([[0.28, 0.34, 0.42, 0.56, 0.75, 0.92, 1.02, 1.12, 1.18, 1.24, 1.29, 1.33, 1.45], np.linspace(1.62, 2.42, 6), [2.52, 2.60, 2.66, 2.70, 2.73, 2.74]]),
-             1: [0.28, 0.42, 0.75, 1.02, 1.18, 1.33, 1.75, 2.15, 2.42, 2.60, 2.70, 2.74], 2: [0.28, 0.75, 1.10, 1.33, 1.75, 2.15, 2.42, 2.62, 2.74]}[far]
-        front, rear = 2.02, -1.62
-        side = [(1.80, 1.40), (1.20, 2.14), (0.66, 2.14), (0.66, 1.40)]
-        low_ = [(0.40, 1.46), (0.40, 2.10), (-0.72, 2.10), (-0.72, 1.46)]
-        windows = [("front", [(-0.80, 1.40), (0.80, 1.40), (0.70, 2.30), (-0.70, 2.30)], 0.10), ("right", side, 0.06), ("left", side, 0.06), ("right", low_, 0.06),
-                   ("back", [(-0.73, 1.50), (-0.07, 1.50), (-0.07, 2.20), (-0.70, 2.20)], 0.06), ("back", [(0.07, 1.50), (0.73, 1.50), (0.70, 2.20), (0.07, 2.20)], 0.06)]
-        v.shell(tower(finer(levels, z), (5, 2, 2)[far], 0.10), "body", [(front, 0.43, 0.38, 1.0), (rear, 0.43, 0.38, 1.0)], windows)
-        v.wheels(front, 0.985, 0.355, 0.23, 0.22, PARTS["van_wheel"], self.paint_of(v, "parts"), 0.02)
-        v.wheels(rear, 0.985, 0.355, 0.23, 0.22, PARTS["van_wheel"], self.paint_of(v, "parts"), 0.02)
-        for y in (-0.42, 0.42):
-            v.patch("front", [(y - 0.17, 1.44), (y + 0.17, 1.44), (y + 0.15, 1.92), (y - 0.15, 1.92)], "seat", 0.06, -0.018, most=0)
-            v.patch("front", [(y - 0.09, 1.96), (y + 0.09, 1.96), (y + 0.08, 2.10), (y - 0.08, 2.10)], "seat", 0.03, -0.018, most=0)
-            v.seam("front", [(y - 0.36, 1.42), (y + 0.24, 1.50)], "rubber", 0, wide=0.018, lift=0.012)
-
-        def one_side(view, sign):
-            v.patch(view, [(-2.88, 1.02), (2.12, 1.02), (2.02, 1.21), (-2.88, 1.21)], "trim", 0, 0.004)
-            v.patch(view, [(-2.88, 0.90), (2.18, 0.90), (2.14, 0.985), (-2.88, 0.985)], "yellow", 0, 0.004, most=1)
-            v.patch(view, [(-2.85, 0.30), (-2.08, 0.30), (-2.08, 0.46), (-2.85, 0.46)], "plastic", 0, 0.012, most=1)
-            v.patch(view, [(-1.16, 0.30), (1.56, 0.30), (1.56, 0.46), (-1.16, 0.46)], "plastic", 0, 0.012, most=1)
-            v.seam(view, [(1.66, 0.48), (1.92, 1.28), (1.24, 2.22), (0.60, 2.22), (0.60, 0.48)])
-            if sign < 0:
-                v.seam(view, [(0.50, 0.48), (0.50, 2.20), (-0.80, 2.20), (-0.80, 0.48)])
-                v.seam(view, [(-0.80, 1.38), (-2.60, 1.38)], wide=0.022)
-            for x0 in (0.72, 0.30) if sign < 0 else (0.72,):
-                v.patch(view, [(x0, 1.26), (x0 + 0.17, 1.26), (x0 + 0.17, 1.31), (x0, 1.31)], "plastic", 0.015, 0.014, most=0)
-            self.write(v, view, "ambulanz", -2.62, -0.95, 1.52, "steel_red")
-            self.write(v, view, "notruf", -1.08, 0.0, 0.62, "steel_red", most=0)
-            self.write(v, view, "pulse", 0.75, 1.50, 0.50, "steel_red", most=1)
-        self.sides(one_side)
-        v.picture("front", -0.49, 0.49, (0.74, 0.95), PARTS["grille"], "parts", rings=2)
-        v.patch("front", [(-0.72, 0.32), (0.72, 0.32), (0.74, 0.58), (-0.74, 0.58)], "plastic", 0, 0.012, 2)
-        v.picture("front", -0.26, 0.26, (0.44, 0.55), PARTS["plate"], "parts", 0.018, 0)
-        for box, a, b in ((PARTS["van_lamp"], 0.52, 0.86), (tuple(np.array(PARTS["van_lamp"])[[2, 1, 0, 3]]), -0.86, -0.52)):
-            v.picture("front", a, b, (0.76, 1.03), box, "parts", rings=2)
-        v.seam("front", [(-0.86, 1.05), (-0.60, 1.02), (0.60, 1.02), (0.86, 1.05)])
-        v.seam("back", [(0, 0.48), (0, 2.45)])
-        v.seam("back", [(-0.82, 0.50), (-0.79, 2.45), (0.79, 2.45), (0.82, 0.50)])
-        v.patch("back", [(-0.94, 0.30), (0.94, 0.30), (0.94, 0.48), (-0.94, 0.48)], "plastic", 0.03, 0.02)
-        for a, b in ((-0.93, -0.84), (0.84, 0.93)):
-            v.picture("back", a, b, (0.98, 1.42), PARTS["van_tail"], "parts", most=1)
-        v.picture("back", -0.77, 0.77, (0.60, 0.96), PARTS["chevron"], "parts")
-        self.write(v, "back", "rettung", -0.72, 0.72, 1.06, "steel_red", most=1)
-        self.mirror(v, 1.62, 0.99, 1.42, 0.34, 0.11, 0.19, 0.06)
-        self.bar(v, 0.42, 0.68, 2.64, "blue_bar")
-        self.bar(v, -2.62, 0.40, 2.73, "blue_bar", 0.18, 0.11)
+        """The van of the kit `paddock`, with a high roof of its own."""
+        car = self.cars.marked(far, "van", ("steel_white", 1.05), "ambulance")
+        for left in (True, False):
+            car.band(left, (0.80, 5.26), (0.86, 1.02), "steel_red")
+            car.band(left, (0.80, 5.26), (0.765, 0.835), "steel_yellow")
+            car.write(left, "ambulanz", (2.72, 5.02), 1.30, "steel_red", on_house=True)
+            car.write(left, "pulse", (1.62, 2.18), 1.08 - 0.42, "steel_red", most=0)
+        v = self.vehicle(far, ("steel_white", 1.05), dust=0.85)
+        # The roof: from the windscreen's edge up, and round at all its edges.
+        levels = [(1.93, -2.58, 1.02, 0.795, 0.16, 0.30), (2.05, -2.57, 0.92, 0.80, 0.16, 0.30), (2.30, -2.55, 0.62, 0.775, 0.16, 0.30), (2.44, -2.51, 0.36, 0.72, 0.16, 0.30), (2.52, -2.42, 0.10, 0.62, 0.16, 0.28), (2.55, -2.25, -0.20, 0.45, 0.14, 0.22)]
+        z = ([1.93, 2.0, 2.08, 2.2, 2.3, 2.38, 2.44, 2.49, 2.52, 2.54, 2.55], [1.93, 2.06, 2.30, 2.44, 2.52, 2.55], [1.93, 2.30, 2.50, 2.55])[far]
+        v.shell(tower(finer(levels, z), (5, 3, 1)[far], 0.10), "body")
+        self.sides(lambda view, sign: self.write(v, view, "notruf", -1.75, -0.45, 2.10, "steel_red", most=1))
+        self.write(v, "back", "rettung", -0.42, 0.42, 2.16, "steel_red", most=1)
+        self.bar(v, 0.16, 0.56, 2.47, "blue_bar", 0.24, 0.13)
+        self.bar(v, -2.36, 0.34, 2.50, "blue_bar", 0.16, 0.11)
         if not far:
-            v.add(v.box((-1.8, -0.7), (-0.42, 0.42), (2.70, 2.86), 0.06, 2), "body")
-            v.add(tube([(-0.1, -0.5, 2.68), (-0.14, -0.5, 3.2)], 0.006, 4), "rubber")
-        return v.done()
+            v.add(v.box((-1.7, -0.8), (-0.36, 0.36), (2.52, 2.64), 0.05, 2), "body")
+        return together([car.done(), v.done()])
 
     def fire_engine(self, far):
         v = self.vehicle(far, "steel_red", ("steel_yellow", 1.05), 0.85)
@@ -1247,7 +1189,7 @@ class Fleet:
             if x0 < rear:
                 v.picture("back", -half + 0.12, -0.60, (0.62, 0.78), PARTS["truck_tail"], "parts")
                 v.picture("back", 0.60, half - 0.12, (0.62, 0.78), tuple(np.array(PARTS["truck_tail"])[[2, 1, 0, 3]]), "parts")
-                v.picture("back", -0.28, 0.28, (0.62, 0.74), PARTS["plate"], "parts", most=0)
+                v.picture("back", -0.28, 0.28, (0.62, 0.74), PARTS["plate fire_engine"], "parts", most=1)
         v.skin = body
         v.wheels(rear, half - 0.02, 0.50, 0.28, 0.30, PARTS["truck_rear"], self.paint_of(v, "parts"), 0.13, True)
         v.add(v.box((back + 0.1, 3.0), (-0.45, 0.45), (0.55, 1.0), 0.02, 1), "frame")
@@ -1282,7 +1224,7 @@ class Fleet:
         v.patch("front", [(-1.08, 0.50), (1.08, 0.50), (1.08, 0.92), (-1.08, 0.92)], "white", 0, 0.008, 2)
         for box_, a, b in ((PARTS["truck_lamp"], 0.68, 1.05), (tuple(np.array(PARTS["truck_lamp"])[[2, 1, 0, 3]]), -1.05, -0.68)):
             v.picture("front", a, b, (0.60, 0.84), box_, "parts", 0.014, rings=2)
-        v.picture("front", -0.28, 0.28, (0.62, 0.74), PARTS["plate"], "parts", 0.016, 0)
+        v.picture("front", -0.28, 0.28, (0.62, 0.74), PARTS["plate fire_engine"], "parts", 0.016, 1)
         self.write(v, "front", "feuerwehr", -0.62, 0.62, 1.30, "steel_white", most=1, high=0.20)
         self.mirror(v, nose - 0.32, 1.32, 1.72, 0.58, 0.13, 0.23, 0.14)
         self.bar(v, 2.75, 0.95, 3.02, "blue_bar", 0.30, 0.16)
@@ -1323,7 +1265,7 @@ class Fleet:
         v.patch("front", [(-1.02, 0.48), (1.02, 0.48), (1.0, 0.88), (-1.0, 0.88)], "plastic", 0, 0.008, 2)
         for box_, a, b in ((PARTS["truck_lamp"], 0.66, 1.0), (tuple(np.array(PARTS["truck_lamp"])[[2, 1, 0, 3]]), -1.0, -0.66)):
             v.picture("front", a, b, (0.58, 0.80), box_, "parts", 0.014, rings=2)
-        v.picture("front", -0.28, 0.28, (0.60, 0.72), PARTS["plate"], "parts", 0.016, 0)
+        v.picture("front", -0.28, 0.28, (0.60, 0.72), PARTS["plate recovery"], "parts", 0.016, 1)
         self.write(v, "front", "bergung", -0.50, 0.50, 1.28, "steel_graphite", most=1, high=0.18)
         v.wheels(x, half - 0.03, 0.43, 0.26, 0.26, PARTS["truck_front"], self.paint_of(v, "parts"), -0.02)
         rear, back = -1.85, -4.35
@@ -1381,52 +1323,120 @@ class Fleet:
         return v.done()
 
     def course_car(self, far):
-        """An estate car of the race's control, 4.7 m long."""
-        v = self.vehicle(far, ("steel_white", 1.05), "steel_orange", 0.7)
-        stations = [(-2.36, 0.40, 0.66, 0.74, 0.76, 0.82, 0.52), (-2.28, 0.30, 0.76, 0.85, 0.92, 0.98, 0.58), (-2.12, 0.24, 0.82, 0.895, 0.97, 1.16, 0.56), (-1.88, 0.21, 0.85, 0.915, 0.985, 1.36, 0.55), (-1.55, 0.20, 0.86, 0.925, 0.98, 1.43, 0.565),
-                    (-0.8, 0.19, 0.865, 0.93, 0.97, 1.47, 0.58), (0.0, 0.19, 0.865, 0.93, 0.95, 1.465, 0.58), (0.45, 0.19, 0.865, 0.93, 0.94, 1.40, 0.585), (0.85, 0.19, 0.865, 0.93, 0.93, 1.20, 0.62), (1.22, 0.19, 0.865, 0.928, 0.915, 1.005, 0.66),
-                    (1.45, 0.195, 0.865, 0.925, 0.90, 0.965, 0.66), (1.85, 0.21, 0.85, 0.915, 0.84, 0.90, 0.63), (2.12, 0.23, 0.80, 0.875, 0.755, 0.81, 0.57), (2.28, 0.27, 0.73, 0.80, 0.65, 0.70, 0.50), (2.36, 0.36, 0.64, 0.70, 0.56, 0.60, 0.42)]
-        at = {0: np.unique(np.concatenate([np.linspace(-2.36, 2.36, 38), [-2.33, -2.2, 0.45, 1.22, 2.33]])), 1: [-2.36, -2.28, -2.12, -1.88, -1.55, -0.8, 0.0, 0.45, 0.85, 1.22, 1.45, 1.85, 2.12, 2.28, 2.36], 2: [-2.36, -2.2, -1.75, 0.4, 1.22, 2.1, 2.36]}[far]
-        front, rear = 1.42, -1.36
-        windows = [("front", [(-0.72, 1.03), (0.72, 1.03), (0.56, 1.375), (-0.56, 1.375)], 0.06), ("back", [(-0.60, 1.05), (0.60, 1.05), (0.52, 1.34), (-0.52, 1.34)], 0.06)]
-        for view in ("right", "left"):
-            windows += [(view, [(0.93, 1.005), (0.30, 1.365), (-0.16, 1.385), (-0.16, 1.005)], 0.035), (view, [(-0.25, 1.005), (-0.25, 1.385), (-1.06, 1.375), (-1.12, 1.005)], 0.035), (view, [(-1.21, 1.01), (-1.16, 1.37), (-1.55, 1.335), (-1.84, 1.03)], 0.035)]
-        v.shell(hull(stations, bow=(0.14, 0.22), at=at), "body", [(front, 0.365, 0.33, 0.925, 0.30), (rear, 0.365, 0.33, 0.925, 0.30)], windows)
-        v.wheels(front, 0.905, 0.33, 0.225, 0.235, PARTS["car_wheel"], self.paint_of(v, "parts"), 0.02)
-        v.wheels(rear, 0.905, 0.33, 0.225, 0.235, PARTS["car_wheel"], self.paint_of(v, "parts"), 0.02)
-        for y in (-0.36, 0.36):
-            v.patch("front", [(y - 0.12, 1.12), (y + 0.12, 1.12), (y + 0.10, 1.26), (y - 0.10, 1.26)], "seat", 0.04, -0.018, most=0)
-            v.seam("front", [(y - 0.33, 1.035), (y + 0.22, 1.075)], "rubber", 0, wide=0.014, lift=0.012)
+        """The estate car of the kit `paddock`, for the race's control."""
+        car = self.cars.marked(far, "estate", ("steel_white", 1.05), "course_car")
+        for left in (True, False):
+            car.band(left, (0.64, 3.96), (0.655, 0.765), "steel_orange")
+            car.write(left, "rennleitung", (1.46, 3.16), 0.455, "steel_graphite", high=0.19)
+        v = self.vehicle(far, ("steel_white", 1.05), dust=0.7)
+        self.bar(v, -0.42, 0.52, 1.50, "amber_bar", 0.24, 0.10)
+        if far < 2:
+            for y in (-0.30, 0.30):
+                v.add(v.box((-0.48, -0.36), (y - 0.03, y + 0.03), (1.43, 1.51), 0.01, 1), "plastic")
+        return together([car.done(), v.done()])
 
-        def one_side(view, sign):
-            v.patch(view, [(-1.98, 0.62), (0.98, 0.62), (1.08, 0.78), (-2.02, 0.78)], "trim", 0, 0.004, 2)
-            v.patch(view, [(-0.98, 0.25), (1.04, 0.25), (1.04, 0.33), (-0.98, 0.33)], "plastic", 0, 0.008, most=1)
-            v.seam(view, [(1.02, 0.34), (1.05, 0.90), (0.97, 0.985)], wide=0.007)
-            v.seam(view, [(-0.21, 0.32), (-0.21, 0.97)], wide=0.007)
-            v.seam(view, [(1.02, 0.33), (-0.94, 0.33), (-1.0, 0.70), (-1.16, 0.97)], wide=0.007)
-            for x0 in (-0.12, -1.02):
-                v.patch(view, [(x0, 0.845), (x0 + 0.18, 0.845), (x0 + 0.18, 0.875), (x0, 0.875)], "plastic", 0.01, 0.016, most=0)
-            self.write(v, view, "rennleitung", -0.96, 0.98, 0.33, "steel_graphite", high=0.32)
-        self.sides(one_side)
-        v.picture("front", -0.40, 0.40, (0.30, 0.44), PARTS["grille"], "parts", rings=2)
-        v.picture("front", -0.44, 0.44, (0.50, 0.585), PARTS["grille"], "parts", rings=2, most=1)
-        v.picture("front", -0.26, 0.26, (0.445, 0.50), PARTS["plate"], "parts", 0.016, 0)
-        for box, a, b in ((PARTS["car_lamp"], 0.46, 0.76), (tuple(np.array(PARTS["car_lamp"])[[2, 1, 0, 3]]), -0.76, -0.46)):
-            v.picture("front", a, b, (0.555, 0.665), box, "parts", rings=2)
-        v.seam("top", [(1.20, -0.74), (1.70, -0.72), (2.20, -0.50)], wide=0.008)
-        v.seam("top", [(1.20, 0.74), (1.70, 0.72), (2.20, 0.50)], wide=0.008)
-        for box, a, b in ((PARTS["car_tail"], -0.80, -0.50), (tuple(np.array(PARTS["car_tail"])[[2, 1, 0, 3]]), 0.50, 0.80)):
-            v.picture("back", a, b, (0.80, 0.92), box, "parts", rings=2)
-        v.picture("back", -0.26, 0.26, (0.70, 0.80), PARTS["plate"], "parts", 0.012, 0)
-        v.patch("back", [(-0.70, 0.32), (0.70, 0.32), (0.70, 0.50), (-0.70, 0.50)], "plastic", 0, 0.008, 2)
-        v.seam("back", [(-0.72, 1.0), (-0.70, 0.62), (0.70, 0.62), (0.72, 1.0)], wide=0.007)
-        self.write(v, "back", "rennleitung", -0.46, 0.46, 0.51, "steel_graphite", most=0, high=0.14)
-        self.mirror(v, 0.80, 0.93, 0.98, 0.13, 0.12, 0.17, 0.05)
-        self.bar(v, -0.35, 0.52, 1.50, "amber_bar", 0.24, 0.10)
-        if not far:
-            for y in (-0.60, 0.60):
-                v.add(tube([(0.10, y, 1.455), (0.02, y, 1.50), (-1.40, y, 1.49), (-1.50, y, 1.43)], 0.012, 6), "plastic")
-        return v.done()
+
+class Cars(Things):
+    """The cars of the kit `paddock` with our own plates, and with round wheels from further away too."""
+
+    def __init__(self, k, parts, marks):
+        Solids.__init__(self, k)
+        self.car, self.kit, self.parts, self.marks, self.number = paint_vehicles(k), None, parts, marks, None
+        self.metal, self.glass, self.rubber, self.plastic, self.cloth = (k.surface(name) for name in ("steel_painted", "glass", "rubber_old", "plastic_worn", "cloth"))
+        self.dark = k.colour("rubber", 0.75)
+
+    def marked(self, far, name, paint, number):
+        self.number = Area(*PARTS["plate " + number])
+        return Marked(self, CARS[name], far, np.array(self.k.colour(*paint)) * 0.92, 0)
+
+    def plate(self, corners, area, sheet, colour=(1, 1, 1), sees=0.8):
+        return super().plate(corners, self.number, self.parts, colour, sees)
+
+    def block(self, x, y, z, round_, sheet, colour, level=0, sees=0.8):
+        # Mirrors keep their round edges a little longer.
+        return super().block(x, y, z, round_, sheet, colour, 0 if level == 1 and round_ >= 0.04 else level, sees)
+
+    def wheel(self, centre, radius, wide, side, rim, level, sheet=None, colour=None):
+        """With 24, 20 and 12 sides, and a round edge between side and tread."""
+        (x, y, z), sides = centre, (24, 20, 12)[level]
+        q = np.linspace(0, 2 * np.pi, sides + 1)
+        rows = ([(-0.5, 0.82), (-0.42, 0.95), (-0.28, 1.0), (0.28, 1.0), (0.41, 0.965), (0.48, 0.88), (0.5, 0.78), (0.47, 0.665), (0.36, 0.63)], [(-0.5, 0.95), (0.30, 1.0), (0.46, 0.92), (0.42, 0.64)], [(-0.5, 0.95), (0.35, 1.0), (0.5, 0.88)])[level]
+        ring = lambda pairs: np.array([[(x + side * w * wide, y + r * radius * np.cos(a), z + r * radius * np.sin(a)) for a in q] for w, r in pairs])
+        way = np.array([[(side * w * (1.4 if abs(w) > 0.4 else 0.5), np.cos(a), np.sin(a)) for a in q] for w, _ in rows])
+        colours = np.array(self.k.colour("rubber")) * np.array([1.0 if abs(w) > 0.35 else 1.35 for w, _ in rows])[:, None, None]
+        uv = np.stack(np.broadcast_arrays(q[None] * radius / 1.5, np.arange(len(rows))[:, None] * 0.04), -1)
+        out = [sheet_of(ring(rows), uv, np.broadcast_to(colours, (len(rows), len(q), 3)), self.rubber, way, np.clip(0.55 + 0.25 * np.sin(q)[None] * np.ones((len(rows), 1)), 0.2, 0.9))]
+        w, r = rows[-1]
+        deep = 0.13 if rim != "steel" else 0.02
+        dish = [(w, r, 0.93), (w - 0.06, r * 0.86, 0.80), (w - deep, r * 0.2, 0.17), (w - deep, 0.0, 0.0)] if level == 0 else [(w, r, 0.93), (w - 0.06, r * 0.86, 0.80), (w - deep, 0.0, 0.0)] if level == 1 else [(w + 0.01, r, 0.99), (w, 0.0, 0.0)]
+        middle = np.array([[(0.5 + 0.5 * on * np.cos(a) * side, 0.5 - 0.5 * on * np.sin(a)) for a in q] for _, _, on in dish])
+        face = ring([(w, r) for w, r, _ in dish])
+        out.append(sheet_of(face, RIMS[rim].uv(middle[..., 0], middle[..., 1]), (1, 1, 1), self.car, np.broadcast_to((side, 0, 0.0), face.shape), 0.72))
+        return out
+
+
+class Marked(Body):
+    """One of those cars with stripes and words on it. Its parts are in the other kit's way round, until `done` turns its nose to +x."""
+
+    def __init__(self, *car):
+        super().__init__(*car)
+        self.more = []
+        self.all = self.parts()
+        if self.level < 2:
+            self.all += mirrored([part for wheel in self.c["wheels"] for part in self.lip(wheel)])
+
+    def metal(self, place, colour=None, dirt=1.0):
+        # More dust than on a visitor's car.
+        return super().metal(place, colour, 2.4 * dirt)
+
+    def lip(self, wheel):
+        """The edge of an arch: it stands out and turns inwards, and is round where the skirt itself has corners. Two parts."""
+        r, z, foot = self.c["arch"], self.c["radius"], self.c["sill"] + 0.085
+        q = np.linspace(0, np.pi, (19, 14)[self.level])
+        out, near = (0.009, 0.014)[self.level], r * (0.985, 0.965)[self.level]
+
+        def row(far, by):
+            a, up = np.concatenate([[wheel - far], wheel - far * np.cos(q), [wheel + far]]), np.concatenate([[foot], z + far * np.sin(q), [foot]])
+            return self.skin(self.u_of(a), up) + (by, 0, 0)
+        edge = row(near, out)
+        rows = [edge, row(r + 0.030, out), row(r + 0.048, 0.0)] if self.level == 0 else [edge, row(r + 0.045, 0.002)]
+        away = unit((edge - (0, wheel - self.long / 2, z)) * (0, 1, 1))
+        flat = np.tile((1.0, 0, 0), (len(edge), 1))
+        ways = [unit(flat - 0.4 * away), unit(flat + 0.3 * away), unit(flat + 0.8 * away)] if self.level == 0 else [flat, unit(flat + 0.6 * away)]
+        inside = np.stack([edge - (0.09, 0, 0), edge])
+        return [self.sheet(np.stack(rows), np.stack(ways), normal=np.stack(ways)),
+                sheet_of(inside, np.full((*inside.shape[:2], 2), 0.3), self.s.dark, self.s.rubber, np.stack([-away, -away]), 0.2)]
+
+    def side_of(self, left, surface):
+        """A surface as a function, on one side of the car. The other kit makes only its left one, which is the right one seen from before it."""
+        return surface if left else lambda u, v: surface(u, v) * np.array([-1.0, 1, 1])
+
+    def band(self, left, a, z, colour):
+        """A stripe from a[0] to a[1], in m from the nose, with the car's dust on it."""
+        c, t = self.patch(self.side_of(left, self.panel), (self.u_of(a[0]), self.u_of(a[1])), z, colour=self.s.k.colour(colour), lift=0.003, steps=(22, 1) if not self.level else (12, 1), sheet=self.s.metal)
+        c = c.copy()
+        c[:, 9:12] = self.metal(c[:, :3], c[:, 9:12])[0]
+        self.more.append((c, t))
+
+    def write(self, left, name, a, z, colour, high=None, on_house=False, most=2):
+        """One of MARKS from a[0] to a[1], and from z up."""
+        if self.level > most:
+            return
+        x0, y0, x1, y1 = MARKS[name]
+        high = high or (a[1] - a[0]) * (y1 - y0) / (x1 - x0)
+        on = self.panel
+        if on_house:
+            # Above the belt line, where the wall is as good as flat.
+            def on(a_, z_):
+                a_, z_ = np.broadcast_arrays(np.asarray(a_, float), np.asarray(z_, float))
+                g = np.interp(a_, self.base(np.arange(3.0, 9.0))[:, 0], np.arange(3.0, 9.0))
+                low, top = self.house(g, 0.0)[..., 2], self.house(g, 1.0)[..., 2]
+                return self.house(g, (z_ - low) / (top - low))
+        ends = a if on_house else tuple(self.u_of(np.array(a)))
+        self.more.append(self.patch(self.side_of(left, on), ends if left else ends[::-1], (z, z + high), Area(*MARKS[name]), np.array(self.s.k.colour(colour)) * 0.2, lift=0.006, steps=(10, 2), sheet=self.s.marks))
+
+    def done(self):
+        return moved(together(self.all + self.more), turn=np.pi / 2)
 
 
 def box_of(x, y, z):
@@ -1459,9 +1469,9 @@ def make(k, only=None):
     """`only` is for drafts: the names of those that are to be made."""
     f = Fleet(k)
     every = {
-        "transporter_red": (f.transporter, "steel_red", "steel_graphite", "distelwerk", "thistle"),
-        "transporter_blue": (f.transporter, "steel_blue", "steel_yellow", "kraehenfels", "crow"),
-        "transporter_open": (f.transporter, "steel_green", "steel_white", "siebenpunkt", "beetle", True),
+        "transporter_red": (f.transporter, "red", "steel_red", "steel_graphite", "distelwerk", "thistle"),
+        "transporter_blue": (f.transporter, "blue", "steel_blue", "steel_yellow", "kraehenfels", "crow"),
+        "transporter_open": (f.transporter, "open", "steel_green", "steel_white", "siebenpunkt", "beetle", True),
         "ambulance": (f.ambulance,), "fire_engine": (f.fire_engine,), "recovery": (f.recovery,), "course_car": (f.course_car,),
     }
     return {name: [do(far, *rest) for far in range(3)] for name, (do, *rest) in every.items() if only is None or name in only}

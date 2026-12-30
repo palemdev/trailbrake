@@ -77,12 +77,14 @@ printf '[[actions]]\nname = "play"\npath = "Trailbrake.app"\n' > "$ship/.itch.to
 sed "s/VERSION/$version/" tools/release/README-macos.txt > "$ship/README.txt"
 rust=$(dirname "$(dirname "$(rustup which --toolchain 1.100.1 rustc)")")/share/doc/rust/licenses
 {
-    echo "Trailbrake is under the MIT License. It contains SDL 3, MoltenVK and the Rust standard library. All licences are below."
+    echo "Trailbrake is under the MIT License. It contains SDL 3, MoltenVK, a tone curve by Benjamin Wrensch and the Rust standard library. All licences are below."
     printf '\n\n======== Trailbrake ========\n\n'
     cat LICENSE
     for file in "$cache/LICENSE.txt" "$(brew --prefix)/opt/molten-vk/LICENSE" "$rust"/{MIT,Apache-2.0}.txt; do
         printf '\n\n======== %s ========\n\n' "${file#"$HOME/"}"
         cat "$file"
     done
+    printf '\n\n======== AgX ========\n\n'
+    cat backend/shaders/AGX-LICENCE.txt
 } > "$ship/LICENCES.txt"
 echo "release/macos: target/release/macos/Trailbrake is $version, $(du -sh "$ship" | cut -f1 | tr -d ' ')"

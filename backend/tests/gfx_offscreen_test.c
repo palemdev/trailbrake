@@ -1617,10 +1617,10 @@ static void write_file(const char *path, const void *data, size_t size) {
 }
 
 static void test_shader_files(const char *shader_dir, const char *out_dir) {
-    enum { FILES = 20 };
+    enum { FILES = 21 };
     static const char *const names[FILES] = {"mesh.vert", "mesh.frag", "map.vert", "line.vert",
                                              "line.frag", "screen.vert", "quad.vert", "quad.frag",
-                                             "pane.vert", "photo_mesh.frag", "photo_line.frag", "photo_leaf.frag",
+                                             "pane.vert", "photo_mesh.frag", "photo_leaves.frag", "photo_line.frag", "photo_leaf.frag",
                                              "photo_shade.frag", "photo_soft.frag", "photo_first.frag", "photo_down.frag",
                                              "photo_up.frag", "photo_end.frag", "leaf.vert", "leaf.frag"};
     char dir[3000], path[4096];

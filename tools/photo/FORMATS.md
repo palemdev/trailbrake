@@ -1,0 +1,33 @@
+# What the groups of docs/PHOTO-TRACKS.md share
+
+Whoever wants to change something here asks the thread that coordinates, since others build on it.
+
+## Files that the game reads
+
+- `content/photo/sky.images` is for all tracks.
+- `content/photo/TRACK/plants.images`, `plants.shapes` and `plants.places` are for one track. TRACK is the name of its file without `.track`. The formats inside stay as they are.
+- A track without a folder has the light and the sky of "Photo" and the plants of High, as today.
+
+## Sheets, 128 at most for a track
+
+| Number | What |
+|---|---|
+| 0 to 11 | The ground, as `ground.py` makes it now. Each track may have its own. |
+| 12 to 43 | The 32 shared surfaces, in the order of `surfaces.txt` |
+| 44 to 59 | More walls and roofs, for groups 12 and 13 |
+| 60 and up | Those of the kits, numbered when they are joined |
+
+- A track that uses no shared surfaces may leave out 12 to 59, and its kits begin at 12. The first track does so for now.
+- A surface is RGB, coded as the screen's, 0.2 as bright on average in light as `AS_IT_IS` says, with its height as alpha. It repeats without a seam.
+
+## Scans on walls
+
+- `Vertex.surface` has the number of its sheet, 12 to 59, in the bits 16 to 23 while the share in the bits 24 to 31 is 0. 0 is none. Low, Medium and High don't look at it.
+- The shader works out where on the wall a point is from its place in the world and the wall's direction. The scan gives structure, relief and dirt, and the vertex the colour, which Photo makes calmer.
+- `surfaces.txt` has a row for each: number, name, how many m of the wall a sheet covers, how deep its relief is in m, and how rough it is from 0 to 1.
+
+## Kits and places
+
+- `tools/photo/kits/NAME.py` makes shapes and sheets, which it asks for by name. Joining gives the numbers.
+- `tools/photo/places/TRACK/NAME.py` says where they stand. `tools/photo/places/TRACK/land.py` says what the land is: forest, meadow, clearing or town.
+- `tools/photo/build TRACK SCANS WORK OUT [PYTHON]` makes anew what changed, joins all, and refuses a thing on the road, in a wall or before a camera.

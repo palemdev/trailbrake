@@ -85,15 +85,21 @@ pub(super) struct Agent {
     pub(super) page_before: u32,
     /// A review opens in a moment, so nothing needs a notice that would be gone at once.
     is_review_due: bool,
+    /// What the coach has said since the last review, which the next page has to have, after the name of its plan.
+    pub(super) words: Option<(String, String)>,
 }
 
 impl Agent {
     pub(super) fn new(folder: Folder) -> Agent {
-        Agent { folder, is_on: false, plans: Vec::new(), job: None, ready: None, running: None, page_before: 0, is_review_due: false }
+        Agent { folder, is_on: false, plans: Vec::new(), job: None, ready: None, running: None, page_before: 0, is_review_due: false, words: None }
     }
 
     pub(super) fn say(&mut self, host: &mut impl Host, plan: &str, state: State, reason: Option<String>) {
         host.log(&format!("Agent: {plan} is {}{}", state.name(), reason.as_ref().map_or(String::new(), |reason| format!(": {reason}"))));
+        // What came with a plan that comes to nothing goes with it.
+        if matches!(state, State::Refused | State::Replaced | State::Missed) {
+            self.words.take_if(|(of, _)| of == plan);
+        }
         self.folder.report(plan, Report::new(state, reason));
     }
 
@@ -328,7 +334,7 @@ impl Trainer {
         if !now.is_agent_on {
             self.agent.forget(host, State::Refused, OFF);
             self.agent.end(host, OFF);
-            self.words = None;
+            self.agent.words = None;
             self.next.take_if(|next| !next.is_wanted || next.step.at != self.present.step.at);
             for (number, coming) in &self.coming {
                 let is_agents = match coming {
@@ -357,12 +363,17 @@ impl Trainer {
     fn take_up(&mut self, host: &mut impl Host, name: String, plan: Plan, now: &Now) {
         let message = plan.message.clone();
         self.agent.is_review_due = self.reviewer.is_due;
-        let Taken::Yes(notice) = self.agent.take_plan(host, name, plan, now) else { return };
+        let Taken::Yes(notice) = self.agent.take_plan(host, name.clone(), plan, now) else { return };
         if let Some(message) = message {
             match &mut self.reviewer.review {
-                Some(review) if host.is_reviewing() || self.reviewer.is_due => review.words = Some(message),
+                Some(review) if host.is_reviewing() => review.words = Some(message),
+                // Nobody has seen what is there already.
+                Some(review) if self.reviewer.is_due => {
+                    let before = review.words.take().map_or(String::new(), |words| format!("{words} "));
+                    review.words = Some(format!("{before}{message}"));
+                }
                 // They read it as a notice now, and once more on the page that comes next, if there is an exercise for it.
-                _ if self.agent.has_waiting() || matches!(self.now, PracticeNow::On(_)) => (self.words, self.told) = (Some(message.clone()), Some(message)),
+                _ if self.agent.has_waiting() || matches!(self.now, PracticeNow::On(_)) => (self.agent.words, self.told) = (Some((name, message.clone())), Some(message)),
                 _ => {}
             }
         }
@@ -371,7 +382,9 @@ impl Trainer {
 
     /// The exercise is over. The words may still be about one that waits.
     pub(super) fn drop_words(&mut self) {
-        self.words.take_if(|_| !self.agent.has_waiting());
+        if !self.agent.has_waiting() {
+            self.agent.words = None;
+        }
     }
 
     /// What was made for another car or setup is made once more, for what the player has now. If that can't be, it is refused
@@ -401,8 +414,6 @@ impl Trainer {
                     WhyNot::Busy => format!("{BUSY} Try it again."),
                     WhyNot::Faster(..) => String::from("That start can't be made."),
                 };
-                // What came with it goes with it.
-                self.words.take_if(|words| told.message.as_ref() == Some(words));
                 return self.agent.say(host, &told.name, State::Refused, Some(why));
             }
         };

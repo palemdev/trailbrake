@@ -64,7 +64,7 @@ pub trait Host {
     /// See `Laps::stretches`.
     fn stretches(&self, attempt: u32, borders: &[f64]) -> Option<(Vec<Stretch>, Vec<Stretch>)>;
     /// The last attempt in a sentence, against those before it. The goal has what it lacked for it.
-    fn verdict(&self, goal: Option<(&Goal, Option<Miss>)>, them: Them) -> Option<String>;
+    fn verdict(&self, goal: Option<(&Goal, Option<Miss>)>, them: Them, corners: Vec<String>) -> Option<String>;
     /// The player looks at a review.
     fn is_reviewing(&self) -> bool;
     fn gaze(&self) -> Gaze;
@@ -161,8 +161,6 @@ pub struct Trainer {
     last_page: u32,
     /// The last notice that a page says too: what the exercise is about, what the coach has sent, and that something waits.
     told: Option<String>,
-    /// What the coach has said since the last review, which the next page has to have.
-    words: Option<String>,
     /// What follows a goal, for the review of its attempt.
     outlook: Option<&'static str>,
 }
@@ -172,7 +170,7 @@ impl Trainer {
         let agent = Agent::new(folder);
         // The pages stay in the folder, and those of a drive before this one explain nothing here.
         let last_page = agent.newest_page();
-        Trainer { agent, present: Present::NONE, next: None, coming: Vec::new(), lessons: 0, now: PracticeNow::Off, standing: None, is_to_vary: false, reviewer: Reviewer::default(), untold: None, last_page, told: None, words: None, outlook: None }
+        Trainer { agent, present: Present::NONE, next: None, coming: Vec::new(), lessons: 0, now: PracticeNow::Off, standing: None, is_to_vary: false, reviewer: Reviewer::default(), untold: None, last_page, told: None, outlook: None }
     }
 
     /// Once per frame: what the session has said of exercises since the last time, and how the exercise stands.
@@ -192,7 +190,7 @@ impl Trainer {
                     self.agent.end(host, "The player ended it.");
                     (self.present, self.next, self.standing) = (Present::NONE, None, None);
                     self.reviewer.end();
-                    self.untold = None;
+                    (self.untold, self.outlook) = (None, None);
                     self.last_page = self.newest_page();
                     self.drop_words();
                     self.drop_coming(host, |_, coming| coming.is_next(), State::Missed, "The player ended the exercise before it began.");
@@ -229,7 +227,7 @@ impl Trainer {
 
     /// The notice that isn't needed any more once a page is open. What the coach has said is only on a review and a briefing.
     pub fn take_told(&mut self, has_words: bool) -> Option<String> {
-        self.told.take_if(|told| has_words || self.words.as_ref() != Some(told))
+        self.told.take_if(|told| has_words || self.agent.words.as_ref().is_none_or(|(_, words)| words != told))
     }
 
     /// The pages that the agent has made. `None` while it is switched off.

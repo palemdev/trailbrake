@@ -86,8 +86,8 @@ impl Host for Game<'_> {
         self.laps.stretches(attempt, borders)
     }
 
-    fn verdict(&self, goal: Option<(&Goal, Option<Miss>)>, them: Them) -> Option<String> {
-        self.diary.verdict(&About { goal, them, corners: Vec::new(), round: 0.0, is_mph: self.is_mph() })
+    fn verdict(&self, goal: Option<(&Goal, Option<Miss>)>, them: Them, corners: Vec<String>) -> Option<String> {
+        self.diary.verdict(&About { goal, them, corners, round: 0.0, is_mph: self.is_mph() })
     }
 
     fn is_reviewing(&self) -> bool {

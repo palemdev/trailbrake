@@ -64,7 +64,7 @@ pub fn page(trainer: Option<&Trainer>, reader: &Reader, attempts: Item, is_mph: 
         }
         items.extend(review.verdict.as_ref().map(|verdict| Item::text(&format!("{verdict}."))));
         if let Some(goal) = &review.goal {
-            let standing = review.standing.as_ref().map_or(String::new(), |standing| format!(" {}.", standing_text(standing)));
+            let standing = review.standing.as_ref().filter(|_| review.outlook.is_none()).map_or(String::new(), |standing| format!(" {}.", standing_text(standing)));
             items.push(Item::text(&format!("Goal: {}.{standing}", goal_text(goal, is_mph))));
         }
         items.extend(review.outlook.map(|outlook| Item::text(&format!("Goal reached. {outlook}."))));

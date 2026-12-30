@@ -108,6 +108,14 @@ pub(super) fn parts_of(corners: &[Within], length: f64) -> Vec<Part> {
     parts
 }
 
+/// The page begins with the reason of an attempt that failed, so it isn't said again.
+fn beyond_the_reason(verdict: String, end: End) -> Option<String> {
+    let End::Failed(reason) = end else { return Some(verdict) };
+    let rest = verdict.strip_prefix(practice::reason_text(reason))?.strip_prefix(": ")?;
+    let mut letters = rest.chars();
+    letters.next().map(|first| format!("{}{}", first.to_uppercase(), letters.as_str()))
+}
+
 impl Reviewer {
     /// Attempts from here on have this first drive.
     pub(super) fn begin(&mut self, first: &Outcome, is_variant: bool) {
@@ -139,7 +147,8 @@ impl Trainer {
             return;
         }
         let (start, length) = (now.start.place.distance, now.length);
-        let mut parts = parts_of(&host.corners(start, length), length);
+        let corners = host.corners(start, length);
+        let mut parts = parts_of(&corners, length);
         if attempt.end == End::Done && first.end == End::Done {
             let borders: Vec<f64> = std::iter::once(0.0).chain(parts.iter().map(|part| part.to)).collect();
             if let Some((own, first)) = host.stretches(attempt.number, &borders) {
@@ -153,9 +162,10 @@ impl Trainer {
         let is_reached = self.standing.is_some_and(|standing| standing.is_reached_now);
         let why = if is_reached { Why::Goal } else if is_wanted { Why::Asked } else { Why::Attempt };
         let them = self.them();
-        let verdict = host.verdict(self.goal(), them).filter(|text| !matches!(attempt.end, End::Failed(reason) if text == practice::reason_text(reason)));
+        let names = corners.into_iter().map(|corner| corner.name).collect();
+        let verdict = host.verdict(self.goal(), them, names).and_then(|text| beyond_the_reason(text, attempt.end));
         let goal = self.goal().map(|(goal, _)| *goal);
-        let review = Review { attempt: *attempt, first, them, why, parts, start, length, goal, standing: self.standing, verdict, outlook: self.outlook.take(), words: self.words.take(), is_agents };
+        let review = Review { attempt: *attempt, first, them, why, parts, start, length, goal, standing: self.standing, verdict, outlook: self.outlook.take(), words: self.agent.words.take().map(|(_, words)| words), is_agents };
         self.reviewer.review = Some(review);
         (self.reviewer.is_due, self.reviewer.is_past, self.reviewer.is_other) = (true, false, false);
         self.last_page = self.newest_page();
@@ -303,6 +313,13 @@ mod tests {
 
     fn outcome(number: u32, end: End, ticks: u64, braking: f64) -> Outcome {
         Outcome { number, end, mark: Mark { ticks, keys: Keys { braking: Braking::At(braking), lowest_speed: 20.0, last_speed: 40.0 } }, against: None, is_best: false }
+    }
+
+    #[test]
+    fn a_reason_is_said_once() {
+        let of = |text: &str| beyond_the_reason(String::from(text), End::Failed(Reason::OffTrack));
+        assert!(of("Off the track").is_none() && of("Off the track: braked 18 m later").as_deref() == Some("Braked 18 m later"));
+        assert!(beyond_the_reason(String::from("Fastest so far"), End::Done).is_some());
     }
 
     #[test]

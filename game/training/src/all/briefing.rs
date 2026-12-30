@@ -43,7 +43,7 @@ impl Trainer {
             return None;
         }
         self.untold = None;
-        let words = self.words.take();
+        let words = self.agent.words.take().map(|(_, words)| words);
         let (course, exercise) = (self.agent.present()?, self.agent.exercise()?);
         let newest = self.shelf().and_then(|shelf| shelf.pages().next());
         // One that came after an attempt and was read is about that attempt, unless it came after the plan that begins now.

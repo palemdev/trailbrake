@@ -4,17 +4,18 @@
 use super::build::Builder;
 use super::facade::{FLOWERS, pick};
 use super::harbour::BOXES;
+use super::scans::{BRICK_DARK, CONCRETE_STAINED, CONTAINER, PLANKS_GREY, PLANKS_PAINTED, ROOF_METAL, RUST, STEEL_CHIPPED, STEEL_CORRUGATED, STEEL_PAINTED, STONE_DRESSED, STONE_RUBBLE, TILES_CLAY};
 use super::site::{BACK, Body, FRONT, LEFT, PANE, RIGHT};
 use super::taste::{Fence, Taste};
 use math::{blend, vec3};
 use tb_types::{Finish, Material};
 
-const WHITE: Finish = Finish::new(Material::Plain, [0.74, 0.74, 0.71]);
-const DARK: Finish = Finish::new(Material::Steel, [0.040, 0.043, 0.048]);
-const SLAB: Finish = Finish::new(Material::Concrete, [0.24, 0.235, 0.225]);
+const WHITE: Finish = Finish::new(Material::Plain, [0.74, 0.74, 0.71]).scanned(PLANKS_PAINTED);
+const DARK: Finish = Finish::new(Material::Steel, [0.040, 0.043, 0.048]).scanned(STEEL_PAINTED);
+const SLAB: Finish = Finish::new(Material::Concrete, [0.24, 0.235, 0.225]).scanned(CONCRETE_STAINED);
 /// Of the old town's wall and the castle.
-pub(super) const RUBBLE: Finish = Finish::new(Material::Concrete, [0.36, 0.315, 0.245]);
-const TILES: Finish = Finish::new(Material::Plain, [0.230, 0.078, 0.044]);
+pub(super) const RUBBLE: Finish = Finish::new(Material::Concrete, [0.36, 0.315, 0.245]).scanned(STONE_RUBBLE);
+const TILES: Finish = Finish::new(Material::Plain, [0.230, 0.078, 0.044]).scanned(TILES_CLAY);
 const LAWN: Finish = Finish::new(Material::Grass, [0.075, 0.135, 0.035]);
 const HEDGE: Finish = Finish::new(Material::Plain, [0.036, 0.082, 0.024]);
 
@@ -27,8 +28,8 @@ pub(super) fn works(body: &Body, dice: &impl Fn(u64) -> f64, walls: &mut Builder
     const SHEETS: [[f64; 3]; 4] = [[0.10, 0.20, 0.29], [0.34, 0.37, 0.38], [0.13, 0.26, 0.21], [0.45, 0.43, 0.38]];
     let (half, depth, high) = (body.half, body.depth, body.high);
     let is_brick = dice(11) < 0.45;
-    let coat = if is_brick { Finish::new(Material::Concrete, [0.235, 0.090, 0.060]) } else { Finish::new(Material::Steel, pick(&SHEETS, dice(12))) }.times(0.9 + 0.2 * dice(10));
-    let roof = Finish::new(Material::Steel, [0.17, 0.175, 0.18]);
+    let coat = if is_brick { Finish::new(Material::Concrete, [0.235, 0.090, 0.060]).scanned(BRICK_DARK) } else { Finish::new(Material::Steel, pick(&SHEETS, dice(12))).scanned(STEEL_CORRUGATED) }.times(0.9 + 0.2 * dice(10));
+    let roof = Finish::new(Material::Steel, [0.17, 0.175, 0.18]).scanned(ROOF_METAL);
     body.walls(high, coat, walls);
     let teeth = (2.0 * half / 7.0).round().max(2.0);
     for i in 0..teeth as usize {
@@ -45,7 +46,7 @@ pub(super) fn works(body: &Body, dice: &impl Fn(u64) -> f64, walls: &mut Builder
     let bays = (2.0 * half / 6.5).round().max(2.0) as usize;
     let gap = 2.0 * half / bays as f64;
     let gate = (dice(21) * bays as f64) as usize;
-    let paint = pick(&[[0.50, 0.30, 0.04], [0.12, 0.25, 0.38], [0.36, 0.07, 0.045], [0.20, 0.23, 0.24]], dice(20));
+    let paint = Finish::new(Material::Steel, pick(&[[0.50, 0.30, 0.04], [0.12, 0.25, 0.38], [0.36, 0.07, 0.045], [0.20, 0.23, 0.24]], dice(20))).scanned(STEEL_CHIPPED);
     for wall in [FRONT, BACK] {
         for i in 0..bays + 1 {
             let across = ((i as f64 / bays as f64) * 2.0 - 1.0) * (half - 0.3);
@@ -55,10 +56,10 @@ pub(super) fn works(body: &Body, dice: &impl Fn(u64) -> f64, walls: &mut Builder
             let across = (i as f64 + 0.5 - 0.5 * bays as f64) * gap;
             if i == gate || (bays > 4 && i == (gate + 3) % bays) {
                 let wide = 0.5 * gap - 0.7;
-                body.sheet(wall, [across - wide, 0.0, across + wide, 5.0], 0.06, Finish::new(Material::Steel, paint), details);
+                body.sheet(wall, [across - wide, 0.0, across + wide, 5.0], 0.06, paint, details);
                 for line in 1..6 {
                     let up = 0.85 * line as f64;
-                    body.sheet(wall, [across - wide, up, across + wide, up + 0.06], 0.08, Finish::new(Material::Steel, paint).times(0.5), details);
+                    body.sheet(wall, [across - wide, up, across + wide, up + 0.06], 0.08, paint.times(0.5), details);
                 }
                 // A door for people in the gate.
                 body.sheet(wall, [across - 0.5, 0.0, across + 0.5, 2.1], 0.09, DARK, details);
@@ -104,7 +105,7 @@ pub(super) fn containers(body: &Body, floors: usize, dice: &impl Fn(u64) -> f64,
         for level in 0..count {
             let pick = |use_of: u64| dice(110 + use_of + (row * 8 + level) as u64);
             let colour = BOXES[((pick(0) * BOXES.len() as f64) as usize).min(BOXES.len() - 1)];
-            let finish = Finish::new(Material::Steel, colour).times(0.8 + 0.4 * pick(60));
+            let finish = Finish::new(Material::Steel, colour).scanned(CONTAINER).times(0.8 + 0.4 * pick(60));
             let (across, up) = (0.35 * (pick(120) - 0.5), 0.08 + BOX * level as f64);
             let site = body.site.moved(-back, across, up);
             site.block(walls, [0.0; 3], 2.44, 12.15, BOX - 0.04, finish);
@@ -131,8 +132,8 @@ pub(super) fn containers(body: &Body, floors: usize, dice: &impl Fn(u64) -> f64,
 /// One large tank, or four slim ones, in a basin.
 pub(super) fn tanks(body: &Body, dice: &impl Fn(u64) -> f64, walls: &mut Builder, details: &mut Builder) {
     const COATS: [[f64; 3]; 4] = [[0.66, 0.66, 0.63], [0.52, 0.54, 0.54], [0.60, 0.56, 0.44], [0.36, 0.44, 0.46]];
-    let coat = Finish::new(Material::Steel, pick(&COATS, dice(12)));
-    let rust = Finish::new(Material::Steel, [0.27, 0.105, 0.045]);
+    let coat = Finish::new(Material::Steel, pick(&COATS, dice(12))).scanned(STEEL_CHIPPED);
+    let rust = Finish::new(Material::Steel, [0.27, 0.105, 0.045]).scanned(RUST);
     body.walls(1.1, SLAB, walls);
     body.flat_roof(1.1, SLAB.times(0.7), walls);
     let (half, long) = (body.half - 0.7, 0.5 * body.depth - 0.7);
@@ -166,7 +167,7 @@ pub(super) fn tanks(body: &Body, dice: &impl Fn(u64) -> f64, walls: &mut Builder
 pub(super) fn huts(body: &Body, dice: &impl Fn(u64) -> f64, walls: &mut Builder, details: &mut Builder) {
     const COATS: [[f64; 3]; 6] = [[0.16, 0.40, 0.56], [0.70, 0.20, 0.15], [0.76, 0.58, 0.16], [0.20, 0.50, 0.38], [0.76, 0.42, 0.40], [0.72, 0.72, 0.68]];
     let count = (2.0 * body.half / 2.7).floor().max(1.0);
-    let wood = Finish::new(Material::Plain, [0.30, 0.22, 0.145]);
+    let wood = Finish::new(Material::Plain, [0.30, 0.22, 0.145]).scanned(PLANKS_GREY);
     body.walls(0.3, wood, walls);
     body.flat_roof(0.3, wood, walls);
     let mut last = COATS.len();
@@ -176,7 +177,7 @@ pub(super) fn huts(body: &Body, dice: &impl Fn(u64) -> f64, walls: &mut Builder,
             number = (number + 1) % COATS.len();
         }
         last = number;
-        let coat = Finish::new(Material::Plain, COATS[number]);
+        let coat = Finish::new(Material::Plain, COATS[number]).scanned(PLANKS_PAINTED);
         let across = (i as f64 + 0.5 - 0.5 * count) * 2.7;
         let (half, high, top) = (1.1, 2.3, 3.2);
         let hut = Body::new(body.site.moved(-1.4, across, 0.3), half, (body.depth - 2.0).min(2.8), high, 0.0);
@@ -259,7 +260,7 @@ pub(super) fn crown(site: &super::site::Site, radius: f64, count: usize, builder
 /// A lawn behind a fence, with beds of flowers. Its trees are from `town::park_trees`.
 pub(super) fn garden(body: &Body, taste: &Taste, dice: &impl Fn(u64) -> f64, walls: &mut Builder, details: &mut Builder) {
     let (half, depth) = (body.half, body.depth);
-    let stone = Finish::new(Material::Concrete, [0.42, 0.40, 0.36]);
+    let stone = Finish::new(Material::Concrete, [0.42, 0.40, 0.36]).scanned(STONE_DRESSED);
     body.walls(0.12, stone, walls);
     body.flat_roof(0.12, LAWN.times(0.9 + 0.2 * dice(10)), details);
     match taste.fence {

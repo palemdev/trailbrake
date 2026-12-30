@@ -314,12 +314,16 @@ fn what_is_left_out_leaves_the_rest() {
     let scene = read_scene(super::scene::FULL, track.info().length).unwrap();
     let before = super::pieces(&track, &scene);
     let count = |pieces: &[Piece], which: &dyn Fn(&Piece) -> bool| pieces.iter().filter(|piece| which(piece)).map(|piece| piece.shape.indices.len() / 3).sum::<usize>();
-    for left_out in [0, Part::TYRES, Part::ALL] {
+    // What is only there for photographs goes where none lie on walls, and stays where they do.
+    let (plain, photo) = (count(&before, &|piece| piece.when != When::New), count(&before, &|piece| piece.when == When::New));
+    assert!(plain > 0 && photo > 0);
+    for left_out in [0, Part::TYRES, Part::ALL, Part::ALL | Part::PLAIN] {
         let mut pieces = before.clone();
         leave_out(&mut pieces, left_out);
         let gone = before.iter().flat_map(|piece| piece.parts()).filter(|part| part & left_out != 0).count();
-        assert!((gone > 0) == (left_out > 0) && count(&pieces, &|piece| piece.when != When::New) == count(&before, &|_| true));
-        assert!(count(&pieces, &|piece| piece.when != When::Old) + gone == count(&before, &|_| true));
+        let more = if left_out & Part::PLAIN != 0 { photo } else { 0 };
+        assert!((gone > 0) == (left_out > 0) && count(&pieces, &|piece| piece.when != When::New) == plain);
+        assert!(count(&pieces, &|piece| piece.when != When::Old) + gone == plain + more);
     }
 }
 

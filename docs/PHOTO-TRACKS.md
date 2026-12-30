@@ -200,3 +200,5 @@ The owner took all four on 2026-12-30.
 | 2 | May the town's colours become calmer in Photo? | **Yes** |
 | 3 | How many agents at once? | **16 or more.** What counts is what the PC can carry. |
 | 4 | Are there assets of the owner's own? | **No.** There have to be more assets, all made by ourselves. |
+
+**The six target pictures** of step 1 were approved by the owner on 2026-12-30 ("Sure go ahead", to these four questions): the look of the Möwenkai, the look of the Rabenkamm, fewer trees on the Rabenkamm's ridge in Photo so that one sees the valley, and new things behind the walls of both tracks. With these changes to the pictures: brighter shade in the town, no plain flags that look like race flags, people on the squares, and more varied trees than the pictures have. The road stays as on the first track.

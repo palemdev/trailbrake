@@ -270,11 +270,12 @@ class Line(Solids):
                 rows.append([(a, side * y, z + b) for a, b in zip(x, bump)])
             grid = np.array(rows)
             grid = grid if side > 0 else grid[::-1]
-            green = lambda p: np.array(self.green) * (0.8 + 0.4 * noise(p, seed + 3))[:, None]
+            green = lambda p: np.array(self.green) * (0.86 + 0.28 * noise(p / 2.5, seed + 3))[:, None]
             out.append(self.facing_up(self.patch(grid, ((1, 0, 0), (0, 1, 0)), self.grass, green, 0.88, 3.0)))
         return together(out)
 
-    green = (0.42, 0.52, 0.40)
+    # As dark as the land around it looks in the game, which has its own colour below the same scan.
+    green = (0.115, 0.150, 0.110)
 
     def facing_up(self, part):
         c, t = part
@@ -335,7 +336,8 @@ class Line(Solids):
         """The ground above the tunnel, from the portal at 0 on to +x. Its top is level, so that a slope swallows it."""
         self.seed = 70
         rows = []
-        x = np.linspace(0, 96, 25)
+        # No corner may be 100 m or more from the origin, or the game refuses the whole file.
+        x = np.linspace(0, 88, 23)
         for y in np.linspace(-34, 34, 25):
             line = []
             for a in x:
@@ -346,7 +348,7 @@ class Line(Solids):
                 line.append((a + 0.25 + (4.0 * side if a < 1 else 0), y, z))
             # The slope beside the portal, which goes down into the land.
             rows.append([(0.25 - 7.0 * side, y, -8.0), *line])
-        green = lambda p: np.array(self.green) * (0.8 + 0.4 * noise(p / 3, 72))[:, None]
+        green = lambda p: np.array(self.green) * (0.86 + 0.28 * noise(p / 3, 72))[:, None]
         return self.facing_up(self.patch(np.array(rows), ((1, 0, 0), (0, 1, 0)), self.grass, green, 0.9, 4.6))
 
     # ---- The railcar

@@ -22,7 +22,7 @@ def at(s, left=0.0):
 
 
 def clear(land):
-    for s in np.arange(STOP - 8, PORTAL + 96, 6):
+    for s in np.arange(STOP - 8, PORTAL + 90, 6):
         on_arches = FIRST < s < LAST
         land.keep_free(at(s), 7 if on_arches else 34 if s > PORTAL else 19)
 

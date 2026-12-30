@@ -198,6 +198,12 @@ void main() {
         light = clouded(sky(direction) + stars(direction, pixel_round), direction, 5) + sun_disc(direction);
     } else if (material == TB_MATERIAL_GLOW) {
         light = far > LAND ? mix(own * frame.land.rgb, hazy(direction), frame.wet.y) : own;
+#ifdef PHOTO
+    } else if (KIND == 0 && material == TB_MATERIAL_WATER) {
+        // The edge of a cloud in the haze would be a line down the whole sea, so that is blurred here.
+        vec3 haze = has_photo() ? photographed(normalize(vec3(direction.xy, 0.12)), 0.6) : hazy(direction);
+        light = mix(haze, sea(place + frame.place.xyz, max(on_sheet.x, on_sheet.y), direction, own, to_right, to_below), exp(-far * frame.sun.w));
+#endif
     } else if (is_pond || (KIND == 0 && material == TB_MATERIAL_WATER)) {
         light = mix(hazy(direction), water(place + frame.eye.xyz, direction, own, to_right, to_below), exp(-far * frame.sun.w));
         if (is_pond) {

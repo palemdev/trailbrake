@@ -596,7 +596,7 @@ impl Viewer {
         let own = Underside { middle, orientation, half, strength: self.strength(), lamps: self.strength() };
         let undersides = others::undersides(own, &self.car, &others, self.quality, eye.position);
         let light = light::light(&self.day, &self.puddles, self.pools.as_ref(), eye.position, &shadows, &undersides, self.is_inside());
-        let rain = if self.is_raining() { rain::on_glass(&self.shapes.places, underside, pose.body.velocity, self.time) } else { [0.0; 4] };
+        let rain = if self.is_raining() { rain::on_glass(&self.shapes.places, underside, pose.body.velocity, self.time) } else { [-rain::clock(self.time), 0.0, 0.0, 0.0] };
         let light = Light { rain, ..light };
         let (mirror, mirror_draws) = match mirror {
             Some(place) => mirror::reflection(self, place, &pose.body, share, &site, &shadows),

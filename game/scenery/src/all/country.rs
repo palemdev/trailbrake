@@ -5,6 +5,7 @@ use super::{Part, Piece};
 use super::build::{Builder, Coat, chance, noise};
 use super::furniture::axes;
 use super::plots::{self, Plot};
+use super::scans::{GLASS, PLANKS_PAINTED, PLASTER_ROUGH, STONE_BLOCKS, TILES_CLAY, TILES_SLATE};
 use super::scene::{Bank, Scene, Vines};
 use super::terraces::{Slab, Terraces};
 use super::trees::{self, OAK, Tree};
@@ -368,11 +369,11 @@ fn slope(track: &Parts, scene: &Scene, bank: &Bank, pieces: &mut Vec<Piece>) {
 }
 
 const PLASTER: Finish = Finish::new(Material::Plain, [0.72, 0.69, 0.61]);
-const STONE: Finish = Finish::new(Material::Concrete, [0.36, 0.33, 0.28]);
-const TILES: Finish = Finish::new(Material::Plain, [0.225, 0.085, 0.050]);
-const SLATE: Finish = Finish::new(Material::Steel, [0.055, 0.062, 0.072]);
-const PANE: Finish = Finish::new(Material::Glass, [0.03, 0.04, 0.05]);
-const DOOR: Finish = Finish::new(Material::Plain, [0.100, 0.045, 0.022]);
+const STONE: Finish = Finish::new(Material::Concrete, [0.36, 0.33, 0.28]).scanned(STONE_BLOCKS);
+const TILES: Finish = Finish::new(Material::Plain, [0.225, 0.085, 0.050]).scanned(TILES_CLAY);
+const SLATE: Finish = Finish::new(Material::Steel, [0.055, 0.062, 0.072]).scanned(TILES_SLATE);
+const PANE: Finish = Finish::new(Material::Glass, [0.03, 0.04, 0.05]).scanned(GLASS);
+const DOOR: Finish = Finish::new(Material::Plain, [0.100, 0.045, 0.022]).scanned(PLANKS_PAINTED);
 const GOLD: Finish = Finish::new(Material::Metal, [0.80, 0.52, 0.16]);
 
 /// How far its plinth goes down into a slope.
@@ -456,6 +457,8 @@ pub(super) fn chapels(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
 }
 
 fn chapel(site: &Site, builder: &mut Builder) {
+    // A cathedral is of stone.
+    let wall = PLASTER.scanned(if site.size > 2.0 { STONE_BLOCKS } else { PLASTER_ROUGH });
     let (front, left, up) = (site.front * site.size, site.left * site.size, UP * site.size);
     let block = |builder: &mut Builder, at: (f64, f64, f64), long: f64, wide: f64, high: f64, finish: Finish| {
         builder.block(site.at(at.0, at.1, at.2), front * (0.5 * long), left * (0.5 * wide), high * site.size, finish);
@@ -464,10 +467,10 @@ fn chapel(site: &Site, builder: &mut Builder) {
     const EAVES: f64 = 4.6;
     const RIDGE: f64 = 8.2;
     block(builder, (-5.5, 0.0, -PLINTH), 11.3, 6.9, PLINTH + 0.7, STONE);
-    block(builder, (-5.5, 0.0, 0.7), 11.0, 6.6, EAVES - 0.7, PLASTER);
+    block(builder, (-5.5, 0.0, 0.7), 11.0, 6.6, EAVES - 0.7, wall);
     for end in [-11.0, 0.0] {
         let corners = [site.at(end, -3.3, EAVES), site.at(end, 3.3, EAVES), site.at(end, 0.0, RIDGE - 0.12)];
-        if end == 0.0 { builder.face(&corners, PLASTER) } else { builder.face(&[corners[1], corners[0], corners[2]], PLASTER) }
+        if end == 0.0 { builder.face(&corners, wall) } else { builder.face(&[corners[1], corners[0], corners[2]], wall) }
     }
     // Its roof hangs over by half a metre, and is 15 cm thick.
     for side in [-1.0, 1.0] {
@@ -495,7 +498,7 @@ fn chapel(site: &Site, builder: &mut Builder) {
     // The tower, with a pointed roof.
     const TOWER: f64 = 10.4;
     block(builder, (1.5, 0.0, -PLINTH), 3.9, 3.9, PLINTH + 0.7, STONE);
-    block(builder, (1.5, 0.0, 0.7), 3.6, 3.6, TOWER - 0.7, PLASTER);
+    block(builder, (1.5, 0.0, 0.7), 3.6, 3.6, TOWER - 0.7, wall);
     for (up, more) in [(6.6, 0.12), (TOWER - 0.15, 0.22)] {
         block(builder, (1.5, 0.0, up), 3.6 + 2.0 * more, 3.6 + 2.0 * more, 0.2, STONE);
     }

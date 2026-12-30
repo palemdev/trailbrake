@@ -605,7 +605,10 @@ class Vehicle:
         """A dark frame round a flat picture."""
         if self.far < 2:
             (a, b), w = across, wide
-            self.patch(view, [(a - w, z[0] - w), (b + w, z[0] - w), (b + w, z[1] + w), (a - w, z[1] + w)], "dark", 0, 0.004)
+            # Four strips that reach 1 cm below the picture. A whole plate would show as dark dots through the picture's diagonal.
+            for x0, x1, z0, z1 in ((a - w, b + w, z[0] - w, z[0] + 0.01), (a - w, b + w, z[1] - 0.01, z[1] + w),
+                                   (a - w, a + 0.01, z[0] + 0.01, z[1] - 0.01), (b - 0.01, b + w, z[0] + 0.01, z[1] - 0.01)):
+                self.patch(view, [(x0, z0), (x1, z0), (x1, z1), (x0, z1)], "dark", 0, 0.004)
 
     def seam(self, view, points, paint="dark", most=1, **how):
         if self.far <= most:

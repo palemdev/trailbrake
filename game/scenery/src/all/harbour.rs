@@ -7,6 +7,10 @@ use super::country;
 use super::furniture::axes;
 use super::plots::Plot;
 use super::pools::Lamp;
+use super::scans::{
+    BOARDS_LEVEL, BRICK_OLD, CLOTH, CONTAINER, COPPER_GREEN, GLASS, HULL_PAINT, PLANKS_PAINTED, PLASTER_SMOOTH, STEEL_PAINTED, STONE_GRANITE,
+    TILES_SLATE,
+};
 use super::scene::{Along, Landmark, Scene};
 use super::sea;
 use super::sights;
@@ -76,18 +80,18 @@ impl Sort {
     }
 }
 
-const WHITE: Finish = Finish::new(Material::Plain, [0.74, 0.74, 0.71]);
-const RED: Finish = Finish::new(Material::Plain, [0.50, 0.045, 0.030]);
-const STONE: Finish = Finish::new(Material::Concrete, [0.34, 0.33, 0.31]);
-const BRICK: Finish = Finish::new(Material::Concrete, [0.250, 0.092, 0.060]);
-const SLATE: Finish = Finish::new(Material::Steel, [0.055, 0.062, 0.072]);
-const COPPER: Finish = Finish::new(Material::Steel, [0.150, 0.330, 0.260]);
-const PANE: Finish = Finish::new(Material::Glass, [0.030, 0.038, 0.046]);
-const DARK: Finish = Finish::new(Material::Steel, [0.035, 0.038, 0.044]);
-const DECK: Finish = Finish::new(Material::Plain, [0.215, 0.140, 0.080]);
-const SPAR: Finish = Finish::new(Material::Plain, [0.270, 0.150, 0.070]);
-const SAIL: Finish = Finish::new(Material::Plain, [0.600, 0.560, 0.470]);
-const GRAPHITE: Finish = Finish::new(Material::Steel, [0.100, 0.115, 0.130]);
+const WHITE: Finish = Finish::new(Material::Plain, [0.74, 0.74, 0.71]).scanned(STEEL_PAINTED);
+const RED: Finish = Finish::new(Material::Plain, [0.50, 0.045, 0.030]).scanned(STEEL_PAINTED);
+const STONE: Finish = Finish::new(Material::Concrete, [0.34, 0.33, 0.31]).scanned(STONE_GRANITE);
+const BRICK: Finish = Finish::new(Material::Concrete, [0.250, 0.092, 0.060]).scanned(BRICK_OLD);
+const SLATE: Finish = Finish::new(Material::Steel, [0.055, 0.062, 0.072]).scanned(TILES_SLATE);
+const COPPER: Finish = Finish::new(Material::Steel, [0.150, 0.330, 0.260]).scanned(COPPER_GREEN);
+const PANE: Finish = Finish::new(Material::Glass, [0.030, 0.038, 0.046]).scanned(GLASS);
+const DARK: Finish = Finish::new(Material::Steel, [0.035, 0.038, 0.044]).scanned(STEEL_PAINTED);
+const DECK: Finish = Finish::new(Material::Plain, [0.215, 0.140, 0.080]).scanned(BOARDS_LEVEL);
+const SPAR: Finish = Finish::new(Material::Plain, [0.270, 0.150, 0.070]).scanned(PLANKS_PAINTED);
+const SAIL: Finish = Finish::new(Material::Plain, [0.600, 0.560, 0.470]).scanned(CLOTH);
+const GRAPHITE: Finish = Finish::new(Material::Steel, [0.100, 0.115, 0.130]).scanned(STEEL_PAINTED);
 pub(super) const BOXES: [[f64; 3]; 6] =
     [[0.42, 0.10, 0.05], [0.05, 0.16, 0.32], [0.10, 0.27, 0.17], [0.46, 0.30, 0.06], [0.40, 0.41, 0.40], [0.22, 0.07, 0.06]];
 
@@ -157,7 +161,7 @@ pub(super) fn landmarks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
         let foot = landmark.slab(track, scene).map_or(vec3(x, y, 0.0), |slab| slab.plot.middle);
         let (ahead, left) = landmark.axes();
         let site = Site { foot, ahead, left, size };
-        let mut builder = Builder::new();
+        let (mut builder, mut photo) = (Builder::new(), Builder::new());
         let dice = |use_of: u64| chance(number as i64, use_of as i64, 700);
         match sort {
             Sort::Lighthouse => lighthouse(&site, &mut builder),
@@ -170,20 +174,21 @@ pub(super) fn landmarks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
             Sort::Castle => sights::castle(&site, &mut builder),
             Sort::TownHall => sights::town_hall(&site, &mut builder),
             Sort::CustomsHouse => sights::customs_house(&site, &mut builder),
-            Sort::Hotel => sights::hotel(&site, &mut builder),
+            Sort::Hotel => sights::hotel(&site, &mut builder, &mut photo),
             Sort::Dock => sights::dock(&site, &mut builder),
             Sort::Gantry => sights::gantry(&site, &dice, &mut builder),
             Sort::Silos => sights::silos(&site, &mut builder),
             Sort::Pier => sights::pier(&site, &mut builder),
         }
         builder.finish(pieces);
+        photo.finish_photo(false, pieces);
     }
 }
 
 fn lighthouse(site: &Site, builder: &mut Builder) {
     site.round(builder, [0.0, 0.0], 20, &[(-1.0, 5.2, STONE), (1.2, 5.0, STONE), (1.21, 0.0, STONE)]);
     let radius = |up: f64| blend(3.3, 2.1, up / 20.0);
-    let bands = [(1.2, WHITE), (6.4, RED), (10.4, WHITE), (14.4, RED), (18.4, WHITE), (20.0, WHITE)];
+    let bands = [(1.2, WHITE), (6.4, RED), (10.4, WHITE), (14.4, RED), (18.4, WHITE), (20.0, WHITE)].map(|(up, finish)| (up, finish.scanned(PLASTER_SMOOTH)));
     let rings: Vec<(f64, f64, Finish)> = bands.iter().map(|&(up, finish)| (up, radius(up), finish)).collect();
     site.round(builder, [0.0, 0.0], 24, &rings);
     // The gallery with its rail, the light in its glass, and a round roof.
@@ -219,7 +224,7 @@ fn crane(site: &Site, builder: &mut Builder) {
     }
     site.block(builder, [0.0, 0.0, HIGH], 5.6, 6.6, 0.5, GRAPHITE);
     // The house turns on the portal. Its weight is at the back.
-    let yellow = Finish::new(Material::Steel, [0.58, 0.36, 0.035]);
+    let yellow = Finish::new(Material::Steel, [0.58, 0.36, 0.035]).scanned(STEEL_PAINTED);
     site.block(builder, [-1.4, 0.0, HIGH + 0.5], 6.2, 3.4, 3.2, yellow);
     site.block(builder, [-4.2, 0.0, HIGH + 0.7], 1.5, 3.0, 2.2, DARK);
     site.block(builder, [1.9, 1.0, HIGH + 1.4], 1.3, 1.3, 1.9, PANE);
@@ -252,8 +257,8 @@ fn crane(site: &Site, builder: &mut Builder) {
 }
 
 fn sailer(site: &Site, dice: &impl Fn(u64) -> f64, builder: &mut Builder) {
-    let paint = [Finish::new(Material::Plastic, [0.030, 0.036, 0.045]), Finish::new(Material::Plastic, [0.055, 0.150, 0.100]), Finish::new(Material::Plastic, [0.66, 0.65, 0.60])];
-    let above = paint[((dice(0) * 3.0) as usize).min(2)];
+    let paint = [[0.030, 0.036, 0.045], [0.055, 0.150, 0.100], [0.66, 0.65, 0.60]];
+    let above = Finish::new(Material::Plastic, paint[((dice(0) * 3.0) as usize).min(2)]).scanned(HULL_PAINT);
     builder.note((Part::BOATS, "sailing ship"), site.foot, site.ahead, [6.4, 21.0, 25.0].map(|long| long * site.size), Some(above.colour));
     let frames = [(-12.0, 1.9, 2.3), (-8.0, 2.9, 1.9), (-1.0, 3.2, 1.7), (6.0, 2.8, 1.9), (10.0, 1.5, 2.4), (12.8, 0.05, 2.9)];
     site.hull(builder, &frames, 0.45, RED.times(0.5), above);
@@ -283,9 +288,9 @@ fn sailer(site: &Site, dice: &impl Fn(u64) -> f64, builder: &mut Builder) {
 }
 
 fn freighter(site: &Site, dice: &impl Fn(u64) -> f64, builder: &mut Builder) {
-    let above = Finish::new(Material::Steel, if dice(0) < 0.5 { [0.040, 0.095, 0.180] } else { [0.24, 0.045, 0.035] });
+    let above = Finish::new(Material::Steel, if dice(0) < 0.5 { [0.040, 0.095, 0.180] } else { [0.24, 0.045, 0.035] }).scanned(HULL_PAINT);
     let frames = [(-45.0, 6.0, 7.2), (-38.0, 7.4, 6.6), (26.0, 7.5, 6.4), (34.0, 6.6, 7.6), (41.0, 3.9, 8.6), (47.0, 0.1, 9.6)];
-    site.hull(builder, &frames, 1.6, Finish::new(Material::Steel, [0.26, 0.055, 0.040]), above);
+    site.hull(builder, &frames, 1.6, Finish::new(Material::Steel, [0.26, 0.055, 0.040]).scanned(HULL_PAINT), above);
     // The bridge: floors with a row of windows each, wings and a funnel.
     for floor in 0..4 {
         let up = 6.5 + 2.7 * floor as f64;
@@ -325,7 +330,7 @@ pub(super) fn containers(site: &Site, wide: usize, high: usize, dice: &impl Fn(u
         for level in 0..count {
             let pick = dice((10 + column * 5 + level) as u64);
             let colour = BOXES[((pick * BOXES.len() as f64) as usize).min(BOXES.len() - 1)];
-            let finish = Finish::new(Material::Steel, colour);
+            let finish = Finish::new(Material::Steel, colour).scanned(CONTAINER);
             let up = 2.6 * level as f64;
             site.block(builder, [0.0, left, up], 12.1, 2.42, 2.55, finish);
             // Its long side is its front, as in the rows along a street.
@@ -342,7 +347,7 @@ fn boat(site: &Site, dice: &impl Fn(u64) -> f64, builder: &mut Builder) {
     let colour = BOXES[((dice(0) * 4.0) as usize).min(3)];
     builder.note((Part::BOATS, "fishing boat"), site.foot, site.ahead, [3.1, 5.2, 9.2].map(|long| long * site.size), Some(colour));
     let frames = [(-4.4, 1.2, 1.0), (-1.0, 1.55, 0.9), (2.4, 1.3, 1.1), (4.8, 0.03, 1.7)];
-    site.hull(builder, &frames, 0.25, DARK, Finish::new(Material::Plastic, colour));
+    site.hull(builder, &frames, 0.25, DARK, Finish::new(Material::Plastic, colour).scanned(HULL_PAINT));
     site.block(builder, [0.9, 0.0, 0.9], 2.0, 1.7, 1.9, WHITE);
     site.block(builder, [0.9, 0.0, 1.9], 2.04, 1.74, 0.55, PANE);
     site.block(builder, [0.9, 0.0, 2.8], 2.4, 2.0, 0.1, RED);
@@ -387,7 +392,7 @@ fn tower(site: &Site, builder: &mut Builder) {
 const BEHIND: f64 = 2.7;
 const LAMP: f64 = 4.6;
 const TOGETHER: usize = 8;
-const SHINING: Finish = Finish { material: Material::Lantern, ..WHITE };
+const SHINING: Finish = Finish { material: Material::Lantern, scan: 0, ..WHITE };
 
 /// Where lamps of this row stand, with their numbers in it. Some have no room.
 fn lamp_sites(track: &Parts, scene: &Scene, row: &Along) -> Vec<(usize, Site)> {

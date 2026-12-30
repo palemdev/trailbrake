@@ -4,7 +4,8 @@ hedge_LOOK_SLOPE    12 m of a hedge that rises by SLOPE hundredths towards its r
 hedge_far_LOOK      24 m of it on level land, for more than some 300 m away
 fence_SLOPE         10 m of a pasture fence, whose last post is the first one of the next
 swath_SLOPE         8 m of raked hay
-gate, bale_, wrapped, wrapped_row, trough, wheat_
+wheat_SLOPE         4 m square of ripe wheat
+gate, bale_, wrapped, wrapped_row, trough
 """
 import numpy as np
 
@@ -211,11 +212,11 @@ class Fields(Solids):
         for look in LOOKS:
             core, leaves = near[look]
             middle = together(core + self.sprays(look, 190, 0.95, colour) + self.ends(look, 14, 0.7, colour))
-            fine, plain = together(core + leaves), self.body(look, far, (1.3, 1.3, 1.3))
+            fine, plain = together(core + leaves), self.body(look, far, (1.08, 1.08, 1.08))
             distant = together(plain + self.sprays(look, 34, 0.85, colour * 0.95) + self.sprays(look, 26, 1.0, colour, 0.22) + self.ends(look, 8, 0.8, colour * 0.92))
             for slope in SLOPES:
                 kinds[f"hedge_{look}_{slope}"] = [leaning(one, slope) for one in (fine, middle, distant)]
-            kinds["hedge_far_" + look] = [together(self.body(look, far, (1.3, 1.3, 1.3), 2, 2 * LONG, 2))] * 3
+            kinds["hedge_far_" + look] = [together(self.body(look, far, (1.08, 1.08, 1.08), 2, 2 * LONG, 2))] * 3
         return kinds
 
     # ---- Fence and gate
@@ -410,7 +411,7 @@ def make(k):
     wrapped = f.bale(204, None, (k.surface("plastic_worn"), k.colour("paint_sage", 0.55)))
     kinds["wrapped"], kinds["wrapped_row"] = wrapped, f.wrapped_row(wrapped)
     kinds["trough"] = [f.trough(True), one := f.trough(False), one]
-    for letter, seed in (("a", 301), ("b", 302)):
-        kinds["wheat_" + letter] = f.wheat(seed)
+    for number, slope in enumerate(SLOPES):
+        kinds[f"wheat_{slope}"] = [leaning(one, slope) for one in f.wheat(301 + number)]
     print("KIT fields", {name: [len(t[1]) for t in three] for name, three in kinds.items()}, flush=True)
     return kinds

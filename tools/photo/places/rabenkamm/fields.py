@@ -363,6 +363,8 @@ def hedges(land, fields, free):
         good = free(spots, long / 2) & (fields.has_meadows(spots) == is_in)
         if len(good) > 4:
             good &= rng.random(len(good)) > 0.045
+        # No piece stands all by itself.
+        good &= np.concatenate([[False], good[:-1]]) | np.concatenate([good[1:], [False]])
         spots, turn = spots[good], turn[good]
         if not len(spots):
             continue
@@ -486,7 +488,7 @@ def rows_in(outline, way, apart, step, rng=None):
 def harvest(land, fields, free):
     """Round bales on stubble and on some mown meadows, raked hay on others, and wheat where one sees it from near."""
     rng, out = np.random.default_rng(43), []
-    bales, wheat = land.kinds("fields/bale_"), land.kinds("fields/wheat_")
+    bales = land.kinds("fields/bale_")
     raked = {int(number) for number in fields.meadow_at(HAY)[0]}
     for i, kind in enumerate(fields.kinds):
         if kind not in (STUBBLE, MOWN, RIPE):
@@ -499,7 +501,12 @@ def harvest(land, fields, free):
         if kind == RIPE:
             spots = rows_in(outline, way, 4.0, 4.0)
             spots = spots[(land.past_walls(spots, False)[0] < 95) & free(spots, 2.5) & (fields.has_meadows(spots) == is_in)]
-            out.append(land.rows(rng.choice(wheat, len(spots)), spots, 1.0, 0.05, way + rng.integers(4, size=len(spots)) * np.pi / 2, (0.92, 1.06)))
+            if len(spots):
+                # Each square looks the same from all sides, so it is turned up the slope.
+                rise = land.slope(spots)
+                steep = np.hypot(*rise.T)
+                turn = np.where(steep > 0.025, np.arctan2(rise[:, 1], rise[:, 0]), way + rng.integers(4, size=len(spots)) * np.pi / 2)
+                out.append(sloping(land, "fields/wheat", spots, turn, 4.0, 0.05, (0.92, 1.06)))
         elif i in raked:
             spots = rows_in(outline, way, 10.0, 8.0)
             good = free(spots, 4) & (fields.has_meadows(spots) == is_in) & (land.past_walls(spots, False)[0] < 320)

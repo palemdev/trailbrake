@@ -44,7 +44,8 @@ PACKAGES = Path("/var/lib/pacman/local")
 PROGRAMS = ("bash", "bwrap", "cc", "clang", "g++", "gcc", "git", "glslangValidator", "glslc", "ld", "pkg-config", "python3",
             "rsvg-convert", "rustc", "spirv-val", "sway")
 VARIABLES = re.compile(
-    r"(CC|CXX|CROWD_VERSION|CPATH|C_INCLUDE_PATH|LIBRARY_PATH|COMPILER_PATH|GCC_EXEC_PREFIX|[A-Z]*FLAGS|HOME|LANG|LINK|TMPDIR|XDG_(CACHE|DATA)_HOME"
+    r"(CC|CXX|CROWD_VERSION|CPATH|C_INCLUDE_PATH|LIBRARY_PATH|COMPILER_PATH|GCC_EXEC_PREFIX"
+    r"|[A-Z]*FLAGS|HOME|LANG|LINK|TMPDIR|XDG_(CACHE|DATA)_HOME"
     r"|(ASAN|CARGO|LC|LD|LSAN|MADE|MESA|MODEL|PKG_CONFIG|RBUILD|RUSTUP|SDL|SIMRUN|STOCK|TB|TRACK|TRAILBRAKE|TSAN|UBSAN|VK|WINE|XR)_\w+"
     r"|(PYTHON|RUSTC?_?|WINE)[A-Z]*)")
 # Ignored files that a build or an editor makes. Any other could have helped a check to pass.

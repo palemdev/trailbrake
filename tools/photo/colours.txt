@@ -1,0 +1,224 @@
+# The colours that all groups of docs/PHOTO-TRACKS.md keep to: name, red, green and blue in linear light, what it is for.
+#
+# A colour is what a surface throws back on average, from 0 to 1. A surface's sheet adds structure and dirt around it, so a
+# corner of a shape gets the colour itself, without 0.2 or another factor.
+# "Measured": the average over a scan of Poly Haven or ambientCG, mostly one of sources.txt. The others keep to the level of measured ones, by eye.
+# Nothing that has stood outside for years is brighter than 0.6 or darker than 0.012.
+
+# The surfaces themselves, by the names of surfaces.txt: a corner with this colour and its sheet looks like the scan.
+# Where a sheet is meant to be painted, take a paint from below instead.
+plaster_rough 0.400 0.365 0.295 as its scan, but in the light grey of clean plaster
+plaster_smooth 0.410 0.378 0.322 as bright as its scan, which is pinkish
+plaster_worn 0.245 0.224 0.186 measured, with algae and soot
+brick_old 0.230 0.135 0.089 measured
+brick_painted 0.411 0.343 0.230 a yellowish white, near painted_worn_brick
+brick_dark 0.069 0.042 0.031 measured
+stone_dressed 0.264 0.193 0.124 measured, sandstone
+stone_rubble 0.200 0.175 0.125 measured, a quarter darker
+stone_dry 0.210 0.175 0.118 measured, a quarter darker
+stone_steps 0.170 0.148 0.112 measured
+concrete_clean 0.260 0.227 0.158 measured, nearly that of the first track
+concrete_stained 0.150 0.122 0.092 measured, a third brighter
+tiles_clay 0.235 0.125 0.078 between the scan and the red of the town
+tiles_slate 0.075 0.078 0.082 darker than the scan, which shines
+roof_metal 0.220 0.225 0.225 zinc, old
+copper_green 0.150 0.235 0.200 verdigris, calmer than its scan
+steel_painted 0.220 0.232 0.243 grey, measured on a shutter
+steel_chipped 0.380 0.384 0.365 a white, half as bright as its scan
+rust 0.126 0.045 0.020 measured, a little paler
+steel_corrugated 0.153 0.184 0.183 measured on corrugated iron
+container 0.110 0.220 0.100 measured, a little calmer
+planks_raw 0.213 0.135 0.083 measured
+planks_grey 0.162 0.140 0.112 measured
+planks_painted 0.120 0.164 0.130 measured
+timber_beam 0.120 0.100 0.078 measured, a quarter darker
+bark 0.150 0.118 0.090 measured, darker as in the forest of the first track
+cloth 0.420 0.385 0.320 undyed canvas
+rope_net 0.085 0.140 0.120 nets of green nylon, faded
+rubber_old 0.028 0.028 0.030 measured
+plastic_worn 0.300 0.300 0.290 grey
+hull_paint 0.075 0.110 0.160 a blue, faded
+weed 0.060 0.056 0.022 brown and olive, wet
+brick_new 0.279 0.139 0.087 measured
+brick_yellow 0.330 0.235 0.145 measured, a fifth darker
+brick_whitewashed 0.400 0.375 0.325 whitewash
+brick_bands 0.105 0.062 0.040 measured, a little brighter
+brick_sooty 0.130 0.070 0.042 measured, a third darker
+plaster_broken 0.303 0.235 0.178 measured
+plaster_grooved 0.380 0.335 0.265 the colour of stone
+stone_granite 0.212 0.197 0.168 measured
+stone_blocks 0.110 0.092 0.068 measured, a third brighter
+boards_level 0.257 0.207 0.153 measured
+boards_tarred 0.014 0.014 0.016 measured
+tiles_flat 0.200 0.085 0.048 measured, a quarter darker
+tiles_mossy 0.115 0.100 0.072 measured
+tiles_glazed 0.032 0.031 0.034 measured
+roof_thatch 0.161 0.127 0.092 measured
+roof_felt 0.060 0.057 0.053 felt, dusty
+
+# Paints for plaster in the hues of the town, by this rule, which goes for every colour of taste.rs that isn't here:
+# grey = 0.2126 R + 0.7152 G + 0.0722 B, and then each of the three: 0.72 (grey + 0.62 (it - grey)).
+# It turns the town's red, blue and yellow into the colours that scans of old painted plaster have:
+# red_plaster_weathered 0.301 0.139 0.085, blue_plaster_wall 0.173 0.312 0.406, concrete_wall_003 (a cream) 0.636 0.501 0.359.
+# Keep each house within a tenth of its paint, brighter or darker.
+paint_white 0.573 0.569 0.551 houses by the sea. The brightest wall that there is.
+paint_chalk 0.530 0.525 0.508 cottages, and between beams
+paint_cream 0.513 0.491 0.446 the old town
+paint_ivory 0.477 0.454 0.405 everywhere
+paint_sand 0.417 0.363 0.283 blocks of about 1900
+paint_straw 0.549 0.505 0.389 houses by the sea
+paint_ochre 0.512 0.449 0.324 merchants' houses
+paint_ochre_deep 0.460 0.380 0.268 the old town
+paint_yellow 0.457 0.346 0.180 sailors' pubs, cottages
+paint_apricot 0.471 0.381 0.274 between beams
+paint_salmon 0.523 0.416 0.389 houses by the sea
+paint_rose 0.471 0.346 0.320 cottages
+paint_terracotta 0.437 0.303 0.250 merchants' houses
+paint_brick_red 0.335 0.196 0.156 everywhere
+paint_oxblood 0.330 0.120 0.098 sailors' pubs, cottages. The strongest red of a wall.
+paint_umber 0.308 0.263 0.228 blocks of about 1900
+paint_olive 0.422 0.408 0.324 everywhere
+paint_sage 0.445 0.507 0.445 houses by the sea
+paint_green 0.261 0.360 0.315 cottages
+paint_bottle 0.108 0.202 0.157 sailors' pubs
+paint_grey_green 0.293 0.333 0.324 everywhere
+paint_ice_blue 0.400 0.480 0.507 houses by the sea
+paint_grey_blue 0.372 0.425 0.434 merchants' houses
+paint_slate_blue 0.257 0.293 0.342 everywhere
+paint_blue 0.205 0.294 0.365 cottages
+paint_navy 0.105 0.167 0.221 sailors' pubs
+paint_trim 0.352 0.339 0.312 cornices and frames of stone
+paint_plinth 0.163 0.159 0.152 the foot of a house
+
+# Paints for wood, by the same rule. Measured on painted planks: blue 0.103 0.146 0.151, green 0.118 0.162 0.128, white 0.463 0.387 0.342.
+wood_white 0.530 0.525 0.508 window frames, fences
+wood_green 0.100 0.176 0.145 shutters
+wood_blue 0.104 0.167 0.211 shutters, fishing sheds
+wood_red 0.221 0.082 0.074 shutters, sheds
+wood_grey 0.149 0.158 0.167 shutters
+door_green 0.045 0.088 0.064 doors, as dark as today
+door_red 0.100 0.041 0.033 doors
+door_blue 0.036 0.058 0.096 doors
+door_brown 0.094 0.062 0.040 doors, oak
+timber_tarred 0.050 0.038 0.030 beams of timbered houses
+varnish 0.127 0.062 0.030 boats and benches
+
+# Roofs, brick and stone
+tile_red 0.220 0.095 0.056 the usual roof
+tile_red_dark 0.165 0.076 0.050 old and sooty
+tile_red_pale 0.245 0.125 0.080 faded by the sun
+tile_brown 0.110 0.088 0.068 cottages
+tile_black 0.034 0.034 0.037 glazed
+slate 0.075 0.078 0.084 usual
+slate_pale 0.098 0.101 0.106 in the sun
+slate_green 0.080 0.088 0.085 beside copper
+slate_blue 0.115 0.132 0.143 houses by the sea
+copper 0.120 0.190 0.160 domes, a hundred years old
+copper_young 0.150 0.105 0.070 brown, still without verdigris
+zinc 0.220 0.225 0.225 seams and gutters
+brick_red 0.225 0.105 0.070 town houses
+brick_deep 0.180 0.084 0.060 churches and the town wall
+brick_orange 0.270 0.145 0.092 newer ones
+brick_brown 0.150 0.086 0.067 warehouses
+brick_black 0.100 0.066 0.056 the darkest warehouses
+brick_white 0.400 0.375 0.325 washed white
+mortar 0.260 0.235 0.195 joints
+sandstone 0.264 0.193 0.124 portals, church
+limestone 0.330 0.295 0.225 steps, statues
+granite 0.212 0.197 0.168 quay, kerbs, plinths
+granite_wet 0.100 0.092 0.078 below the line of the tide
+vineyard_stone 0.190 0.155 0.102 dry walls of the Rabenkamm
+smithy_stone 0.150 0.128 0.100 with soot
+concrete 0.260 0.227 0.158 usual, as beside the first track
+concrete_old 0.170 0.148 0.110 with stains
+
+# Painted steel and plastic, each faded. Nothing behind a braking board may be brighter or stronger than these.
+steel_white 0.480 0.475 0.450 cabins, railings
+steel_grey 0.220 0.232 0.243 sheds, masts
+steel_graphite 0.085 0.092 0.100 lamps, gates
+iron 0.050 0.052 0.056 wrought iron, anchors
+galvanised 0.270 0.278 0.280 rails, lamp posts, scaffolds
+steel_red 0.270 0.062 0.040 containers, tugs
+steel_oxide 0.150 0.052 0.034 red lead, below the water line
+steel_orange 0.360 0.130 0.035 cranes, buoys
+steel_yellow 0.400 0.235 0.050 cranes, fork lifts
+steel_green 0.085 0.165 0.105 containers, sheds
+steel_blue 0.045 0.098 0.175 containers, hulls
+steel_blue_pale 0.150 0.210 0.250 sheds
+plastic_white 0.420 0.415 0.395 tanks, crates
+plastic_blue 0.055 0.115 0.230 drums, crates
+plastic_red 0.330 0.060 0.045 crates, bins
+plastic_yellow 0.420 0.260 0.045 bins
+plastic_orange 0.420 0.135 0.035 lifebuoys, cones
+rubber 0.028 0.028 0.030 tyres, fenders
+glass_dark 0.028 0.036 0.044 windows, as today
+
+# Rust, from scans
+rust_fresh 0.190 0.078 0.024 runs below bolts and seams
+rust_old 0.126 0.045 0.020 plates, chains
+rust_dark 0.070 0.032 0.020 the oldest, and wet
+
+# Cloth and rope. The dyes have been in the sun.
+canvas 0.420 0.385 0.320 undyed: parasols, sails
+canvas_white 0.500 0.485 0.445 tents
+cloth_red 0.350 0.075 0.055 awnings
+cloth_green 0.070 0.165 0.105 awnings
+cloth_blue 0.065 0.115 0.220 awnings, beach chairs
+cloth_yellow 0.460 0.310 0.100 awnings, flags
+hessian 0.330 0.222 0.125 sacks, a quarter darker than its scan
+denim 0.050 0.090 0.150 trousers
+rope_hemp 0.280 0.200 0.115 ropes, dry
+rope_nylon 0.400 0.385 0.350 mooring lines
+net_green 0.085 0.140 0.120 nets
+net_orange 0.340 0.140 0.055 nets
+tarpaulin 0.080 0.110 0.105 covers of boats and wood
+
+# Leaves and grass, for whole plants. The first ten are the first track's approved ones: the average of the plant's sheet times
+# its tint in plants.py. All greens are olive: red is at least 0.6 of green, and blue at most half.
+fir 0.061 0.050 0.024 with its twigs
+pine 0.066 0.060 0.040 with its twigs
+broadleaf 0.080 0.099 0.028 broad trees
+shrub 0.130 0.120 0.037 shrubs
+fern 0.043 0.073 0.010 fern
+nettle 0.065 0.077 0.022 nettles
+lawn 0.123 0.119 0.040 mown grass
+blades 0.135 0.148 0.042 long grass
+blades_dry 0.151 0.148 0.036 long grass at a wall
+reeds 0.141 0.136 0.031 reeds
+oak 0.070 0.083 0.024 the Rabenkamm's trees
+birch 0.098 0.115 0.036 brighter
+lime_tree 0.085 0.102 0.028 streets of the town
+plane_tree 0.092 0.100 0.034 the promenade
+hedge 0.052 0.066 0.020 clipped, darker inside
+vine 0.092 0.108 0.028 rows of vines in summer
+vine_young 0.115 0.128 0.034 the tips
+ivy 0.040 0.056 0.018 on walls
+moss 0.085 0.085 0.022 on roofs and stone
+algae 0.048 0.056 0.018 the weed line
+wrack 0.060 0.056 0.022 seaweed
+grass_dry 0.230 0.185 0.095 seed heads
+straw 0.330 0.250 0.125 stubble, bales
+hay_old 0.240 0.190 0.110 bales after rain
+dune_grass 0.165 0.165 0.080 the beach
+dead_leaves 0.150 0.098 0.050 on the ground
+poppy 0.400 0.045 0.022 petals only
+flower_red 0.380 0.050 0.045 window boxes
+flower_pink 0.420 0.180 0.210 window boxes, roses
+flower_yellow 0.450 0.310 0.060 window boxes
+flower_white 0.480 0.475 0.430 daisies
+
+# Earth, and what lies on it. The first four are those of the first track's scans.
+ground_grass 0.319 0.234 0.105 the scan leafy_grass, which the ground's own colour tints
+ground_forest 0.378 0.232 0.107 the scan forest_floor, tinted too
+ground_gravel 0.377 0.251 0.144 the scan gravel_floor, tinted too
+mud 0.137 0.098 0.036 the scan brown_mud_leaves_01
+earth 0.150 0.105 0.066 ploughed, dry
+earth_wet 0.070 0.048 0.030 ploughed, after rain, and molehills
+farm_track 0.230 0.175 0.115 ruts, dry
+path_gravel 0.260 0.215 0.155 churchyard, park
+sand 0.400 0.315 0.210 the beach
+sand_wet 0.205 0.155 0.100 beside the water
+cobble 0.165 0.152 0.132 streets
+cobble_dark 0.105 0.097 0.086 gutters
+soot 0.020 0.018 0.016 the smithy
+coal 0.016 0.016 0.017 heaps

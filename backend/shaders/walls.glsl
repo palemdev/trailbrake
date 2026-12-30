@@ -94,13 +94,19 @@ void lay_scan(uint sheet, vec3 seen_at, vec3 at, vec3 to_right, vec3 to_below, v
         normal = normalize(normal - along * slope.x - up * slope.y);
     }
 
-    vec2 by = soiled(upright(at, out_of), pixel);
+    vec2 on_wall = upright(at, out_of), by = soiled(on_wall, pixel);
+    // No wall is even: parts as large as a house's side are darker or paler, and broad streaks go down it. The noise seldom comes
+    // near its ends, so it counts for more, and both together change a wall by 15% at most.
+    float uneven = 0.60 * grain(on_wall, 8.0, pixel) + 0.24 * grain(on_wall * vec2(1.0, 0.25) + 31.0, 2.0, pixel);
+    colour *= 1.0 + clamp(uneven, -0.15, 0.15);
     // More of it lies in what is hollow, and near the ground, where less sky is.
     float dirt = clamp(0.10 + 0.32 * by.x + 0.34 * by.y + 0.30 * (0.5 - near.a) + 0.30 * max(0.85 - open, 0.0), 0.0, 0.65);
     if (eaves >= 0.0) {
         dirt = min(dirt + 0.30 * exp(-eaves / 0.9) * (0.7 + by.x), 0.7);
     }
     colour = mix(colour, vec3(0.085, 0.076, 0.062), dirt);
-    look.rough = mix(scan.rough, 0.95, dirt);
-    look.shine = mix(max(look.shine, 1.0 - scan.rough), 0.2, dirt);
+    // Rain and dust have made roofs dull, or a low sun would turn glazed tiles and sheet metal white.
+    float rough = out_of.z > 0.2 ? max(scan.rough, 0.72) : scan.rough;
+    look.rough = mix(rough, 0.95, dirt);
+    look.shine = mix(max(look.shine, 1.0 - rough), 0.2, dirt);
 }

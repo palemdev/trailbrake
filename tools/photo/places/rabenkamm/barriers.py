@@ -1,9 +1,8 @@
-"""Tyre walls exactly where the track has them, plates at the ends of its rails, and doors in its fences. `lay` of the kit says how."""
+"""Tyre walls exactly where the track has them, and plates at the ends of its rails. `lay` of the kit says how. No door: its
+only fences on level land are behind a braking board or a rail."""
 from kits.barriers import lay, remember
 
 KITS = ("barriers",)
-# Doors in the fences, on level land: m along the track, and which side.
-DOORS = ((126, -1),)
 
 
 def clear(land):
@@ -11,4 +10,4 @@ def clear(land):
 
 
 def place(land):
-    return lay(land, DOORS)
+    return lay(land)

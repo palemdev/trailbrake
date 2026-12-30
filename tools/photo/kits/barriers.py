@@ -317,7 +317,7 @@ def painted(k):
     high = 256
     rows = np.arange(high)[:, None]
     belt = paint("rubber", 1.45) * scan("rubber_old", high, 1) ** 0.8 * (1 + 0.15 * noise(rng, high, wide, 25, 60))[..., None]
-    belt = mix(belt, paint("earth", 1.0), np.clip(0.22 + 0.10 * noise(rng, high, wide, 40, 25) + 0.35 * smooth(rows, high * 0.6, high), 0, 0.6))
+    belt = mix(belt, paint("earth", 1.0), np.clip(0.08 + 0.06 * noise(rng, high, wide, 40, 25) + 0.30 * smooth(rows, high * 0.6, high), 0, 0.6))
     belt = mix(belt, paint("rubber", 3.6), 0.6 * scrapes(high, 34, (0.6, 3)))
     belt = mix(belt, paint("steel_orange", 0.7), 0.35 * scrapes(high, 3, (1, 4)))
     for column in np.arange(80, 1024, 159):

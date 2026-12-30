@@ -9,6 +9,9 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent.parent
+# What the kits may bring in place of the track's own, and its number in plants.places.
+REPLACED = {"people": 1, "rails": 2, "stands": 4, "tyres": 8, "fences": 16, "windows": 32, "shops": 64, "street": 128, "boats": 256, "yards": 512,
+            "beach": 1024, "gardens": 2048, "chapel": 4096, "vines": 8192}
 SIDE = 1024  # of a sheet, in pixels
 AS_IT_IS = 0.2  # as in backend/shaders/light.glsl
 GREY = 0.4845  # the same, coded as the screen's: a shared surface that isn't there yet

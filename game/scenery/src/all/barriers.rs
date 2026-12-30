@@ -1,12 +1,12 @@
 //! The walls beside the track, in what they are made of, and the fences on them. Their faces are where a car touches them.
 
-use super::{Part as Kind, Piece};
-use super::build::{Builder, SHADE, chance, finish_together};
+use super::Piece;
+use super::build::{Builder, SHADE, chance};
 use super::furniture::{BAND, CONCRETE, FOOT, ORANGE, axes};
 use super::ground::{Stations, on_ground};
 use super::scene::{Barrier, Scene, value_at};
 use math::{UP, Vec3, blend, vec3};
-use tb_types::{Draw, Finish, Material};
+use tb_types::{Finish, Material};
 use track::parts::{Parts, SIGNS, Wall};
 
 /// How thick a wall looks from above. What stops a car is thicker, on the far side.
@@ -108,7 +108,7 @@ fn part<'a>(track: &'a Parts, stations: &Stations, i: usize, side: usize) -> Opt
 pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to): (usize, usize), free: &mut [f64; 2], pieces: &mut Vec<Piece>) {
     let whole = track.lay.line.length;
     for side in 0..2 {
-        let [mut builder, mut tyres, mut posts, mut nets, mut shade] = [(); 5].map(|_| Builder::new());
+        let (mut builder, mut tyres, mut nets) = (Builder::new(), Builder::new(), Builder::new());
         for i in from..to {
             let Some(part) = part(track, stations, i, side) else {
                 free[side] = 0.0;
@@ -117,21 +117,18 @@ pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to
             let middle = 0.5 * (part.distances[0] + part.distances[1]);
             let kind = scene.barrier(middle, side, whole);
             match kind {
-                Barrier::Concrete => concrete(&part, 0.0, &mut builder),
-                Barrier::Rail => rail(&part, &mut builder),
+                Barrier::Concrete => builder.as_part(super::Part::BARRIERS, |builder| concrete(&part, 0.0, builder)),
+                Barrier::Rail => builder.as_part(super::Part::BARRIERS, |builder| rail(&part, builder)),
                 Barrier::Tyres => {
-                    concrete(&part, BEHIND_TYRES, &mut builder);
-                    free[side] = stacks(&part, free[side], room_after(track, scene, stations, i, side), &mut tyres);
+                    builder.as_part(super::Part::BARRIERS, |builder| concrete(&part, BEHIND_TYRES, builder));
+                    tyres.as_part(super::Part::TYRES, |tyres| free[side] = stacks(&part, free[side], room_after(track, scene, stations, i, side), tyres));
                     if tyres.triangles() > MOST_TYRES {
-                        let full = std::mem::replace(&mut tyres, Builder::new());
-                        finish_together(vec![(full, Kind::TYRES)], true, 0, pieces);
+                        std::mem::replace(&mut tyres, Builder::new()).finish(pieces);
                     }
                 }
             }
             // From the wall towards the track, the way of the road goes to the left for walls on the left.
-            let rows = part.before.map(|[a, b]| if side == 0 { [b, a] } else { [a, b] });
-            nets.shade(rows, SHADE_ABOVE);
-            shade.shade(rows, SHADE_ABOVE);
+            nets.as_part(super::Part::SHADE, |nets| nets.shade(part.before.map(|[a, b]| if side == 0 { [b, a] } else { [a, b] }), SHADE_ABOVE));
             if kind != Barrier::Tyres {
                 free[side] = 0.0;
             }
@@ -148,20 +145,18 @@ pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to
                     let is_last = is_last && !part.wall.range.is_whole(whole);
                     if is_last || scene.barrier(next, side, whole) != kind {
                         let behind = if kind == Barrier::Tyres { BEHIND_TYRES } else { 0.0 };
-                        cap(&part, end, behind, if is_last { ORANGE } else { CONCRETE }, &mut builder);
+                        builder.as_part(super::Part::BARRIERS, |builder| cap(&part, end, behind, if is_last { ORANGE } else { CONCRETE }, builder));
                     }
                 }
             }
             if let Some(height) = value_at(&scene.fences, middle, side, whole) {
                 let behind = if kind == Barrier::Tyres { BEHIND_TYRES + 0.22 } else { 0.22 };
-                fence(&part, behind, height, stations.distance(from), &mut posts, &mut nets);
+                builder.as_part(super::Part::FENCES, |builder| nets.as_part(super::Part::FENCES, |nets| fence(&part, behind, height, stations.distance(from), builder, nets)));
             }
         }
-        finish_together(vec![(builder, Kind::BARRIERS), (posts, Kind::FENCES)], true, 0, pieces);
-        finish_together(vec![(tyres, Kind::TYRES)], true, 0, pieces);
-        finish_together(vec![(nets, Kind::FENCES)], false, Draw::GLASS, pieces);
-        // The shade at the foot of all these is on the wire's mesh, and is needed without it too.
-        finish_together(vec![(shade, Kind::FENCES | Kind::INSTEAD)], false, Draw::GLASS, pieces);
+        builder.finish(pieces);
+        tyres.finish(pieces);
+        nets.finish_net(pieces);
     }
 }
 
@@ -299,7 +294,7 @@ const PATTERN: f64 = 0.055 * 1.41421;
 
 /// `behind` is where it stands, from the wall's face. `start` is a distance before it on the same mesh, from which the wire
 /// is measured: a card's numbers are too coarse for wire at 4 km.
-fn fence(part: &Part, behind: f64, height: f64, start: f64, posts: &mut Builder, nets: &mut Builder) {
+fn fence(part: &Part, behind: f64, height: f64, start: f64, builder: &mut Builder, nets: &mut Builder) {
     let knee = height - LEAN.1;
     let start = (start / PATTERN).floor() * PATTERN;
     let inward = part.outward.map(|outward| outward * -1.0);
@@ -320,7 +315,7 @@ fn fence(part: &Part, behind: f64, height: f64, start: f64, posts: &mut Builder,
         let top = blend(part.tops[0], part.tops[1], share);
         let at = |further: f64, up: f64| part.between(share, further, top + up);
         // A little behind the wire.
-        posts.bar(at(behind + 0.06, -0.3), at(behind + 0.06, knee), 0.045, POST);
-        posts.bar(at(behind + 0.06, knee), at(behind + 0.06 - LEAN.0, height), 0.035, POST);
+        builder.bar(at(behind + 0.06, -0.3), at(behind + 0.06, knee), 0.045, POST);
+        builder.bar(at(behind + 0.06, knee), at(behind + 0.06 - LEAN.0, height), 0.035, POST);
     }
 }

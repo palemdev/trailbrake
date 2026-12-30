@@ -6,6 +6,9 @@
 #                                 words. It takes the place of an older test version of the same name, and leaves all others alone.
 #   tools/install-test [--proved] WORDS [--compare FILE...]
 #                                 `--proved` builds the proved game and agent; `--compare` lets F5 cycle through FILE...
+#   tools/install-test --new-player WORDS
+#                                 a second entry beside it, "... New Player": each start of it has an empty folder, as
+#                                 for somebody who has never played. Its recordings are kept.
 #   tools/install-test ... WORDS ... -- OPTION...
 #                                 the installed app starts with these options of the game, so that it opens right in what
 #                                 is to be tested: -- --go --track content/tracks/moewenkai.track --race 5
@@ -21,18 +24,19 @@ set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
 
 usage() {
-    sed -n '2,19s/^# \{0,1\}//p' tools/install-test >&2
+    sed -n '2,22s/^# \{0,1\}//p' tools/install-test >&2
     exit 2
 }
 
 proved=0
 remove=
-if [ "${1:-}" = --proved ]; then
-    proved=1
+new_player=
+while [[ ${1:-} = --proved || ${1:-} = --new-player ]]; do
+    [ "$1" = --new-player ] && new_player=yes || proved=1
     shift
-fi
+done
 if [ "${1:-}" = --remove ]; then
-    [ "$proved" = 0 ] || usage
+    [ "$proved$new_player" = 0 ] || usage
     remove=yes
     shift
 fi
@@ -52,6 +56,7 @@ fi
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 place=$data/$id
 entry=$data/applications/$id.desktop
+new_entry=$data/applications/$id-new-player.desktop
 icons=$data/icons/hicolor
 
 refresh() {
@@ -84,7 +89,7 @@ if [ -n "$remove" ]; then
     refuse_if_running removed
     keep_edits
     rm -rf "$place" "$place.old" "$place.new"
-    rm -f "$entry" "$icons"/*/apps/"$id".{png,svg}
+    rm -f "$entry" "$new_entry" "$icons"/*/apps/"$id".{png,svg}
     refresh
     echo "install-test: removed $name. The settings and recordings of all test versions stay in $data/trailbrake-test-data"
     exit
@@ -94,6 +99,7 @@ scenario=()
 while [ $# -gt 0 ]; do
     case $1 in
         --proved) proved=1; shift ;;
+        --new-player) new_player=yes; shift ;;
         --compare)
             shift
             [[ $# -gt 0 && $1 != -- ]] || usage
@@ -153,6 +159,15 @@ mkdir -p "$place.new/shaders" "$data/applications" "$icons"/{48x48,128x128,256x2
 install -m 755 "$game_bin" "$place.new/game"
 install -m 644 bazel-bin/backend/shaders/*.spv "$place.new/shaders/"
 cp -r content "$place.new/content"
+# In a checkout where somebody works on it, this is a link to what they have made last.
+if [ -L content/photo ]; then
+    rm "$place.new/content/photo"
+    cp -rL content/photo "$place.new/content/photo"
+    (cd content/photo && sha256sum -c --quiet <(sed 's/ /  /' "$OLDPWD/tools/photo/files.txt") > /dev/null 2>&1) ||
+        echo "install-test: content/photo isn't what tools/photo/files.txt names, so a release would look different" >&2
+else
+    tools/photo/files "$place.new/content"
+fi
 compare=
 for other in "${others[@]}"; do
     file=$(basename "$other")
@@ -190,6 +205,14 @@ here=$(dirname "$(realpath "$0")")
 export SDL_APP_ID=@ID@
 # Test versions have settings and recordings of their own, so they can't harm those of the released game.
 data=${XDG_DATA_HOME:-$HOME/.local/share}/trailbrake-test-data
+if [ "${1:-}" = --new-player ]; then
+    shift
+    # The game goes by the player's folder, and the recordings say how the newcomer drove.
+    folder=$(mktemp -d)
+    trap 'rm -rf "$folder"' EXIT
+    set -- --recordings "$data/new-players/$(date '+%F-%H%M%S')" "$@"
+    data=$folder
+fi
 "$here/empty-workspace"
 "$here/game" --name "@NAME@ ($(cat "$here/version"))" --content "$here/content" --shaders "$here/shaders" --data "$data" --all-tracks@COMPARE@@SCENARIO@ "$@" \
     > "$here/log.txt" 2>&1
@@ -245,6 +268,11 @@ Categories=Game;Simulation;
 Keywords=racing;car;
 END
 desktop-file-validate "$entry"
+rm -f "$new_entry"
+if [ -n "$new_player" ]; then
+    sed "s|^Name=.*|Name=$name New Player|; s|^Exec=.*|Exec=\"$place/start\" --new-player|" "$entry" > "$new_entry"
+    desktop-file-validate "$new_entry"
+fi
 refresh
 echo "install-test: installed $name ($version)${before:+, in place of $before}"
 if [ ${#scenario[@]} -gt 0 ]; then

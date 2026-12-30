@@ -146,6 +146,18 @@ impl Ground {
         }
     }
 
+    /// The start of a piece `from` one place to another, with this speed in m/s and new tyres. The computer's driver, whose drive is the
+    /// first ghost, uses only this share of the tyres' grip, on the way there too. It takes some tenths of a second.
+    pub fn at_pace(self, (from, to): (f64, f64), speed: f64, share: f64, aids: Aids, is_automatic: bool) -> Result<Lesson, Unmade> {
+        let (car, circuit) = self.circuit()?;
+        let wish = Wish { place: from, offset: 0.0, speed, gear: None, length: to - from, treads: car.new_tyres(), aids };
+        let near = Near::at_pace(&circuit, &car, &wish, share, || true).map_err(Unmade::Way)?;
+        // On that driver's own line.
+        let wish = Wish { offset: near.reached().offset, ..wish };
+        let way = near.approach_in_any_gear(&wish, || true).map_err(Unmade::Way)?;
+        self.lesson(&car, &circuit, &way, wish.length, is_automatic)
+    }
+
     fn circuit(&self) -> Result<(Car, Circuit), Unmade> {
         let car = car_file::parse_car(&self.car).map_err(|error| Unmade::File(error.to_string()))?;
         let weather = self.track.weather();

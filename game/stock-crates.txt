@@ -3,6 +3,7 @@
 model:game/model
 moment:game/moment
 day:game/day
+photo:game/photo
 effects:game/effects
 view:game/view
 scenery:game/scenery
@@ -26,6 +27,8 @@ coach:game/coach
 weekend:game/weekend
 roadline:game/roadline
 content:game/content
+firstdrive:game/firstdrive
+recording:game/recording
 spectator:game/spectator
 telling:game/telling
 training:game/training

@@ -275,6 +275,25 @@ pub struct NewLooks {
     pub images: Vec<ImageFile>,
     /// Of trees. `None` if there are no good ones.
     pub shapes: Option<Vec<TreeShape>>,
+    /// Of the quality "photo", for the few copies of the game that have them.
+    pub photo: Option<NewPlants>,
+}
+
+/// Plants made from scans, which only one track has.
+#[derive(Clone)]
+pub struct NewPlants {
+    pub shapes: Vec<TreeShape>,
+    pub trees: Vec<view::Tree>,
+    /// None of the other qualities' trees stay beside them.
+    pub are_all: bool,
+    /// Of the track, in m.
+    length: f64,
+}
+
+impl NewPlants {
+    pub fn are_for(&self, track: &NewTrack) -> bool {
+        (self.length - track.track.info().length).abs() < 0.5
+    }
 }
 
 /// Where a track gets its looks from.
@@ -320,7 +339,7 @@ fn build(mut track: NewTrack, looks: LooksFrom, progress: &Progress) -> Built {
             let has_sheets = images.iter().any(|file| file.kind == Images::Sheet && file.layers == scenery::SHEETS);
             let shapes = if has_sheets { read_trees(&folder) } else { None };
             let has_woods = shapes.is_some();
-            (Some(NewLooks { images, shapes }), has_sheets, has_woods)
+            (Some(NewLooks { photo: read_plants(&folder, &images), images, shapes }), has_sheets, has_woods)
         }
     };
     progress.reach(READ);
@@ -368,7 +387,28 @@ fn read_images(folder: &str) -> Vec<ImageFile> {
             Err(error) => complain(&format!("no images from {path}, so their surfaces are plain: {error}")),
         }
     }
+    // Only the quality "photo" needs these, and only some copies of the game have them.
+    for name in ["sky", "plants"] {
+        let path = format!("{folder}/../photo/{name}.images");
+        let Ok(bytes) = std::fs::read(&path) else { continue };
+        match ImageFile::read(bytes) {
+            Ok(file) => images.push(file),
+            Err(error) => complain(&format!("no images from {path}: {error}")),
+        }
+    }
     images
+}
+
+fn read_plants(folder: &str, images: &[ImageFile]) -> Option<NewPlants> {
+    images.iter().find(|file| file.kind == Images::Plants)?;
+    let read = |name: &str| std::fs::read(format!("{folder}/../photo/{name}")).map_err(|error| error.to_string());
+    let all = || {
+        let shapes = scenery::read_trees(&read("plants.shapes")?)?;
+        let plants = photo::read_plants(&read("plants.places")?, shapes.len())?;
+        let tree = |&photo::Plant { kind, foot, turn, size, brightness }: &photo::Plant| view::Tree { kind, foot, turn, size, tint: [brightness; 3] };
+        Ok(NewPlants { shapes, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, length: plants.length })
+    };
+    all().map_err(|error: String| complain(&format!("no plants for the best quality: {error}"))).ok()
 }
 
 fn read_trees(folder: &str) -> Option<Vec<TreeShape>> {

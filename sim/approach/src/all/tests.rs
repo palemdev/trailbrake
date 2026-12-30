@@ -59,6 +59,24 @@ fn the_way_leads_to_the_wish_and_on() {
     }
 }
 
+/// The slower driver keeps to its pace on the way there, and after it.
+#[test]
+fn who_uses_less_grip_is_slower_and_gets_there_too() {
+    let (circuit, car) = (oval(), car());
+    // In the first bend, where the grip counts.
+    let wish = Wish { place: 280.0, ..wish() };
+    let way = |share: f64| {
+        let near = Near::at_pace(&circuit, &car, &wish, share, || true).unwrap();
+        let own = near.reached();
+        (own.speed, near.approach_in_any_gear(&Wish { speed: own.speed - 2.0, offset: own.offset, ..wish }, || true).unwrap())
+    };
+    let ((slow, slow_way), (usual, usual_way)) = (way(0.4), way(1.0));
+    assert!(slow < 0.8 * usual, "{slow} {usual}");
+    assert!((slow_way.reached.speed - slow + 2.0).abs() <= NEAR);
+    // Over the same piece, which begins at another speed.
+    assert!(slow_way.inputs.len() - slow_way.start > usual_way.inputs.len() - usual_way.start);
+}
+
 /// With the limits of the dry, the driver would leave the road.
 #[test]
 fn in_the_rain_it_comes_slower() {

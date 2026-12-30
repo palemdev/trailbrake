@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use tb_types::{LapTimes, RawInput, Snapshot};
+use tb_types::{LapTimes, RawInput, Snapshot, TrackPoint};
 use timing::Details;
 use wire::Values;
 
@@ -85,6 +85,8 @@ pub(super) struct Orders {
     pub(super) count: u32,
     // The rest is given once.
     pub(super) wants_begin: bool,
+    /// Where that is, if not at the start.
+    pub(super) begins_at: Option<TrackPoint>,
     pub(super) wants_reset: bool,
     pub(super) wants_recovery: bool,
     pub(super) wants_fault: bool,
@@ -111,6 +113,7 @@ impl Orders {
             should_stop: false,
             is_ready: false,
             wants_begin: false,
+            begins_at: None,
             new_tyres: NewTyres::Warm,
             wants_reset: false,
             wants_recovery: false,

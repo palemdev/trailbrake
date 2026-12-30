@@ -24,7 +24,7 @@ mod world;
 const PI: f64 = std::f64::consts::PI;
 const SIZE: (u32, u32) = (1280, 720);
 const FRAME: f64 = 1.0 / 60.0;
-const WORLD: World<Mesh> = World { ground: Mesh(1), cone: Mesh(2), sky: Mesh(3), land: Mesh(4), puff: Mesh(5), mark: Mesh(6), dash: Mesh(7) };
+const WORLD: World<Mesh> = World { ground: Mesh(1), cone: Mesh(2), sky: Mesh(3), land: Mesh(4), puff: Mesh(5), mark: Mesh(6), dash: Mesh(7), rain: Mesh(8) };
 /// Of the parts of the car, for the front axle and the rear one where they differ.
 const BODY_MESH: Mesh = Mesh(11);
 const WHEELS: [Mesh; 2] = [Mesh(12), Mesh(13)];
@@ -282,14 +282,14 @@ fn bounds(shape: &Shape) -> ([f32; 3], [f32; 3]) {
 }
 
 fn all_shapes() -> Vec<Shape> {
-    let World { ground, cone, sky, land, puff, mark, dash } = world();
-    let mut all = vec![ground, cone, sky, land, puff, mark, dash];
+    let World { ground, cone, sky, land, puff, mark, rain, dash } = world();
+    let mut all = vec![ground, cone, sky, land, puff, mark, rain, dash];
     for car in [car(), racing_car()] {
         for (_, shape) in generated(&car).pieces {
             all.push(shape);
         }
     }
-    assert!(all.len() == 27);
+    assert!(all.len() == 28);
     all
 }
 

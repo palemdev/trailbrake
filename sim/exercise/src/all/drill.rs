@@ -75,6 +75,8 @@ pub struct Drill {
     best: Option<(u32, Mark)>,
     /// The first drive stays the best one until an attempt is quicker.
     keeps_first: bool,
+    /// So many ticks more the driver keeps the car after an attempt.
+    rests: u32,
     last: Outcome,
     /// The simulation has failed, and the car can't move.
     is_stuck: bool,
@@ -94,6 +96,7 @@ impl Drill {
             count: 0,
             best: if end == End::Done { Some((0, made.first)) } else { None },
             keeps_first: false,
+            rests: 0,
             last: Outcome { number: 0, end, mark: made.first, against: None, is_best: end == End::Done },
             is_stuck: false,
             held: NO_FORCE_YET,
@@ -103,6 +106,11 @@ impl Drill {
     /// For a first drive that isn't the driver's own, but shows a way to do it.
     pub fn with_first_to_beat(self) -> Drill {
         Drill { keeps_first: true, ..self }
+    }
+
+    /// With so many ticks more after each attempt, for whoever has something to read there.
+    pub fn resting(self, ticks: u32) -> Drill {
+        Drill { rests: ticks, ..self }
     }
 
     /// It goes on from the attempts of another one: the numbers go on, and with `has_result` its last result stays until the
@@ -156,7 +164,7 @@ impl Drill {
         let is_better = self.best.is_none_or(|(number, best)| gives_way(number) || mark.ticks < best.ticks);
         let is_best = end == End::Done && is_better;
         self.last = Outcome { number: self.count, end, mark, against: self.best(), is_best };
-        self.stage = Stage::Over { left: if end == End::Done { DONE } else { FAILED } };
+        self.stage = Stage::Over { left: self.rests + if end == End::Done { DONE } else { FAILED } };
         if is_best {
             self.best = Some((self.count, mark));
         }

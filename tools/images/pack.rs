@@ -68,6 +68,7 @@ fn packed(words: &[String]) -> Result<(), String> {
         "colour" => Images::Colour,
         "normal" => Images::Normal,
         "sheet" => Images::Sheet,
+        "plants" => Images::Plants,
         _ => return Err(format!("there is no kind {kind}")),
     };
     let side: usize = side.parse().map_err(|_| String::from("the side isn't a number"))?;
@@ -76,7 +77,7 @@ fn packed(words: &[String]) -> Result<(), String> {
         let mut image = match kind {
             Images::Colour => surface(layer)?,
             Images::Normal => leanings(&read(layer)?),
-            Images::Sheet | Images::Pools => sheet(&read(layer)?),
+            Images::Sheet | Images::Plants | Images::Pools | Images::Sky => sheet(&read(layer)?),
         };
         if image.side < side || image.side % side != 0 {
             return Err(format!("{layer} is smaller than {side} pixels"));
@@ -98,7 +99,7 @@ fn packed(words: &[String]) -> Result<(), String> {
                 break;
             }
             level = half(&level, kind);
-            if kind == Images::Sheet {
+            if matches!(kind, Images::Sheet | Images::Plants) {
                 keep_cover(&mut level, share);
             }
         }
@@ -230,7 +231,7 @@ fn half(image: &Image, kind: Images) -> Image {
             }
             small
         }
-        Images::Sheet | Images::Pools => {
+        Images::Sheet | Images::Plants | Images::Pools | Images::Sky => {
             // A hole's colour counts next to nothing.
             let weighed = |pixel: &Pixel| {
                 let weight = pixel[3] + 1e-3;

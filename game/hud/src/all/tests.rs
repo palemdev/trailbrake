@@ -7,7 +7,7 @@ use super::gauges::{AMBER, BLUE, DARK, GREEN, INK, QUIET, RED};
 use super::tyre::{grip, Grip};
 use super::practice::{braked_text, lit};
 use super::{Arranged, Layout, Part, Spot, PARTS};
-use super::{Attempt, Banner, BannerKind, Braked, Corner, Parts, Passage, Practice, PracticeStage, Dot, Force, Hud, Lights, Nearby, Race, RaceView, Radar, Rival, Row, Sector, Style, Table, Tag, LAMPS};
+use super::{Attempt, Banner, BannerKind, Braked, Corner, Parts, Passage, Practice, PracticeStage, Quiet, Dot, Force, Hud, Lights, Nearby, Race, RaceView, Radar, Rival, Row, Sector, Style, Table, Tag, LAMPS};
 use super::{lost_text, Sketch, SketchStretch};
 use super::{Sign, DASH_HEIGHT, DASH_WIDTH};
 use canvas::{shape_of, shapes, Cell, Sheet, Size, BAR, DISC, WIDTH};
@@ -2116,8 +2116,61 @@ fn practising(stage: PracticeStage, failure: Option<&'static str>) -> Hud {
         headline: failure.map(|_| String::from("Kanzel, then Heimkehr")),
         words: Some(String::from("Slowest so far, but the quickest at the end: braked 143 m earlier and 27 km/h slower in the corner than in attempt 12. 11 km/h short of the goal")),
         attempts: std::iter::once(last).chain((1..10).rev().map(attempt)).collect(),
+        quiet: None,
     }));
     hud
+}
+
+/// The same for a new player, with these words.
+fn beginning(stage: PracticeStage, title: &str, text: &str) -> Hud {
+    let mut hud = practising(stage, None);
+    let mut practice = hud.practice.clone().unwrap();
+    practice.quiet = Some(Quiet { label: String::from("Köhlerkehre, try 3 of 5"), title: String::from(title), text: String::from(text) });
+    // The part has no list of names without its map.
+    hud.set_practice(Some(practice));
+    hud.set_parts(Parts { has_times: false, has_gap: true, has_map: false, has_speed: true, has_tyres: false, has_table: false });
+    hud
+}
+
+/// A new player sees the words in the middle or nothing, and never what belongs to an exercise at the left. A notice stays
+/// clear of the words.
+#[test]
+fn a_new_player_reads_only_what_helps_now() {
+    let sentence = "Slow enough. Now easier on the throttle as you turn.";
+    for size in usual_windows() {
+        for stage in STAGES {
+            for (title, text) in [("", ""), (sentence, ""), ("Brake where the road turns orange", "Left trigger")] {
+                let mut hud = beginning(stage, title, text);
+                let with = hud.quads(&driving(), Phase::Running, 60.0, size);
+                hud.set_notice(None);
+                let all = hud.quads(&driving(), Phase::Running, 60.0, size);
+                assert!(!with[all.len()..].iter().any(|a| all.iter().any(|b| meet(a, b))), "{size:?} {stage:?} {title}");
+                hud.set_practice(None);
+                let others = hud.quads(&driving(), Phase::Running, 60.0, size);
+                let more = all.len() - others.len();
+                // After an attempt without a sentence, there is nothing.
+                assert_eq!(more > 0, !title.is_empty() || stage != PracticeStage::Over, "{stage:?} {title}");
+                assert!(title.is_empty() || more > title.chars().filter(|letter| *letter != ' ').count());
+            }
+        }
+    }
+}
+
+/// The sentence after an attempt is what a new player learns from, so it is as large as a single word.
+#[test]
+fn a_long_sentence_is_as_large_as_a_short_one() {
+    for size in [(1280, 720), FULL_HD, (3440, 1440)] {
+        let first_letter = |title: &str| {
+            let mut hud = beginning(PracticeStage::Over, title, "");
+            let all = hud.quads(&driving(), Phase::Running, 60.0, size);
+            hud.set_practice(None);
+            let others = hud.quads(&driving(), Phase::Running, 60.0, size);
+            let is_same = |a: &Quad, b: &Quad| (a.x, a.y, a.w, a.h, a.u0, a.v0) == (b.x, b.y, b.w, b.h, b.u0, b.v0);
+            let own: Vec<&Quad> = all.iter().filter(|quad| !others.iter().any(|other| is_same(quad, other))).collect();
+            own[own.len() - title.chars().filter(|letter| *letter != ' ').count()].h
+        };
+        assert_eq!(first_letter("Slow"), first_letter("Slow enough. Now easier on the throttle as you turn."), "{size:?}");
+    }
 }
 
 /// A notice too stays clear of all that belongs to an exercise, and that of the map.

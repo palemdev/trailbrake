@@ -118,6 +118,7 @@ pub fn label(quality: Quality) -> &'static str {
         Quality::Low => "Low",
         Quality::Medium => "Medium",
         Quality::High => "High",
+        Quality::Photo => "Photo",
     }
 }
 

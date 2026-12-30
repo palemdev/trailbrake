@@ -44,13 +44,13 @@ impl Guide {
     }
 
     /// `place` is the car's distance along the track in m, and its speed in m/s. `goal` is the time in s of the lap that the
-    /// player drives against.
-    pub fn dashes(&mut self, amount: Amount, place: (f64, f64), goal: Option<f64>) -> Vec<Dash> {
+    /// player drives against, unless they are to have this `pace`.
+    pub fn dashes(&mut self, amount: Amount, place: (f64, f64), goal: Option<f64>, pace: Option<usize>) -> Vec<Dash> {
         if self.coming.as_ref().is_some_and(|coming| coming.is_done()) {
             self.line = self.coming.take().and_then(|made| made.take().ok()).flatten();
         }
         let Some(line) = self.line.as_ref().filter(|_| amount != Amount::Off) else { return Vec::new() };
-        dashes_of(line, line.pace_for(goal), place, amount)
+        dashes_of(line, pace.unwrap_or_else(|| line.pace_for(goal)), place, amount)
     }
 }
 

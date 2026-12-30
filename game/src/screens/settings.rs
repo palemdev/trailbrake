@@ -1,8 +1,9 @@
 //! What the player can set. The page itself is in the package `settings`, and what follows from a change in `Game::apply`.
 
+use super::first::First;
 use super::{plain, Screen, Step};
 use crate::game::Game;
-use ::settings::{Sheet, GRAPHICS_TEST, HEADSET, MONITORS, SCREEN, WHEEL};
+use ::settings::{leave_out_photo, Sheet, FIRST_DRIVE, GRAPHICS_TEST, HEADSET, MONITORS, SCREEN, WHEEL};
 use menu::{Answer, Page};
 
 pub(super) fn page(sheet: &Sheet, game: &Game) -> Page {
@@ -10,12 +11,18 @@ pub(super) fn page(sheet: &Sheet, game: &Game) -> Page {
     if let Some(item) = page.items.iter_mut().find(|item| item.id == GRAPHICS_TEST) {
         item.why_not = game.why_no_graphics_test().map(String::from);
     }
+    if !game.painter.has_photo {
+        leave_out_photo(&mut page.items);
+    }
     Page { subtitle: game.title(), ..page }
 }
 
 pub(super) fn answer(sheet: &mut Sheet, answer: &Answer, game: &mut Game) -> Step {
     if *answer == Answer::Chosen(WHEEL) {
         return Step::Open(Screen::Wheel);
+    }
+    if *answer == Answer::Chosen(FIRST_DRIVE) {
+        return Step::Open(Screen::First(First::new()));
     }
     if *answer == Answer::Chosen(MONITORS) {
         return Step::Open(Screen::Monitors);

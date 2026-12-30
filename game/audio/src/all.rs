@@ -49,6 +49,15 @@ pub struct Volumes {
     pub around: f64,
 }
 
+/// What a car drives through.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wet {
+    /// The depth of the water on the road, in mm.
+    pub water: f64,
+    /// How hard it rains, from 0 to 1.
+    pub rain: f64,
+}
+
 /// What comes with a snapshot and doesn't glide.
 #[derive(Clone, Copy)]
 struct Moment {
@@ -63,6 +72,7 @@ pub struct Voice {
     rate: f64,
     facts: Facts,
     volumes: Volumes,
+    wet: Wet,
     chance: Chance,
     engine: Engine,
     /// Only of a car that has one.
@@ -95,6 +105,7 @@ impl Voice {
             rate,
             facts,
             volumes: Volumes { engine: 1.0, tyres: 1.0, around: 1.0 },
+            wet: Wet { water: 0.0, rain: 0.0 },
             chance: Chance::new(0x9E37_79B9_7F4A_7C15, rate),
             engine: Engine::new(&facts, rate),
             turbo: facts.has_turbo.then(|| Turbo::new(&facts, rate)),
@@ -117,6 +128,15 @@ impl Voice {
     pub fn set_volumes(&mut self, volumes: Volumes) {
         let safe = |x: f64| math::clamp_finite(x, 0.0, 4.0);
         self.volumes = Volumes { engine: safe(volumes.engine), tyres: safe(volumes.tyres), around: safe(volumes.around) };
+    }
+
+    /// It counts from the next call of `play` on. The world is dry at first. A number that isn't finite counts as 0.
+    pub fn set_wet(&mut self, wet: Wet) {
+        self.wet = Wet { water: math::clamp_finite(wet.water, 0.0, 10.0), rain: math::clamp_finite(wet.rain, 0.0, 1.0) };
+    }
+
+    fn scene(&self, snapshot: &Snapshot) -> Scene {
+        Scene { water: self.wet.water, rain: self.wet.rain, ..Scene::of(snapshot, &self.facts) }
     }
 
     /// Fills `samples` with the sound that comes next, from -1 to 1, for a car that is now as in `snapshot`. `None` fades
@@ -180,7 +200,7 @@ impl Voice {
 
     /// After silence. Nothing glides here from what was before.
     fn begin(&mut self, snapshot: &Snapshot) {
-        let scene = Scene::of(snapshot, &self.facts);
+        let scene = self.scene(snapshot);
         self.from = scene;
         self.to = scene;
         self.round = scene;
@@ -203,7 +223,7 @@ impl Voice {
             }
         }
         self.moment = Some(now);
-        self.to = Scene::of(snapshot, &self.facts).after(&self.from, elapsed);
+        self.to = self.scene(snapshot).after(&self.from, elapsed);
     }
 
     fn next(&mut self) -> f64 {

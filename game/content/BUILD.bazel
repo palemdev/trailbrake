@@ -9,6 +9,7 @@ rattle_library(
         "//game/coach",
         "//game/laps",
         "//game/model",
+        "//game/photo",
         "//game/roadline",
         "//game/scenery",
         "//game/session",

@@ -133,7 +133,7 @@ fn what_hides_the_most_comes_first() {
         place(106, 95.0, false, Draw::LEAVES),
     ]);
     let tall = Kind { meshes: [Some(Mesh(110)); 3], height: 12.0, reach: 3.0 };
-    viewer.set_woods(Woods { kinds: vec![tall], trees: vec![Tree { kind: 0, foot: vec3(70.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }] });
+    viewer.set_woods(Woods { kinds: vec![tall], trees: vec![Tree { kind: 0, foot: vec3(70.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], photo: Default::default() });
     let picture = look(&mut viewer, &at_rest(), FRAME);
     let mut seen: Vec<i32> = picture.draws.iter().map(|draw| draw.mesh.0).filter(|mesh| *mesh >= 100).collect();
     seen.dedup();
@@ -344,6 +344,9 @@ fn goes_by_the_places_of_the_shapes() {
         bonnet_camera: vec3(0.9, 0.0, 0.4),
         steering_wheel: vec3(0.5, -0.3, 0.3),
         steering_axis: axis,
+        rain_light: ZERO,
+        windscreen: 0.0,
+        has_wiper: false,
         display: None,
     };
     let mut viewer = Viewer::new(&car, shapes, WORLD);

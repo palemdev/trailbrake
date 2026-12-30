@@ -454,3 +454,28 @@ fn the_next_one_waits_for_the_attempt() {
     drive(&mut own, 100);
     assert!(own.runner.car == car_file::parse_car(&heavy).unwrap());
 }
+
+/// A new drive that begins elsewhere ends an exercise and has the player's own car, at rest. A reset leads to the usual start.
+#[test]
+fn a_drive_can_begin_elsewhere() {
+    let mut old = stage(ROADSTER);
+    drive(&mut old, BEFORE);
+    let from = spot(&old);
+    drive(&mut old, 3000);
+    let to = spot(&old);
+    pause(&mut old);
+    let heavy = of_mass(1100);
+    let mut new = stage(&heavy);
+    new.shared.orders.lesson = Some(Box::new(find(&old.runner.tape, &from, &to).ok().unwrap()));
+    drive(&mut new, 100);
+    let place = TrackPoint { distance: 40.0, offset: 1.0 };
+    (new.shared.orders.wants_begin, new.shared.orders.begins_at) = (true, Some(place));
+    step(&mut new, RawInput::NONE);
+    let there = new.latest().place.unwrap();
+    assert!((there.distance - 40.0).abs() < 1.0 && (there.offset - 1.0).abs() < 0.5, "{there:?}");
+    assert!(new.latest().body.velocity.length() < 0.5 && new.shared.reading(0).practice == PracticeNow::Off);
+    assert!(new.runner.car == car_file::parse_car(&heavy).unwrap());
+    new.shared.orders.wants_reset = true;
+    step(&mut new, RawInput::NONE);
+    assert!((new.latest().place.unwrap().distance - 40.0).abs() > 5.0);
+}

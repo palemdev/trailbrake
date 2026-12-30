@@ -46,7 +46,7 @@ pub use canvas::{clock, difference, short};
 pub use dash::{Sign, DASH_HEIGHT, DASH_WIDTH};
 pub use places::{Arranged, Layout, Part, Spot, LEAST, MOST, PARTS};
 pub use sketch::{lost_text, Sketch, SketchStretch};
-pub use practice::{Attempt, Braked, Passage, Practice, PracticeStage, MOST_ATTEMPTS};
+pub use practice::{Attempt, Braked, Passage, Practice, PracticeStage, Quiet, MOST_ATTEMPTS};
 pub use race::{Race, Rival, Sector};
 pub use race_view::{Dot, Lights, RaceView, LAMPS};
 pub use radar::{Nearby, Radar};

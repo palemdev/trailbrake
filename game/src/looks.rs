@@ -60,7 +60,7 @@ pub struct View {
     pub has_display: bool,
     /// In place of `Stage::usual`.
     graphics: Option<Graphics>,
-    /// All cars smoke and leave marks, as if their wheels were locked.
+    /// All cars smoke and leave marks, as if their wheels were locked, or spray in the wet.
     has_smoke: bool,
     /// The car has the body for when there is no model.
     is_made_up: bool,
@@ -246,6 +246,17 @@ fn views() -> Vec<View> {
             weather: Weather::Damp,
             ..still("pool")
         },
+        // Behind eleven others at 180 km/h, with their lights and drops that fall, and the own spray in the mirror.
+        View {
+            place: at(60.0, -3.0),
+            camera: Eye::Game(Angle::Cockpit),
+            speed: 50.0,
+            others: &GRID,
+            has_display: true,
+            has_smoke: true,
+            weather: Weather::Rain,
+            ..still("spray")
+        },
         // Too fast for the hairpin, so that the line is orange.
         View { place: at(1965.0, 1.5), camera: Eye::Game(Angle::Cockpit), speed: 58.0, has_line: true, ..still("line") },
         // The stripes and the racing line lie on each other here.
@@ -301,6 +312,13 @@ fn views() -> Vec<View> {
             ..still("night")
         },
     ]
+}
+
+/// Of the first two corners in the quality "photo", if somebody asks for them.
+fn sample() -> Option<Vec<View>> {
+    let point = |[x, y, z]: [f64; 3]| vec3(x, y, z);
+    let view = |place: photo::Place| View { place: at(place.at[0], place.at[1]), speed: place.speed, camera: place.beside.map_or(Eye::Game(Angle::Bonnet), |(eye, target, field)| beside(point(eye), point(target), field)), ..still(place.name) };
+    Some(photo::places()?.map(view).collect())
 }
 
 /// Of any other car than the common one, whose pictures have the track as well: from five sides, against the sky, and from
@@ -387,6 +405,9 @@ fn is_on_the_moewenkai(options: &Options) -> bool {
 
 /// The views of the options' track.
 pub fn views_of(options: &Options) -> Vec<View> {
+    if let Some(all) = sample() {
+        return all;
+    }
     let mut all = views();
     if is_on_the_rabenkamm(options) {
         all.extend(hills());
@@ -399,7 +420,9 @@ pub fn views_of(options: &Options) -> Vec<View> {
 /// Which pictures `--looks` draws of the car with this name, and what their names begin with. Those of the common car are
 /// kept on the first track, and of another track only what it alone has.
 fn pictures_of(options: &Options, stem: &str, common: &str) -> (Vec<View>, String) {
-    if stem != common {
+    if let Some(all) = sample() {
+        (all, String::new())
+    } else if stem != common {
         (views_of_a_car(), format!("{stem}_"))
     } else if is_on_the_rabenkamm(options) {
         let kept = ["straight", "chapel", "weinberg", "rebstock", "hohlweg"];
@@ -436,6 +459,11 @@ pub fn shows() -> Vec<View> {
 /// for the others, as the owner has decided. Only `--measure` draws it.
 pub fn smoke() -> Vec<View> {
     shows().into_iter().filter(|view| view.name == "beside the forest").map(|view| View { name: "forest in smoke", has_smoke: true, ..view }).collect()
+}
+
+/// The dearest spray: the same cars at 180 km/h in the rain. Only `--measure` draws it. `views` has the driver's view of it.
+pub fn spray() -> Vec<View> {
+    smoke().into_iter().map(|view| View { name: "forest in spray", weather: Weather::Rain, ..view }).collect()
 }
 
 /// The driver's view here, alone on the road.

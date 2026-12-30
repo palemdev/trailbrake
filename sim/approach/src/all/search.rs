@@ -12,6 +12,8 @@ use super::{NoWay, Reached, Way, Wish, NEAR};
 
 /// The share of the grip that the driver uses. With all of it, there would be none left to correct anything.
 const SHARE: f64 = 0.97;
+/// With less than this, nobody has tried whether the driver gets round.
+const LEAST_SHARE: f64 = 0.3;
 /// The usual drive before the place, in ticks: the change, and some time to get used to other tyres.
 const BEFORE: usize = 8000;
 /// A state is kept every so many ticks of the usual drive.
@@ -247,6 +249,8 @@ pub struct Near<'a> {
     circuit: &'a Circuit,
     car: &'a Car,
     limits: Limits,
+    /// Of the grip, which the driver uses all the way.
+    share: f64,
     plan: Plan,
     usual: Usual,
 }
@@ -255,10 +259,17 @@ impl<'a> Near<'a> {
     /// Goes for the lap that leads there, which takes most of the time. Of the wish, the place, the tyres and the aids count,
     /// and those of all later wishes have to be the same.
     pub fn new(circuit: &'a Circuit, car: &'a Car, wish: &Wish, is_wanted: impl Fn() -> bool) -> Result<Near<'a>, NoWay> {
+        Near::at_pace(circuit, car, wish, SHARE, is_wanted)
+    }
+
+    /// The same for a driver who uses only this share of the grip, from 0.3 on, also after the place. No more than the usual
+    /// one counts.
+    pub fn at_pace(circuit: &'a Circuit, car: &'a Car, wish: &Wish, share: f64, is_wanted: impl Fn() -> bool) -> Result<Near<'a>, NoWay> {
+        let share = clamp(share, LEAST_SHARE, SHARE);
         let limits = Limits::in_weather(car, circuit.track().weather());
-        let plan = circuit.plan_beside(SHARE, &[]);
+        let plan = circuit.plan_beside(share, &[]);
         let usual = usual(circuit, car, &limits, &plan, wish, &is_wanted)?;
-        Ok(Near { circuit, car, limits, plan, usual })
+        Ok(Near { circuit, car, limits, share, plan, usual })
     }
 
     /// How the driver is at the place when nothing is wished of it.
@@ -276,7 +287,7 @@ impl<'a> Near<'a> {
 
     /// The way to a wish at this place, in some tenths of a second.
     pub fn approach(&self, wish: &Wish, is_wanted: impl Fn() -> bool) -> Result<Way, NoWay> {
-        let Near { circuit, car, limits, plan, usual } = self;
+        let Near { circuit, car, limits, share, plan, usual } = self;
         if !has_room(circuit, limits, wish) {
             return Err(NoWay::NoRoom);
         }
@@ -290,7 +301,7 @@ impl<'a> Near<'a> {
             }
             let times = clamp(math::divide_or(speed.now, usual.speed, 1.0), LEAST_TIMES, MOST_TIMES);
             let change = Change { place: wish.place, usual: usual.speed, beside: offset.now, times };
-            let Ok(way) = drive(circuit, car, &change.plan(circuit, SHARE, plan), wish, usual, false) else {
+            let Ok(way) = drive(circuit, car, &change.plan(circuit, *share, plan), wish, usual, false) else {
                 // It went off, so that was too much.
                 speed.learn(0.1 * wish.speed);
                 offset.now = beside;
@@ -312,6 +323,6 @@ impl<'a> Near<'a> {
         if missed > 1.0 || wish.gear.is_some_and(|gear| gear != reached.gear) {
             return Err(NoWay::Missed(reached));
         }
-        drive(circuit, car, &change.plan(circuit, SHARE, plan), wish, usual, true)
+        drive(circuit, car, &change.plan(circuit, *share, plan), wish, usual, true)
     }
 }

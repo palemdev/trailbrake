@@ -12,11 +12,9 @@ mod monitors;
 mod painter;
 mod picture;
 mod play;
-mod recording;
 mod screens;
 mod sound;
 mod stage;
-mod statistics;
 mod wheel;
 
 // Modules of the packages below, which this program's files know as `crate::files`.
@@ -24,7 +22,7 @@ use content::{angles, bodywork, cars, files, places, racing, starts, tracks, wor
 pub use content::complain;
 use spectator::{cameras, watching};
 use starting::{options, script};
-use telling::{captions, flags, nearby, notice, online, paint, practice, results, servers, standings};
+use telling::{captions, flags, nearby, notice, online, paint, practice, results, servers, standings, statistics};
 
 use bodywork::Models;
 use cars::COMMON;

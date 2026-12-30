@@ -289,7 +289,7 @@ int32_t tb_gfx_images_set(uint32_t kind, uint32_t side, uint32_t layers, const u
     (void)length;
     if (g.has[kind]) { glDeleteTextures(1, &g.images[kind]); g.has[kind] = false; }
     // It is always afternoon in the demo.
-    if (layers == 0 || kind == TB_IMAGES_POOLS) return TB_OK;
+    if (layers == 0 || kind >= TB_IMAGES_POOLS) return TB_OK;
     // Firefox takes no BC5 here, so tools/web/build packs the normals in the same way as the rest.
     const GLenum format = kind == TB_IMAGES_NORMAL ? BPTC : BPTC + 1;
     GLsizei levels = 1;

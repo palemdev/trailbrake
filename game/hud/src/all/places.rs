@@ -181,7 +181,7 @@ impl Hud {
         match part {
             Part::Times => {
                 let practice = self.practice.as_ref().filter(|_| self.race_view.is_none());
-                (laps::WIDTH, practice.map_or(race_view::FULL_HEIGHT, |practice| practice::left_bottom(practice) - MARGIN))
+                (laps::WIDTH, practice.map_or(race_view::FULL_HEIGHT, |practice| (practice::left_bottom(practice) - MARGIN).max(0.0)))
             }
             Part::Table => (laps::WIDTH, self.table.as_ref().map_or(table::FULL_HEIGHT, table::height)),
             Part::Map => self.map.as_ref().map_or((map::WIDTH, map::WIDTH), map::extent),
@@ -298,7 +298,7 @@ impl Hud {
         match part {
             Part::Times => {
                 let has_race = self.race_view.is_some();
-                (self.practice.is_some() && !has_race) || self.parts.has_times && (has_race || self.laps.is_some())
+                (self.practice.as_ref().is_some_and(|practice| practice.quiet.is_none()) && !has_race) || self.parts.has_times && (has_race || self.laps.is_some())
             }
             Part::Table => self.parts.has_table && self.table.is_some(),
             Part::Map => self.parts.has_map && self.map.is_some(),

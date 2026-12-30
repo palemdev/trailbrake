@@ -1,5 +1,5 @@
 use super::super::sheet::{HEADSET, MONITORS, SCREEN};
-use super::super::{change, headset_items, monitor_items, race_items, screen_items, Names, Setting, Settings, Sheet};
+use super::super::{change, headset_items, leave_out_photo, monitor_items, race_items, screen_items, Names, Setting, Settings, Sheet};
 use super::standard;
 use input::{Control, Controls};
 use menu::{Answer, Kind, Page};
@@ -108,9 +108,9 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
         assert!(change(&Answer::Second(item.id), &mut settings) && settings.present() == before.present());
     }
     assert!(!change(&Answer::Back, &mut settings) && !change(&Answer::Chosen(1), &mut settings));
-    // The start screen has those of the car, its livery, the track, the time of day and the weather. Nobody sets whether somebody has
-    // driven.
-    assert!(seen == Setting::ALL.len() - 6);
+    // The start screen has those of the car, its livery, the track, the time of day and the weather. Nobody sets how far the
+    // first drive is, or whether somebody has driven.
+    assert!(seen == Setting::ALL.len() - 7);
     let hours = [(0, 7.0), (1, 12.0), (2, 15.0), (3, 18.0), (4, 19.25), (5, 23.0)];
     assert!(settings.present().hour() == 15.0);
     for (place, hour) in hours {
@@ -281,4 +281,20 @@ fn names_go_by_the_layout() {
     assert!(controls.assign_key(Control::Recover, true, W).is_ok());
     let names = Names::of(&controls, PadKind::Xbox, french);
     assert!(names.keys(Control::Throttle) == "Up arrow" && names.keys(Control::Recover) == "T or Z");
+}
+
+#[test]
+fn only_a_game_with_its_files_offers_photo() {
+    let mut settings = standard();
+    let mut sheet = Sheet::new();
+    sheet.answer(&Answer::Tab(1), &mut settings, false);
+    let offers = |settings: &Settings| {
+        let mut items = page(&sheet, settings).items;
+        leave_out_photo(&mut items);
+        let quality = items.into_iter().find(|item| item.label == "Quality").unwrap();
+        matches!(quality.kind, Kind::Choice { options, .. } if options.iter().any(|name| name == "Photo") && options.len() == 5)
+    };
+    assert!(!offers(&settings));
+    settings.choose(Setting::Quality, 4.0);
+    assert!(offers(&settings));
 }

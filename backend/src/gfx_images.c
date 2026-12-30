@@ -11,6 +11,8 @@ static const VkFormat FORMATS[TB_IMAGE_KINDS] = {
     [TB_IMAGES_NORMAL] = VK_FORMAT_BC5_UNORM_BLOCK,
     [TB_IMAGES_SHEET] = VK_FORMAT_BC7_SRGB_BLOCK,
     [TB_IMAGES_POOLS] = VK_FORMAT_R8_UNORM,
+    [TB_IMAGES_SKY] = VK_FORMAT_BC6H_UFLOAT_BLOCK,
+    [TB_IMAGES_PLANTS] = VK_FORMAT_BC7_SRGB_BLOCK,
 };
 #define BLOCK_BYTES 16u
 #define MAX_LEVELS 13u // of 4096 pixels
@@ -132,8 +134,9 @@ void tb_gfx_images_bind(VkDescriptorSet set) {
     for (uint32_t kind = 0; kind < TB_IMAGE_KINDS; kind++) {
         const TbImage *image = tb_gfx.images[kind].handle ? &tb_gfx.images[kind] : &tb_gfx.no_image;
         // Leaves lean every way and lie behind each other by the dozen, so theirs is the quick one. The pools are soft anyway.
+        const bool is_quick = kind == TB_IMAGES_SHEET || kind == TB_IMAGES_PLANTS || kind == TB_IMAGES_POOLS;
         images[kind] = (VkDescriptorImageInfo){
-            .sampler = kind == TB_IMAGES_SHEET || kind == TB_IMAGES_POOLS ? tb_gfx.image_samplers[TB_QUALITY_LOW] : tb_gfx.image_samplers[tb_gfx.used.quality],
+            .sampler = kind == TB_IMAGES_SKY ? tb_gfx.sky_sampler : tb_gfx.image_samplers[is_quick ? TB_QUALITY_LOW : tb_gfx.used.quality],
             .imageView = image->view,
             .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         };
@@ -150,8 +153,8 @@ void tb_gfx_images_bind(VkDescriptorSet set) {
 }
 
 int32_t tb_gfx_images_init(void) {
-    static const float SHARP[TB_QUALITY_HIGH + 1] = {1, 1, 4, 16}; // for each level of quality
-    for (uint32_t i = TB_QUALITY_LOW; i <= TB_QUALITY_HIGH; i++) {
+    static const float SHARP[TB_QUALITY_PHOTO + 1] = {1, 1, 4, 16, 16}; // for each level of quality
+    for (uint32_t i = TB_QUALITY_LOW; i <= TB_QUALITY_PHOTO; i++) {
         const float most = tb_gfx.packed_images ? tb_gfx.limits.maxSamplerAnisotropy : 1;
         const float samples = SHARP[i] < most ? SHARP[i] : most;
         const VkSamplerCreateInfo sampler = {
@@ -172,6 +175,21 @@ int32_t tb_gfx_images_init(void) {
             return tb_gfx_fail(result, "vkCreateSampler");
         }
     }
+    const VkSamplerCreateInfo sky = {
+        .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+        .magFilter = VK_FILTER_LINEAR,
+        .minFilter = VK_FILTER_LINEAR,
+        .mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR,
+        .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        .maxLod = VK_LOD_CLAMP_NONE,
+    };
+    const VkResult made = vkCreateSampler(tb_gfx.device, &sky, NULL, &tb_gfx.sky_sampler);
+    if (made != VK_SUCCESS) {
+        tb_gfx.sky_sampler = VK_NULL_HANDLE;
+        return tb_gfx_fail(made, "vkCreateSampler");
+    }
     const TbLayers shape = {{1, 1}, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT};
     int32_t code = tb_gfx_layers_create(&shape, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                                         VK_IMAGE_ASPECT_COLOR_BIT, TB_MEMORY_GPU, &tb_gfx.no_image);
@@ -183,7 +201,9 @@ void tb_gfx_images_shutdown(void) {
         tb_gfx_image_destroy(&tb_gfx.images[kind]);
     }
     tb_gfx_image_destroy(&tb_gfx.no_image);
-    for (uint32_t i = 0; i <= TB_QUALITY_HIGH; i++) {
+    vkDestroySampler(tb_gfx.device, tb_gfx.sky_sampler, NULL);
+    tb_gfx.sky_sampler = VK_NULL_HANDLE;
+    for (uint32_t i = 0; i <= TB_QUALITY_PHOTO; i++) {
         vkDestroySampler(tb_gfx.device, tb_gfx.image_samplers[i], NULL);
         tb_gfx.image_samplers[i] = VK_NULL_HANDLE;
     }

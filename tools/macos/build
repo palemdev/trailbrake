@@ -78,6 +78,7 @@ if otool -L "$app/Contents/MacOS/game" "$frameworks"/*.dylib | grep "$brew"; the
     exit 1
 fi
 cp -R content "$out/shaders" "$app/Contents/Resources/"
+tools/photo/files "$app/Contents/Resources/content"
 # A server takes only players with its own version.
 echo "$version" > "$app/Contents/Resources/version"
 sed -e "s/@VERSION@/$version/" -e "s/@NUMBERS@/$(echo "$date" | tr - .)/" -e "s/@SYSTEM@/$MACOSX_DEPLOYMENT_TARGET/" \

@@ -237,6 +237,7 @@ impl Diary {
             own: now.own,
             goal: about.goal_line.clone(),
             attempts: if has_list { self.attempts().take(MOST_ATTEMPTS).collect() } else { Vec::new() },
+            quiet: None,
         }
     }
 }

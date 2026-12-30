@@ -155,30 +155,39 @@ impl Piece {
         Some((last.stretches(borders), self.first.as_ref()?.stretches(borders)))
     }
 
-    pub(super) fn follow(&mut self, now: &ExerciseNow, share: f64) -> Compared {
+    /// The ghost sets off so many ticks before the driver, waits at the start until then, and loses that again until the end.
+    pub(super) fn follow(&mut self, now: &ExerciseNow, share: f64, head_start: f64) -> Compared {
+        let left = if let Stage::LeadIn { left } = now.stage { Some(left as f64) } else { None };
+        let shows_early = left.is_some() && head_start > 0.0;
         // The last result stays in the lead-in, but the ghost to come is chosen already.
-        if matches!(now.stage, Stage::LeadIn { .. }) || now.number == 0 {
+        if !shows_early && (left.is_some() || now.number == 0) {
             self.present = None;
             return Compared { gap: None, against: self.best.as_ref().map(|best| (best.number, best.ticks)), ghost: None };
         }
-        if self.present.as_ref().is_none_or(|present| present.number != now.number) {
+        let number = now.number + u32::from(shows_early);
+        if self.present.as_ref().is_none_or(|present| present.number != number) {
             // The notes can be ahead of the reading.
-            let best = self.best.clone().filter(|best| best.number < now.number);
+            let best = self.best.clone().filter(|best| best.number < number);
             let view = best.as_ref().map(|best| View::new(best.path.clone()));
-            self.present = Some(Present { number: now.number, best, view, gap: None });
+            self.present = Some(Present { number, best, view, gap: None });
         }
         let nothing = Compared { gap: None, against: None, ghost: None };
         let Some(present) = &mut self.present else { return nothing };
         let (Some(best), Some(view)) = (&present.best, &mut present.view) else { return nothing };
+        let ahead = head_start * (1.0 - now.progress / now.length.max(1.0)).clamp(0.0, 1.0);
         present.gap = match now.stage {
-            Stage::Driving { ticks } => gap(&present.gap, &best.pace, ticks, now.progress),
+            Stage::Driving { ticks } => match (present.gap, gap(&present.gap, &best.pace, ticks, now.progress)) {
+                (Some(before), Some(new)) if before.0 == new.0 => Some(before),
+                (_, new) => new.map(|(turn, gap)| (turn, gap + ahead)),
+            },
             // The result says it then.
             _ => None,
         };
         // The picture is between the last two ticks, and so is the ghost. After a fault there are no more ticks.
         let is_stuck = matches!(now.stage, Stage::Over { .. }) && now.last.end == End::Failed(Reason::Fault);
         let share = if is_stuck { 1.0 } else { share };
-        let time = (now.held as f64 - 1.0 + share).max(0.0);
+        let time = left.map_or(now.held as f64 + ahead, |left| head_start - left);
+        let time = (time - 1.0 + share).max(0.0);
         Compared {
             gap: present.gap.map(|gap| gap.1),
             against: Some((best.number, best.ticks)),

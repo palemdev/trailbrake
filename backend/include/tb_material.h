@@ -32,7 +32,9 @@
 #define TB_IMAGES_NORMAL 1 // of the same surfaces
 #define TB_IMAGES_SHEET 2  // of leaves, and whatever else is flat and has holes
 #define TB_IMAGES_POOLS 3  // the light of the lamps beside a track, seen from above
-#define TB_IMAGE_KINDS 4
+#define TB_IMAGES_SKY 4    // a photographed sky, all round, for TB_QUALITY_PHOTO
+#define TB_IMAGES_PLANTS 5 // more sheets, from 128 on, for TB_QUALITY_PHOTO
+#define TB_IMAGE_KINDS 6
 
 // The layers of the first two. A material without one has a plain colour, as all do whose layer isn't there.
 #define TB_LAYER_ASPHALT 0

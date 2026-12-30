@@ -44,7 +44,7 @@ usage: game [OPTION]...
   --demo           one car on one track, as on the website: it begins at once, and there is no start screen. It keeps
                    nothing without --data
   --mute           no sound
-  --quality LEVEL  low, medium or high, for shadows, grain and trees, instead of the player's setting
+  --quality LEVEL  low, medium, high or photo, for shadows, grain and trees, instead of the player's setting
   --scale PERCENT  how large the world is drawn before it fills the image, instead of the player's setting: 50, 60, 70, 80,
                    90 or 100
   --data DIR       the player's folder, for the settings and all else that the game keeps: $XDG_DATA_HOME/trailbrake if
@@ -345,7 +345,7 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
             "--size" => options.size = Some(size(&value)?),
             "--quality" => match Quality::ALL.into_iter().find(|quality| quality.name() == value) {
                 Some(quality) => options.graphics.quality = Some(quality),
-                None => return Err(format!("--quality needs low, medium or high, and not {value}")),
+                None => return Err(format!("--quality needs low, medium, high or photo, and not {value}")),
             },
             "--scale" => match value.parse::<u32>() {
                 Ok(scale) if (50..=100).contains(&scale) && scale % 10 == 0 => options.graphics.scale = Some(scale),

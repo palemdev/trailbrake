@@ -60,7 +60,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use tb_types::{LapTimes, Phase, RawInput, Snapshot, Weather};
+use tb_types::{LapTimes, Phase, RawInput, Snapshot, TrackPoint, Weather};
 use timing::Details;
 use wheel_seat::{Fitting, Line};
 
@@ -504,8 +504,18 @@ impl Session {
     /// A new drive: back to the start, at rest, with laps from none, and with a recording of its own. A car that is to be
     /// changed comes first. A pause stays.
     pub fn begin(&self) {
+        self.begin_somewhere(None);
+    }
+
+    /// The same, but on the road beside this place. Only for a drive alone.
+    pub fn begin_at(&self, place: TrackPoint) {
+        self.begin_somewhere(Some(place));
+    }
+
+    fn begin_somewhere(&self, place: Option<TrackPoint>) {
         let mut held = self.shared.lock().unwrap();
         held.orders.wants_begin = true;
+        held.orders.begins_at = place;
         // It takes the place of an exercise that hasn't begun.
         held.first = Vec::new();
     }

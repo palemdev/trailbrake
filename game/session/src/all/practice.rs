@@ -276,6 +276,10 @@ impl Practice {
         self.follows = follows;
     }
 
+    pub(super) fn rest_for(&mut self, ticks: u32) {
+        self.drill = self.drill.map(|drill| drill.resting(ticks));
+    }
+
     /// The car stands somewhere else, at rest.
     pub(super) fn put(&mut self, notes: &mut Vec<Note>) {
         self.history.ticks = 0;

@@ -71,6 +71,8 @@ step() {
             sim/timing/clock/for_stock.py --check
             # Whether the game cuts the letters of a track's name where they are on the sheet.
             python3 assets/beside/beside.py --check
+            # That the shaders of the demo in a browser, which are made from the game's, still compile.
+            backend/web/shaders.py --check
             # That the comparison of pictures in game/check.sh notices small changes.
             tools/looks --test
             # That tools/full-checks's diff scoping stays conservative.
@@ -85,6 +87,10 @@ step() {
             tools/check_races --test
             # That tools/rbuild's queue fast-lane priority and anti-starvation aging work.
             tools/rbuild --test
+            # That tools/simrun pauses on timing-checks.lock and ignores non-timing GPU locks.
+            tools/simrun --test
+            # That game/check/run.py holds timing-checks.lock on standalone # Alone: checks without self-deadlocking.
+            python3 game/check/run.py --test
             ;;
         # The track file is made from its layout.
         track) tools/track/track.py --check ;;

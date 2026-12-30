@@ -82,8 +82,10 @@ RULES = [
     ("game/input/lab", ANY),
     ("game/audio/lab", ANY),
     ("game/store/lab", ANY),
+    ("game/firstdrive/lab", ANY),
     # Smoke, dust and marks, from what the picture knows of each car.
     ("game/effects", ("types", *LOWEST)),
+    ("game/photo", ("types", *LOWEST)),
     ("game/view", ("game/day", "game/effects", "types", *LOWEST)),
     ("game/session", ("sim", "types", "game/input", "game/wheel", "net")),
     ("game/laps/head", ("game/store", "sim/timing", "types", "text", *LOWEST)),
@@ -109,7 +111,7 @@ RULES = [
     ("game/roadline", ("sim/racecraft", "sim/driver", "sim/track", "sim/car_file", "types", *LOWEST)),
     # What the game reads from files: cars and tracks as the physics, the opponents and the picture want them. Only its
     # tests need the menu.
-    ("game/content", ("game/coach", "game/laps", "game/menu", "game/model", "game/roadline", "game/scenery", "game/session", "game/settings", "game/setups", "game/store", "game/view", "game/weekend", "sim", "types", *LOWEST)),
+    ("game/content", ("game/coach", "game/laps", "game/menu", "game/model", "game/photo", "game/roadline", "game/scenery", "game/session", "game/settings", "game/setups", "game/store", "game/view", "game/weekend", "sim", "types", *LOWEST)),
     # The cameras for who watches a race. Only its tests need a car.
     ("game/spectator", ("game/caption", "game/content", "game/moment", "game/scenery", "game/session", "game/view", "sim/car_file", "sim/sim", "sim/track", *PLAIN)),
     # What drivers and viewers are told, also on a server. It draws nothing: the display and the captions do.
@@ -118,6 +120,10 @@ RULES = [
     ("game/starting", ("game/content", "game/input", "game/session", "game/settings", "sim/track", "types", *LOWEST)),
     # What a race weekend consists of. It hears of the player's laps and says what comes next.
     ("game/weekend", ("game/hud", "game/session", "sim/race", "sim/timing", "types", *LOWEST)),
+    # What a new player drives first, and what they are told. It hears of the attempts and says which start it wants.
+    ("game/firstdrive", ("sim/exercise", "types", *LOWEST)),
+    # Records drives and races into files, beside the car.
+    ("game/recording", ("game/content", "game/laps", "game/session", "sim", "types", *LOWEST)),
     # Which exercise comes next. What it needs of the program, it says itself.
     ("game/training", ("game/coach", "game/content", "game/laps", "game/session", "game/store", "game/telling", "sim", "types", *LOWEST)),
     # What the program's pages need that doesn't know the program: the stack of open ones, and the player for laps.
@@ -150,7 +156,7 @@ OUTSIDE = re.compile(r"\bstd\s*::\s*net\b|\bnet\s*::|\bprocess\s*::\s*(?:\{[^}]*
 CHANGES = re.compile(r"\.(?:delete|rename)\s*\(|\bfs\s*::\s*(?:write|rename|copy|create\w*|hard_link|set_\w+|File|OpenOptions)|\bFile\s*::|\bOpenOptions\b")
 
 # In a crate with this root, any function may read a clock, a file or the net. With `lib.rt` each has to say so.
-MAY_HAVE_RS_ROOT = {"game/content", "game/pages", "game/spectator", "game/starting", "game/telling", "game/training", "spikes/s3/spring_user"}
+MAY_HAVE_RS_ROOT = {"game/content", "game/pages", "game/recording", "game/spectator", "game/starting", "game/telling", "game/training", "spikes/s3/spring_user"}
 # `#[test]`, `#[cfg(test)]` and all other ways to write something for tests alone.
 TEST_CODE = re.compile(r"#!?\[\s*(?:cfg\w*\b[^\]]*\btest\b|test\s*\])|\bcfg!\([^;{]*\btest\b")
 # Of the program in game/src. docs/SPLIT-GAME.md says why.

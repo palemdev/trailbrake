@@ -8,8 +8,8 @@ use math::{UP, Vec3, ZERO};
 use pages::arrange::Desk;
 use session::{OtherCar, Reading};
 use tb_backend::{Backend, Error};
-use tb_types::{Aids, CarInfo, Finish, Headset, Images, LapTimes, Material, Mesh, Phase, Quad, Quality, Shape, Texture, Weather};
-use crate::files::{NewLooks, NewTrack};
+use tb_types::{Aids, CarInfo, Finish, Graphics, Headset, Images, LapTimes, Material, Mesh, Phase, Quad, Quality, Shape, Texture, Weather};
+use crate::files::{NewLooks, NewPlants, NewTrack};
 use scenery::{post_for, ImageFile, Piece, Post, Tree, TreeShape};
 use track::Track;
 use view::{Angle, Dash, Fit, Ghost, Head, Kind, Middle, Monitors, Other, Picture, Placed, Puddle, Shot, Sign, Viewer, Woods, World};
@@ -46,11 +46,16 @@ pub struct Looks {
     has_sheets: bool,
     /// Empty if trees are plain.
     kinds: Vec<Kind>,
+    photo: Option<(Vec<Kind>, NewPlants)>,
 }
 
 impl Looks {
     pub fn has_woods(&self) -> bool {
         !self.kinds.is_empty()
+    }
+
+    pub fn has_photo(&self) -> bool {
+        self.photo.is_some()
     }
 }
 
@@ -114,6 +119,8 @@ pub struct Painter {
     pub watched: Option<&'static str>,
     /// That the graphics card draws with.
     pub quality: Quality,
+    /// This copy of the game has the files for the quality "photo", whatever the track.
+    pub has_photo: bool,
     /// For viewers of a race.
     captions: Captions,
     /// What the cars of the opponents are, unless they are like the session's.
@@ -122,7 +129,7 @@ pub struct Painter {
     effects: Effects,
     /// The same of another drive, which `guest` shows.
     guest_effects: Effects,
-    /// For pictures without a drive: all cars look as if their wheels had been locked for a while.
+    /// For pictures without a drive: all cars look as if they had locked their wheels for a while, or had come fast in the wet.
     is_braking: bool,
     /// What it shows of the air.
     pub air: view::Air,
@@ -187,6 +194,7 @@ impl Painter {
             shown: ("none", "none", true),
             watched: None,
             quality: Quality::Medium,
+            has_photo: false,
             captions: Captions::new(letters),
             rivals_info: None,
             effects: Effects::new(),
@@ -222,6 +230,12 @@ impl Painter {
         Ok(())
     }
 
+    /// What the graphics card can draw with of what the player or an option asks for. Without its files, the quality "photo"
+    /// has a white road.
+    pub fn graphics(&self, asked: Graphics) -> Graphics {
+        if self.has_photo || asked.quality != Some(Quality::Photo) { asked } else { Graphics { quality: Some(Quality::High), ..asked } }
+    }
+
     /// The texture of `canvas::letters()`.
     pub fn letters(&self) -> Texture {
         self.letters
@@ -249,6 +263,11 @@ impl Painter {
         self.brake(false);
         self.outline = outline;
         self.own.set_up(&self.scenery, &self.woods, &self.outline);
+    }
+
+    /// What this car drives through, for its sound.
+    pub fn wet_at(&self, car: &tb_types::Snapshot) -> audio::Wet {
+        audio::Wet { water: view::water_under(self.weather, &self.puddles.1, car), rain: if self.weather == Weather::Rain { 1.0 } else { 0.0 } }
     }
 
     /// Takes all smoke and marks away. If the wheels `are_locked`, all cars look from now on as if they had been for a while.
@@ -402,7 +421,9 @@ impl Painter {
         // The camera's springs stop with the car. They would swing on in the still picture, and lag after the pause.
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
         if self.puddles.0 != self.weather {
-            self.puddles = (self.weather, self.track.as_ref().map_or(Vec::new(), |track| puddles_of(track, self.weather)));
+            self.effects.clear();
+            self.guest_effects.clear();
+            self.puddles = (self.weather, self.track.as_ref().map_or(Vec::new(), |track| content::puddles::of(track, self.weather)));
         }
         let is_guest = self.guest.is_some();
         let look = self.guest.as_mut().unwrap_or(&mut self.own);
@@ -428,16 +449,14 @@ impl Painter {
         let info = look.viewer.car().clone();
         // Another drive's others are like its car.
         let rivals = self.rivals_info.as_ref().filter(|_| !is_guest).unwrap_or(&info);
-        let own = Driven { number: seen.followed.unwrap_or(OWN), car: &info, latest, is_solid: is_there };
-        let others = seen.others.iter().map(|car| Driven { number: car.number, car: rivals, latest: &car.latest, is_solid: car.solid >= 1.0 });
+        let depth_at = |car: &tb_types::Snapshot| view::water_under(self.weather, &self.puddles.1, car);
+        let own = Driven { number: seen.followed.unwrap_or(OWN), car: &info, latest, is_solid: is_there, water: depth_at(latest) };
+        let others = seen.others.iter().map(|car| Driven { number: car.number, car: rivals, latest: &car.latest, is_solid: car.solid >= 1.0, water: depth_at(&car.latest) });
         let effects = if is_guest { &mut self.guest_effects } else { &mut self.effects };
-        if self.weather.is_wet() {
-            // Water cools the tyres, and washes the rubber away.
-            effects.clear();
-        } else if !self.is_braking {
+        if !self.is_braking {
             effects.go_on(std::iter::once(own).chain(others));
         } else if effects.is_new() {
-            *effects = Effects::as_if_braking(&info, latest, seen.others.iter().map(|car| (car.number, &car.latest)));
+            *effects = Effects::as_if_driven(self.weather.water(), &info, latest, seen.others.iter().map(|car| (car.number, &car.latest)));
         }
         look.viewer.set_effects(effects);
         let (paint, livery) = seen.paints.shown(seen.followed);
@@ -485,10 +504,15 @@ impl Painter {
             Some(Sign { mesh: *self.signs.get(shape)?, x, y, width, height, colour })
         };
         look.viewer.set_dash(dash.iter().filter_map(sign).collect(), [DASH_WIDTH, DASH_HEIGHT]);
-        let picture = match &self.track {
+        let mut picture = match &self.track {
             Some(track) => look.viewer.look_on(track, previous, latest, *share, camera_time, size),
             None => look.viewer.look(previous, latest, *share, camera_time, size),
         };
+        if photo::has_light(self.quality, self.hour, view::AFTERNOON, self.weather) {
+            for camera in [&mut picture.camera, &mut picture.mirror.camera] {
+                camera.light = photo::light(camera.light);
+            }
+        }
         let eye = look.viewer.eye().unwrap_or(ZERO);
         // On the pane before the driver's eyes, a name wouldn't be where the car is.
         let is_around = picture.headset.is_there() && picture.headset.flags & Headset::HAS_WORLD == 0;
@@ -593,25 +617,6 @@ impl Look {
     }
 }
 
-/// Where the picture of the road has the water that the wheels feel there.
-fn puddles_of(track: &Track, weather: Weather) -> Vec<Puddle> {
-    let whole = track.info().length;
-    let mut all = Vec::new();
-    for pool in track.parts().wetness.pools_in(weather) {
-        let half = 0.5 * pool.range.reach;
-        let at = (pool.range.from + half).rem_euclid(whole);
-        let centre = track.centre(at);
-        let middle = centre.position + centre.left * pool.offset;
-        // One on the line goes on where the distances begin anew.
-        for place in [at - whole, at, at + whole] {
-            if place > -half && place < whole + half {
-                all.push(Puddle { middle, on_road: [place, pool.offset, half, 0.5 * pool.width], depth: pool.depth });
-            }
-        }
-    }
-    all
-}
-
 pub fn turn_to(viewer: &mut Viewer, angle: Angle) {
     for _ in 0..ANGLES.len() {
         if viewer.angle() == angle {
@@ -644,13 +649,22 @@ pub fn discard_track(backend: &mut Backend, scenery: &[Placed]) -> Result<(), St
 /// The world's images and the shapes of trees, with the number of their vertices. Where the graphics card can't take the
 /// images, it goes on without.
 pub fn upload_looks(backend: &mut Backend, looks: NewLooks) -> Result<(Looks, usize), String> {
-    let NewLooks { images, shapes } = looks;
-    let has_sheets = upload_images(backend, images)?;
+    let NewLooks { images, shapes, photo } = looks;
+    let there = upload_images(backend, images)?;
+    let has_sheets = there.sheets;
     let (kinds, vertices) = match shapes {
         Some(shapes) if has_sheets => upload_kinds(backend, &shapes)?,
         _ => (Vec::new(), 0),
     };
-    Ok((Looks { has_sheets, kinds }, vertices))
+    // Whoever plays with another quality doesn't need them, so that they are missing is no reason to end.
+    let photo = photo.filter(|_| there.sky && there.plants).and_then(|new| match upload_kinds(backend, &new.shapes) {
+        Ok((kinds, _)) => Some((kinds, new)),
+        Err(message) => {
+            complain(&format!("the quality photo isn't there: {message}"));
+            None
+        }
+    });
+    Ok((Looks { has_sheets, kinds, photo }, vertices))
 }
 
 /// The light of the lamps beside the track, in place of the last one's. Where the graphics card can't take it, they light nothing.
@@ -682,32 +696,58 @@ pub fn plant(looks: &Looks, track: &NewTrack, trees: Vec<Tree>, pieces: &mut Vec
         let Tree { kind, foot, turn, size, tint } = tree;
         view::Tree { kind, foot, turn, size, tint }
     });
-    Woods { kinds: looks.kinds.clone(), trees: trees.collect() }
+    let mut woods = Woods { kinds: looks.kinds.clone(), trees: trees.collect(), photo: Default::default() };
+    if let Some((kinds, new)) = looks.photo.as_ref().filter(|(_, new)| new.are_for(track)) {
+        woods.add_photo(kinds, &new.trees, new.are_all);
+    }
+    woods
 }
 
-/// Whether the graphics card has the sheets now.
-fn upload_images(backend: &mut Backend, images: Vec<ImageFile>) -> Result<bool, String> {
-    let mut has_sheets = false;
+/// Which images the graphics card has now.
+#[derive(Default)]
+struct There {
+    sheets: bool,
+    sky: bool,
+    plants: bool,
+}
+
+fn upload_images(backend: &mut Backend, images: Vec<ImageFile>) -> Result<There, String> {
+    let mut there = There::default();
     for file in &images {
         match backend.set_images(file.kind, file.side, file.layers, file.blocks()) {
-            Ok(()) => has_sheets |= file.kind == Images::Sheet && file.layers == scenery::SHEETS,
+            Ok(()) => match file.kind {
+                Images::Sheet => there.sheets |= file.layers == scenery::SHEETS,
+                Images::Sky => there.sky = true,
+                Images::Plants => there.plants = true,
+                _ => {}
+            },
             Err(error @ (Error::Limit | Error::Graphics)) => {
-                complain(&format!("the graphics card doesn't take the images, so surfaces are plain: {error:?}"));
+                let without = if matches!(file.kind, Images::Sky | Images::Plants) { "the quality photo isn't there" } else { "surfaces are plain" };
+                complain(&format!("the graphics card doesn't take the images, so {without}: {error:?}"));
             }
             Err(error) => return Err(graphics(error)),
         }
     }
-    Ok(has_sheets)
+    Ok(there)
 }
 
+/// All of them or none.
 fn upload_kinds(backend: &mut Backend, shapes: &[TreeShape]) -> Result<(Vec<Kind>, usize), String> {
-    let mut kinds = Vec::new();
+    let mut kinds: Vec<Kind> = Vec::new();
     let mut vertices = 0;
     for kind in shapes {
         let mut meshes = [None; view::DISTANCES];
-        for (mesh, shape) in meshes.iter_mut().zip(&kind.shapes) {
+        for (i, shape) in kind.shapes.iter().enumerate() {
             if !shape.indices.is_empty() {
-                *mesh = Some(upload(backend, shape)?);
+                meshes[i] = match upload(backend, shape) {
+                    Ok(mesh) => Some(mesh),
+                    Err(message) => {
+                        for made in kinds.iter().flat_map(|kind| kind.meshes).chain(meshes).flatten() {
+                            backend.destroy_mesh(made).map_err(graphics)?;
+                        }
+                        return Err(message);
+                    }
+                };
                 vertices += shape.vertices.len();
             }
         }

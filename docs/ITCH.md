@@ -34,7 +34,7 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
 ## Each release
 
 1. The agent writes a section at the top of [NEWS.md](NEWS.md), for the players, and merges it.
-2. The agent runs `game/check.sh --release` on that commit of `main`, since `tools/publish` runs only `ci.sh`. Then it says which commit it would release, and shows the owner that section.
+2. The agent runs `game/check.sh --release` on that commit of `main`, since `tools/publish` runs `ci.sh` at most. Then it says which commit it would release, and shows the owner that section.
 3. The owner gives the go-ahead, for the release and the post.
 4. The agent runs this in a clean checkout of that commit:
 
@@ -42,7 +42,15 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
    tools/publish --approved COMMIT
    ```
 
-It runs all tests, builds the downloads of the game and of the server, uploads them, and posts the section to Discord. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if strangers can't download from the page. `tools/publish --local` only makes the zip files in `target/release`.
+It runs `ci.sh`, unless that has passed already, builds the downloads of the game and of the server, uploads them, and posts the section to Discord. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if strangers can't download from the page. `tools/publish --local` only makes the zip files in `target/release`.
+
+**`ci.sh` is skipped** only if all of this holds, and `tools/publish` says in one line that it skips it, or why it runs:
+
+- A commit passed the whole `ci.sh` on this PC. Each whole run writes that down itself, also in `tools/merge`. A run with a smaller scope, with single steps, that failed or was stopped, or with uncommitted changes doesn't count, and neither does one during which the checkout changed.
+- Everything that differs between that commit and the one to release is documents that no program reads, as `tools/full-checks` decides it. One merge with a smaller scope in between, such as one of the game's screens, and it runs.
+- The PC is as it was: the computer, kernel, graphics driver and system packages, the toolchains of Rattle and for Windows, Proton, the files of the quality "Photo", and variables that builds and tests read.
+
+`tools/ci_passed check` says it without publishing anything. The records are in `~/.cache/trailbrake/ci-passes`. To have `ci.sh` run in any case, delete that folder.
 
 It also stops if the files of the quality "Photo" aren't on the PC, which aren't in the repository: `tools/photo/files --check` says which. They are in `~/.cache/trailbrake/photo-files`, and a Mac needs a copy of that folder.
 

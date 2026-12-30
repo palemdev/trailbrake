@@ -9,7 +9,7 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt, gaussian_filter
 from scipy.spatial import cKDTree
 
-from lib.files import Wrong
+from lib.files import REPLACED, Wrong
 from lib.shapes import dice
 
 CELL = 2.0  # of the grid on which the land is judged
@@ -33,7 +33,8 @@ class Land:
         self.kinds_of_land = read("land_kinds.bin", "u1", 1)[:, 0]
         self.things = read("things.bin", "<f4", 3).astype(float)
         self.upright = read("upright.bin", "<f4", 8).astype(float)
-        self.upright_parts = read("upright_parts.bin", "u1", 1)[:, 0]
+        self.upright_parts = read("upright_parts.bin", "<u2", 1)[:, 0]
+        self.olds = [line.split("\t") for line in (Path(export) / "old.txt").read_text().splitlines()]
         # By name, the feet of things that a kit's may stand in for.
         self.own = {name: np.array(at, float).reshape(-1, 3) for name, *at in (line.split() for line in (Path(export) / "own.txt").read_text().splitlines())}
         self.trees = np.loadtxt(Path(export) / "trees.txt", ndmin=2).reshape(-1, 6)
@@ -124,6 +125,30 @@ class Land:
     def without(self, parts):
         """What the kits bring anew no longer counts as a building: a sum as in plants.places. `upright` still has it for the kits."""
         self.buildings = self.upright[self.upright_parts & parts == 0]
+
+    def old(self, name):
+        """The track's own things of a sort that kits may replace, or its "houses": a record array with
+
+        kind    such as "window", "door" or "street lamp", and for houses their style, such as "town" or "timbered"
+        foot    x, y, z of the middle of its lower edge at its front. For boats their middle, at the water
+        out     x, y of the way that it looks
+        turn    in rad for `rows`, so that a shape's front looks that way. A boat's bow is along its x
+        size    how wide, high and deep it is
+        colour  of a window's shutters, or of the thing itself, or nan
+        house   the number of its house, which is `house` of land.old("houses") too, or -1
+        side    which side of that house: 0 the front, 1 the right as seen from the street, 2 the back, 3 the left
+        """
+        part = 0 if name == "houses" else REPLACED[name]
+        mine = [row for row in self.olds if int(row[0]) == part]
+        found = np.zeros(len(mine), [("kind", "U24"), ("foot", float, 3), ("out", float, 2), ("turn", float), ("size", float, 3), ("colour", float, 3), ("house", int), ("side", int)])
+        if mine:
+            numbers = np.array([row[2:] for row in mine], float)
+            found["kind"] = [row[1] for row in mine]
+            found["foot"], found["out"], found["size"], found["colour"] = numbers[:, :3], numbers[:, 3:5], numbers[:, 5:8], numbers[:, 8:11]
+            found["house"], found["side"] = numbers[:, 11], numbers[:, 12]
+            x, y = found["out"].T
+            found["turn"] = np.arctan2(y, x) if name == "boats" else np.arctan2(x, -y)
+        return found.view(np.recarray)
 
     def exactly_past_walls(self, xy):
         """Between the places each 10 cm, the wall goes straight from one to the next."""

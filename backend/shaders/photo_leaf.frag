@@ -9,7 +9,8 @@ layout(location = 1) flat in uint sheet;
 
 void main() {
     float solid = sheet < PLANTS ? texture(sheets, vec3(on_sheet, sheet)).a : texture(plants, vec3(on_sheet, sheet - PLANTS)).a;
-    if (solid < 0.5 && !is_surface(sheet)) {
+    // Where the walls have no scans, as on the first track, things on the ground's sheets keep the shadows that they had.
+    if (solid < 0.5 && !(frame.place.w > 0.0 && is_surface(sheet))) {
         discard;
     }
 }

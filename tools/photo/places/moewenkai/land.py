@@ -7,7 +7,7 @@ SURFACES = True
 # The ground's sheets 8 to 11: large cobbles, the floor below trees, small cobbles, and sand.
 GROUND = ("cobblestone_05", "forest_floor", "cobblestone_square", "damp_beach_sand")
 # What the kits bring anew. Each goes from the track's own scene as soon as something of it is placed.
-REPLACES = ("people", "rails", "tyres", "fences", "stands")
+REPLACES = ("people", "rails", "tyres", "fences", "stands", "windows", "shops", "street", "boats", "yards", "beach", "gardens")
 
 
 def plan(land):

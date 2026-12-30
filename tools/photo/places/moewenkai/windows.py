@@ -5,6 +5,7 @@
 import numpy as np
 
 KITS = ("windows",)
+STANDS_IN = {"windows/*": "windows"}
 
 # How wide and high the kit's windows are, and from one row to the next.
 SIZES = {"town": (1.00, 1.45, 3.0, 4), "side": (0.84, 1.25, 3.0, 4), "back": (0.92, 1.30, 3.0, 4), "city": (1.12, 2.15, 3.5, 4), "cityside": (1.00, 1.80, 3.5, 4),

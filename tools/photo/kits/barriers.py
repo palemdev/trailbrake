@@ -161,6 +161,12 @@ def make(k):
         wide = count + 1
         t = [w for a in range(len(rings) - 1) for j in range(count) for w in ([a * wide + j, a * wide + j + 1, (a + 1) * wide + j + 1], [a * wide + j, (a + 1) * wide + j + 1, (a + 1) * wide + j])]
         out = [shape(p, uv, (0, 0, 1), 0.9, colour, sheet, 1, t)]
+        if level < 2:
+            # Its inside, down to the dark.
+            p = np.vstack([np.column_stack([middle + ring * 0.58 * RADIUS, np.full(count + 1, z + up)]) for up in (0.0, -0.055)])
+            n = np.vstack([np.column_stack([-ring, np.zeros(count + 1)])] * 2)
+            t = [w for j in range(count) for w in ([j, wide + j + 1, j + 1], [j, wide + j, wide + j + 1])]
+            out.append(shape(p, np.full((len(p), 2), 0.5), n, np.repeat([[0.5], [0.2]], count + 1, 0), of_rubber, rubber, 1, t))
         hole = np.column_stack([middle + ring[:-1] * 0.585 * RADIUS, np.full(count, z - (0.05 if level < 2 else 0.0))])
         out.append(shape(hole, np.full((count, 2), 0.5), (0, 0, 1), 0.2, of_rubber, rubber, 1, [[0, j, j + 1] for j in range(1, count - 1)]))
         return out
@@ -310,10 +316,9 @@ def lay(land, doors=(), boards=()):
         for line in stretches(land, side, 2):
             out += tyre_wall(land, line, boards)
         for line in stretches(land, side, 1):
-            # One plate at each end, a hand's width from it.
-            for a, b, way in ((line[0], *point_after(line, 0.17)), (line[-1], *point_after(line[::-1], 0.17))):
-                along = way if a is line[0] else -way
-                out.append(row(land, "plate", b, land.height(b)[0], along))
+            # One plate at each end, flush with it.
+            for (at, way), turn in ((point_after(line, 0.145), 1), (point_after(line[::-1], 0.145), -1)):
+                out.append(row(land, "plate", at, land.height(at)[0], turn * way))
     for d, side in doors:
         foot, way, _ = land.beside(d, side, FROM_FACE - 0.035)
         out.append(row(land, "door", foot, land.height(land.beside(d, side, 0)[0])[0] + WALL, way))

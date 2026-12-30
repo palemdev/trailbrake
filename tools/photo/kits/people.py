@@ -1322,7 +1322,11 @@ def watchers(land, names, stretches):
             back = near + (far - near) * rng.random() ** 1.6
             if begin <= d <= end and all((d - x) ** 2 + (back - y) ** 2 > 0.36 for x, y in taken):
                 taken.append((d, back))
-        out += [stand(land, names[int(rng.integers(len(names)))], int(d), side, back, rng.normal(0, 20), d % 1 * side) for d, back in taken]
+        # Dealt along the wall like cards, so that nobody is there again before all others were.
+        deck = []
+        for d, back in sorted(taken):
+            deck = deck or list(rng.permutation(names))
+            out.append(stand(land, str(deck.pop()), int(d), side, back, rng.normal(0, 20), d % 1 * side))
     return has_room(land, np.concatenate(out))
 
 

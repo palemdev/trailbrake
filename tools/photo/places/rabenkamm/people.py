@@ -12,7 +12,8 @@ TEAMS = [("mechanic_hips", 4640, 1, 1.0, 12), ("mechanic_crossed", 4641, 1, 1.1,
 
 
 def place(land):
-    crowd = [in_stand(land, "start", 4464.7, land.length - 4464.7 + 112, -1, 21), in_stand(land, "talsohle", 2124.5, 161.3, -1, 22), in_stand(land, "kessel", 3889.6, 101.4, 1, 38)]
+    # Two stands at the start line, 5.5 m apart, as the game has them.
+    crowd = [in_stand(land, "start", 4464.7, 328, -1, 21), in_stand(land, "start", 0, 112, -1, 21), in_stand(land, "talsohle", 2124.5, 161.3, -1, 22), in_stand(land, "kessel", 3889.6, 101.4, 1, 38)]
     # From, to, side, m behind the wall, and how many.
     some = watchers(land, WATCHERS, [(126, 188, -1, 1.0, 5.0, 26), (1215, 1262, -1, 1.2, 5.0, 16), (1276, 1390, -1, 1.2, 6.0, 26), (930, 1080, 1, 1.2, 5.0, 14), (2622, 2720, -1, 1.2, 5.0, 16), (4060, 4115, -1, 1.2, 5.0, 12)])
     return crowd + at_posts(land, ("marshal_bottle", "marshal_radio", "marshal_waits")) + one_by_one(land, PHOTOGRAPHERS + TEAMS) + [land.fitting(some)]

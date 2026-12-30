@@ -1,6 +1,7 @@
 //! What stands along a street in a row and is no house: a shipyard's halls, containers, tanks, beach huts, the wall of the
 //! old town, and gardens with a fence.
 
+use super::Part;
 use super::build::Builder;
 use super::facade::{FLOWERS, pick};
 use super::harbour::BOXES;
@@ -48,6 +49,7 @@ pub(super) fn works(body: &Body, dice: &impl Fn(u64) -> f64, walls: &mut Builder
     let gate = (dice(21) * bays as f64) as usize;
     let paint = Finish::new(Material::Steel, pick(&[[0.50, 0.30, 0.04], [0.12, 0.25, 0.38], [0.36, 0.07, 0.045], [0.20, 0.23, 0.24]], dice(20))).scanned(STEEL_CHIPPED);
     for wall in [FRONT, BACK] {
+        let place = |across: f64, up: f64, out: f64| body.on(wall, across, up, out);
         for i in 0..bays + 1 {
             let across = ((i as f64 / bays as f64) * 2.0 - 1.0) * (half - 0.3);
             body.sheet(wall, [across - 0.3, -body.down, across + 0.3, high], 0.12, coat.times(0.7), details);
@@ -56,31 +58,36 @@ pub(super) fn works(body: &Body, dice: &impl Fn(u64) -> f64, walls: &mut Builder
             let across = (i as f64 + 0.5 - 0.5 * bays as f64) * gap;
             if i == gate || (bays > 4 && i == (gate + 3) % bays) {
                 let wide = 0.5 * gap - 0.7;
-                body.sheet(wall, [across - wide, 0.0, across + wide, 5.0], 0.06, paint, details);
-                for line in 1..6 {
-                    let up = 0.85 * line as f64;
-                    body.sheet(wall, [across - wide, up, across + wide, up + 0.06], 0.08, paint.times(0.5), details);
-                }
-                // A door for people in the gate.
-                body.sheet(wall, [across - 0.5, 0.0, across + 0.5, 2.1], 0.09, DARK, details);
+                details.on_wall((Part::WINDOWS, "gate"), &place, [across, 0.0], [2.0 * wide, 5.0, 0.09], Some(paint.colour), |details| {
+                    body.sheet(wall, [across - wide, 0.0, across + wide, 5.0], 0.06, paint, details);
+                    for line in 1..6 {
+                        let up = 0.85 * line as f64;
+                        body.sheet(wall, [across - wide, up, across + wide, up + 0.06], 0.08, paint.times(0.5), details);
+                    }
+                    // A door for people in the gate.
+                    body.sheet(wall, [across - 0.5, 0.0, across + 0.5, 2.1], 0.09, DARK, details);
+                });
             } else {
                 let wide = 0.5 * gap - 0.9;
-                body.sheet(wall, [across - wide, 1.6, across + wide, high - 0.9], 0.05, PANE, details);
-                for line in 0..5 {
-                    let at = across - wide + 2.0 * wide * line as f64 / 4.0;
-                    body.sheet(wall, [at - 0.05, 1.6, at + 0.05, high - 0.9], 0.07, DARK, details);
-                }
-                for line in 0..4 {
-                    let up = blend(1.6, high - 0.9, line as f64 / 3.0);
-                    body.sheet(wall, [across - wide, up - 0.05, across + wide, up + 0.05], 0.07, DARK, details);
-                }
+                details.on_wall((Part::WINDOWS, "window"), &place, [across, 1.6], [2.0 * wide, high - 2.5, 0.07], None, |details| {
+                    body.sheet(wall, [across - wide, 1.6, across + wide, high - 0.9], 0.05, PANE, details);
+                    for line in 0..5 {
+                        let at = across - wide + 2.0 * wide * line as f64 / 4.0;
+                        body.sheet(wall, [at - 0.05, 1.6, at + 0.05, high - 0.9], 0.07, DARK, details);
+                    }
+                    for line in 0..4 {
+                        let up = blend(1.6, high - 0.9, line as f64 / 3.0);
+                        body.sheet(wall, [across - wide, up - 0.05, across + wide, up + 0.05], 0.07, DARK, details);
+                    }
+                });
             }
         }
     }
     for (wall, free) in [(LEFT, body.free[0]), (RIGHT, body.free[1])] {
         if free < high - 2.0 {
             let half = body.half_of(wall);
-            body.sheet(wall, [-half + 1.0, high - 2.3, half - 1.0, high - 0.8], 0.05, PANE, details);
+            let place = |across: f64, up: f64, out: f64| body.on(wall, across, up, out);
+            details.on_wall((Part::WINDOWS, "window"), &place, [0.0, high - 2.3], [2.0 * half - 2.0, 1.5, 0.05], None, |details| body.sheet(wall, [-half + 1.0, high - 2.3, half - 1.0, high - 0.8], 0.05, PANE, details));
         }
     }
     if dice(63) < 0.4 {
@@ -108,7 +115,8 @@ pub(super) fn containers(body: &Body, floors: usize, dice: &impl Fn(u64) -> f64,
             let finish = Finish::new(Material::Steel, colour).scanned(CONTAINER).times(0.8 + 0.4 * pick(60));
             let (across, up) = (0.35 * (pick(120) - 0.5), 0.08 + BOX * level as f64);
             let site = body.site.moved(-back, across, up);
-            site.block(walls, [0.0; 3], 2.44, 12.15, BOX - 0.04, finish);
+            walls.as_part(Part::CONTAINERS, |walls| site.block(walls, [0.0; 3], 2.44, 12.15, BOX - 0.04, finish));
+            details.note((Part::CONTAINERS, "container"), site.at(1.22, 0.0, 0.0), site.ahead, [12.15, BOX - 0.04, 2.44], Some(finish.colour));
             // Ribs, the frame, and a sign at one end.
             let front = Body::new(site.moved(1.22, 0.0, 0.0), 6.07, 2.44, BOX, 0.0);
             for i in 0..10 {
@@ -170,6 +178,7 @@ pub(super) fn huts(body: &Body, dice: &impl Fn(u64) -> f64, walls: &mut Builder,
     let wood = Finish::new(Material::Plain, [0.30, 0.22, 0.145]).scanned(PLANKS_GREY);
     body.walls(0.3, wood, walls);
     body.flat_roof(0.3, wood, walls);
+    walls.note((Part::HUTS, "deck"), body.site.foot, body.site.ahead, [2.0 * body.half, 0.3, body.depth], Some(wood.colour));
     let mut last = COATS.len();
     for i in 0..count as usize {
         let mut number = ((dice(70 + i as u64) * COATS.len() as f64) as usize).min(COATS.len() - 1);
@@ -182,6 +191,7 @@ pub(super) fn huts(body: &Body, dice: &impl Fn(u64) -> f64, walls: &mut Builder,
         let (half, high, top) = (1.1, 2.3, 3.2);
         let hut = Body::new(body.site.moved(-1.4, across, 0.3), half, (body.depth - 2.0).min(2.8), high, 0.0);
         hut.walls(high, coat, walls);
+        walls.note((Part::HUTS, "hut"), hut.site.foot, hut.site.ahead, [2.0 * half, top, hut.depth], Some(coat.colour));
         walls.face(&[hut.at(-half, high, 0.0), hut.at(half, high, 0.0), hut.at(0.0, top, 0.0)], coat);
         walls.face(&[hut.at(half, high, hut.depth), hut.at(-half, high, hut.depth), hut.at(0.0, top, hut.depth)], coat);
         let (near, far, low) = (-0.45, hut.depth + 0.15, high - 0.16);
@@ -259,21 +269,25 @@ pub(super) fn crown(site: &super::site::Site, radius: f64, count: usize, builder
 
 /// A lawn behind a fence, with beds of flowers. Its trees are from `town::park_trees`.
 pub(super) fn garden(body: &Body, taste: &Taste, dice: &impl Fn(u64) -> f64, walls: &mut Builder, details: &mut Builder) {
-    let (half, depth) = (body.half, body.depth);
+    let (half, depth, out) = (body.half, body.depth, body.site.ahead);
     let stone = Finish::new(Material::Concrete, [0.42, 0.40, 0.36]).scanned(STONE_DRESSED);
     body.walls(0.12, stone, walls);
     body.flat_roof(0.12, LAWN.times(0.9 + 0.2 * dice(10)), details);
     match taste.fence {
         Fence::Iron => {
             // On a low wall, between posts of stone.
-            body.site.block(walls, [-0.25, 0.0, -body.down], 0.4, 2.0 * half, body.down + 0.65, stone);
-            let posts = (half / 2.2).round().max(1.0);
-            for i in 0..posts as usize {
-                let across = (i as f64 + 0.5 - 0.5 * posts) * 2.0 * half / posts;
-                body.site.block(walls, [-0.25, across, 0.6], 0.55, 0.55, 1.7, stone.times(1.05));
-                body.site.block(walls, [-0.25, across, 2.3], 0.72, 0.72, 0.16, stone.times(1.2));
-            }
-            body.site.railing(details, [-0.25, -half, 0.65], [-0.25, half, 0.65], 1.35, 0.17, DARK);
+            walls.as_part(Part::HEDGES, |walls| {
+                body.site.block(walls, [-0.25, 0.0, -body.down], 0.4, 2.0 * half, body.down + 0.65, stone);
+                walls.note((Part::HEDGES, "iron fence"), body.at(0.0, 0.0, 0.05), out, [2.0 * half, 2.0, 0.4], None);
+                let posts = (half / 2.2).round().max(1.0);
+                for i in 0..posts as usize {
+                    let across = (i as f64 + 0.5 - 0.5 * posts) * 2.0 * half / posts;
+                    body.site.block(walls, [-0.25, across, 0.6], 0.55, 0.55, 1.7, stone.times(1.05));
+                    body.site.block(walls, [-0.25, across, 2.3], 0.72, 0.72, 0.16, stone.times(1.2));
+                    walls.note((Part::HEDGES, "stone post"), body.at(across, 0.0, -0.11), out, [0.72, 2.46, 0.72], None);
+                }
+            });
+            details.as_part(Part::HEDGES, |details| body.site.railing(details, [-0.25, -half, 0.65], [-0.25, half, 0.65], 1.35, 0.17, DARK));
             // A path along the middle, and beds beside it.
             if depth > 14.0 {
                 let gravel = Finish::new(Material::Gravel, [0.36, 0.32, 0.25]);
@@ -281,30 +295,40 @@ pub(super) fn garden(body: &Body, taste: &Taste, dice: &impl Fn(u64) -> f64, wal
                 details.face(&[place(-half, 0.42 * depth + 1.4), place(half, 0.42 * depth + 1.4), place(half, 0.42 * depth + 4.0), place(-half, 0.42 * depth + 4.0)], gravel);
                 for (number, back) in [(0, 0.42 * depth), (1, 0.42 * depth + 5.4)] {
                     let finish = Finish::new(Material::Plain, pick(&FLOWERS, dice(80 + number)));
-                    body.site.block(details, [-back, 0.0, 0.1], 1.5, 1.3 * half, 0.22, HEDGE);
-                    body.site.block(details, [-back, 0.0, 0.3], 0.9, 1.2 * half, 0.14, finish);
+                    details.as_part(Part::HEDGES, |details| {
+                        body.site.block(details, [-back, 0.0, 0.1], 1.5, 1.3 * half, 0.22, HEDGE);
+                        body.site.block(details, [-back, 0.0, 0.3], 0.9, 1.2 * half, 0.14, finish);
+                        details.note((Part::HEDGES, "flower bed"), body.at(0.0, 0.1, back - 0.75), out, [1.3 * half, 0.34, 1.5], Some(finish.colour));
+                    });
                 }
             }
         }
         Fence::Hedge => {
             let high = 1.05 + 0.3 * dice(67);
-            body.site.block(walls, [-0.6, 0.0, -body.down], 0.9, 2.0 * half - 1.6, body.down + high, HEDGE.times(0.85 + 0.3 * dice(68)));
-            for side in [-1.0, 1.0] {
-                body.site.block(walls, [-0.6, side * (half - 0.4), -body.down], 0.6, 0.6, body.down + 1.6, WHITE);
-            }
-            bushes(body, dice, details);
+            walls.as_part(Part::HEDGES, |walls| {
+                body.site.block(walls, [-0.6, 0.0, -body.down], 0.9, 2.0 * half - 1.6, body.down + high, HEDGE.times(0.85 + 0.3 * dice(68)));
+                walls.note((Part::HEDGES, "hedge"), body.at(0.0, 0.0, 0.15), out, [2.0 * half - 1.6, high, 0.9], None);
+                for side in [-1.0, 1.0] {
+                    body.site.block(walls, [-0.6, side * (half - 0.4), -body.down], 0.6, 0.6, body.down + 1.6, WHITE);
+                    walls.note((Part::HEDGES, "white post"), body.at(side * (half - 0.4), 0.0, 0.3), out, [0.6, 1.6, 0.6], None);
+                }
+            });
+            details.as_part(Part::HEDGES, |details| bushes(body, dice, details));
         }
         Fence::Wood => {
             const STEP: f64 = 0.24;
             let count = (2.0 * half / STEP) as usize;
-            for i in 0..count {
-                let across = (i as f64 + 0.5) * STEP - half;
-                body.site.block(details, [-0.12, across, 0.12], 0.03, 0.14, 0.95, WHITE);
-            }
-            for up in [0.35, 0.8] {
-                body.site.block(details, [-0.16, 0.0, up], 0.05, 2.0 * half, 0.09, WHITE.times(0.8));
-            }
-            bushes(body, dice, details);
+            details.as_part(Part::HEDGES, |details| {
+                for i in 0..count {
+                    let across = (i as f64 + 0.5) * STEP - half;
+                    body.site.block(details, [-0.12, across, 0.12], 0.03, 0.14, 0.95, WHITE);
+                }
+                for up in [0.35, 0.8] {
+                    body.site.block(details, [-0.16, 0.0, up], 0.05, 2.0 * half, 0.09, WHITE.times(0.8));
+                }
+                details.note((Part::HEDGES, "wooden fence"), body.at(0.0, 0.12, 0.1), out, [2.0 * half, 0.95, 0.08], None);
+                bushes(body, dice, details);
+            });
         }
     }
 }
@@ -319,6 +343,7 @@ fn bushes(body: &Body, dice: &impl Fn(u64) -> f64, details: &mut Builder) {
         let middle = [-1.8 - room * dice(90 + i), (2.0 * dice(95 + i) - 1.0) * (body.half - 1.0)];
         let size = 0.45 + 0.45 * dice(130 + i);
         let finish = if dice(135 + i) < 0.45 { Finish::new(Material::Plain, pick(&FLOWERS, dice(140 + i))).times(0.8) } else { HEDGE.times(1.2) };
+        details.note((Part::HEDGES, "bush"), body.site.at(middle[0] + size, middle[1], 0.12), body.site.ahead, [2.0 * size, 1.4 * size, 2.0 * size], Some(finish.colour));
         body.site.round(details, middle, 8, &[(0.05, 0.8 * size, HEDGE), (0.5 * size, size, finish), (1.1 * size, 0.75 * size, finish), (1.4 * size, 0.05, finish)]);
     }
 }

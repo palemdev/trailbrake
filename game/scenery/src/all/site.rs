@@ -1,5 +1,6 @@
 //! Where something stands, with its own axes, and the plain bodies that things are put together from.
 
+use super::Part;
 use super::build::Builder;
 use super::scans::{BOARDS_LEVEL, GLASS};
 use math::{UP, Vec3, blend};
@@ -259,9 +260,23 @@ impl Body {
 
     /// A pane in its frame, from the middle of its sill.
     pub fn window(&self, wall: usize, [across, sill]: [f64; 2], [half, high]: [f64; 2], frame: Finish, builder: &mut Builder) {
-        self.sheet(wall, [across - half - 0.1, sill - 0.1, across + half + 0.1, sill + high + 0.1], 0.03, frame, builder);
-        self.sheet(wall, [across - half, sill, across - 0.03, sill + high], 0.05, PANE, builder);
-        self.sheet(wall, [across + 0.03, sill, across + half, sill + high], 0.05, PANE, builder);
+        self.shuttered(wall, [across, sill], [half, high], frame, None, builder);
+    }
+
+    /// The same with shutters, so far from its middle, if it has any.
+    pub fn shuttered(&self, wall: usize, [across, sill]: [f64; 2], [half, high]: [f64; 2], frame: Finish, shutter: Option<(f64, Finish)>, builder: &mut Builder) {
+        let place = |across: f64, up: f64, out: f64| self.on(wall, across, up, out);
+        builder.on_wall((Part::WINDOWS, "window"), &place, [across, sill], [2.0 * half, high, 0.05], shutter.map(|(_, finish)| finish.colour), |builder| {
+            self.sheet(wall, [across - half - 0.1, sill - 0.1, across + half + 0.1, sill + high + 0.1], 0.03, frame, builder);
+            self.sheet(wall, [across - half, sill, across - 0.03, sill + high], 0.05, PANE, builder);
+            self.sheet(wall, [across + 0.03, sill, across + half, sill + high], 0.05, PANE, builder);
+            for side in [-1.0, 1.0] {
+                if let Some((aside, finish)) = shutter {
+                    let middle = across + side * aside;
+                    self.sheet(wall, [middle - 0.2, sill, middle + 0.2, sill + high], 0.05, finish, builder);
+                }
+            }
+        });
     }
 
     /// Those that no neighbour hides.

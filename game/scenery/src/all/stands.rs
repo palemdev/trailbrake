@@ -245,7 +245,7 @@ fn pits(site: &Site, stand: &Stand, floors: usize, name: &str, pieces: &mut Vec<
     let wide = reach / count as f64;
     let top = FLOOR * floors as f64;
     for i in 0..count {
-        let (mut builder, mut people, mut sign) = (Builder::new(), Builder::new(), Builder::new());
+        let (mut builder, mut people) = (Builder::new(), Builder::new());
         let (from, to) = (i as f64 * wide, (i + 1) as f64 * wide);
         let (left, right) = (from + PILLAR, to - PILLAR);
         let dice = |use_of: u64| chance(i as i64, use_of as i64, 90);
@@ -276,7 +276,7 @@ fn pits(site: &Site, stand: &Stand, floors: usize, name: &str, pieces: &mut Vec<
         if i % 2 == 0 {
             let middle = to;
             let corners = site.corners(middle - 1.12, middle + 1.12, (-0.04, FLOOR - 0.63), 0.56, 0.0);
-            names::show(i / 2, name, corners, 1.0, 1.0, &mut sign);
+            people.as_part(super::Part::STANDS, |people| names::show(i / 2, name, corners, 1.0, 1.0, people));
         }
         for floor in 1..floors {
             let low = FLOOR * floor as f64;
@@ -309,9 +309,6 @@ fn pits(site: &Site, stand: &Stand, floors: usize, name: &str, pieces: &mut Vec<
             }
         }
         builder.finish(pieces);
-        let from = pieces.len();
-        sign.finish_sheet(pieces);
-        super::mark(pieces, from, super::Part::STANDS, false);
         people.finish_sheet(pieces);
     }
     // Race control, on the roof of the first two garages.

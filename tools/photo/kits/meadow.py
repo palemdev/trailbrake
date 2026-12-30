@@ -125,7 +125,7 @@ class Meadow:
                 r = 0.017
                 for w in (across, ahead):
                     out.append(self.flat([head - w * r * 0.6 - (0, 0, 0.02), head + w * r * 0.6 - (0, 0, 0.02), head + w * r, head - w * r], grey_green))
-                    out.append(self.flat([head - w * r * 0.8, head + w * r * 0.8, head + w * r * 1.5 + (0, 0, 0.026), head - w * r * 1.5 + (0, 0, 0.026)], (np.array(self.k.colour("flower_pink")) * (0.62, 0.5, 1.0))))
+                    out.append(self.flat([head - w * r * 0.8, head + w * r * 0.8, head + w * r * 1.5 + (0, 0, 0.026), head - w * r * 1.5 + (0, 0, 0.026)], (np.array(self.k.colour("flower_pink")) * (0.42, 0.36, 0.62))))
         return out
 
     # ---- The sheet with whole tufts from the side
@@ -209,11 +209,11 @@ class Meadow:
         mixed = {"tall": ("green_a", "green_b", "green_a", "dry_a", "green_b"), "dry": ("dry_a", "dry_b", "dry_b", "green_a"),
                  "flowers": ("poppies", "daisies", "green_a", "poppies", "dry_a", "green_b"), "mown": ("mown",)}[sort]
         out, is_mown = [], sort == "mown"
-        for each, larger in ((0.75, 1.0), (1.9, 1.5)) if is_mown else ((1.15, 1.0), (2.3, 1.42)):
+        for each, larger in ((0.75, 1.0), (1.9, 1.5)) if is_mown else ((0.55, 0.5), (0.95, 0.66)) if wide < 4 else ((1.35, 1.0), (2.8, 1.5)):
             count = max(4, round((0.62 * wide) ** 2 * np.pi / each))
             parts = []
             for number, foot in enumerate(self.on_disc(0.60 * wide, count)):
-                size = np.array([larger, 1.0 + 0.16 * (larger - 1)]) * rng.uniform(0.75, 1.15)
+                size = np.array([larger, 1.0 + 0.3 * min(larger - 1, 0) + 0.16 * max(larger - 1, 0)]) * rng.uniform(0.75, 1.15)
                 if is_mown:
                     # Its cell shows it larger.
                     size = size * (0.62, 0.26)
@@ -231,7 +231,7 @@ class Meadow:
             parts = []
             for foot in self.on_disc(0.60 * wide, count):
                 is_dry = rng.random() < (0.45 if sort == "dry" else 0.15)
-                parts.append(self.leaf(on(foot), rng.uniform(0.28, 0.62), 0.75 * larger, (self.leaf_dry * 0.85 if is_dry else self.leaf_green) * rng.uniform(0.8, 1.15), rows))
+                parts.append(self.leaf(on(foot), rng.uniform(0.28, 0.62), 0.58 * larger, (self.leaf_dry * 0.85 if is_dry else self.leaf_green) * rng.uniform(0.8, 1.15), rows))
             if rows == 2:
                 for foot in self.on_disc(0.60 * wide, 34 if sort == "dry" else 12):
                     parts += self.seeds(on(foot), rng.uniform(0.5, 0.88), self.dry * rng.uniform(0.85, 1.2), 5)

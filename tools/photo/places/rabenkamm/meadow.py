@@ -11,8 +11,8 @@ SLOPES = np.array(KIT["SLOPES"])
 
 # In m. A patch reaches so far, as a share of its width.
 REACH = 0.62
-FURTHEST = 330  # behind the walls
-NEAR = 24
+FURTHEST = 280  # behind the walls
+NEAR = 15
 VINES = 1.6
 
 
@@ -125,7 +125,9 @@ def place(land):
     # What is left beside the walls, such as the strip before the vines.
     xy = squares(land, 2.5)
     cell = land.cell_of(xy)
-    xy = xy[(land.behind[cell] > 0) & (land.behind[cell] < 26) & ~covered[cell]]
+    xy = xy[(land.behind[cell] > 0) & (land.behind[cell] < 26) & ~covered[cell] & (mown[cell] <= 0.66) & (rng.random(len(xy)) < 0.35 + wild[cell])]
+    # Not in rows of squares, which one would see.
+    xy = xy + rng.uniform(-0.6, 0.6, xy.shape)
     xy = xy[is_free(land, xy, 2.5, taken, 0.0)]
     fit = level(land, xy, 2.5)
     good = (fit[3] < 0.25) & (fit[1] < SLOPES[-1] + 0.15)

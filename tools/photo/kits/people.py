@@ -1156,9 +1156,8 @@ class People:
         return self.colours(spec, **paint), top
 
     def blocks(self):
-        # Nobody but a camera is so near to a stand that it shows its near shape. The game shows the thin one from some 12 m on, and the upper
-        # rows are always further away.
-        crowd, thin, thinnest, out = self.crowd(145), self.crowd(34), self.crowd(20), {}
+        # Nobody but a camera is so near to a stand that it shows its near shape, which is up to some 14 m.
+        crowd, out = self.crowd(190), {}
         names = list(crowd)
         far = np.zeros((SIDE, SIDE, 4), np.float32)
         # Twelve pictures of eight people beside each other, for whoever is far away.
@@ -1179,7 +1178,15 @@ class People:
             seen = self.k.shot(camera, (0, -50, high_m / 2), (np.pi / 2, 0, 0), wide_m, SIDE // 2, high)
             bpy.data.objects.remove(thing)
             far[number // 2 * high : number // 2 * high + high, number % 2 * SIDE // 2 : (number % 2 + 1) * SIDE // 2] = seen
-        picture = self.k.as_sheet(far, 1.15)
+        colour, alpha = self.filled(far), far[..., 3:]
+        picture = self.k.add_sheet(coded(colour), np.minimum(alpha * 1.15, 1))
+        # From further away the game mixes many pixels, and leaves out where less than half of them are somebody: hardly anybody was left.
+        # So there it's closed between the people up to their shoulders, and a little darker there, as between those who really sit so.
+        z = (1 - (np.arange(SIDE) % high + 0.5) / high)[:, None, None] * high_m
+        z[6 * high :] = 9.0
+        closed = np.where(z < 0.95, 1.0, np.minimum(alpha * 1.8, 1))
+        lively = np.maximum(colour + 0.45 * (colour - colour[alpha[..., 0] > 0.5].mean(0)), colour * 0.5)
+        distant = self.k.add_sheet(coded(np.clip(lively * (0.85 + 0.15 * alpha) * 1.22, 0, 1)), closed)
         for kind, (rows, tread, rise, wide, count) in STANDS.items():
             for number in range(count):
                 near, middle, cards = [], [], []
@@ -1187,21 +1194,50 @@ class People:
                     # As much of the sky as the game's own rows see from under the roof.
                     open_ = 0.86 - 0.36 * r / rows
                     y, z = (r + 0.55) * tread, r * rise
-                    # The same people in both.
-                    before = self.k.rng.bit_generator.state
-                    for whom, into in ((thin if r < rows / 2 else thinnest, middle), (crowd, near)):
-                        self.k.rng.bit_generator.state = before
-                        row, _ = self.row(whom, names, None, wide)
-                        into += [shape(p + (0, y, z), uv, n, s * open_, c, self.sheet, 1, t) for p, uv, n, s, c, t in row]
+                    row, _ = self.row(crowd, names, None, wide)
+                    near += [shape(p + (0, y, z), uv, n, s * open_, c, self.sheet, 1, t) for p, uv, n, s, c, t in row]
                     one, flip = int(self.k.rng.integers(12)), self.k.rng.random() < 0.5
                     left, top = one % 2 * 0.5 + 0.002, one // 2 * high / SIDE + 0.002
                     u = (left + 0.496, left) if flip else (left, left + 0.496)
                     v = (top + high / SIDE - 0.004, top)
-                    half = wide / 2
-                    place = [(-half, y - 0.15, z), (half, y - 0.15, z), (half, y - 0.05, z + high_m), (-half, y - 0.05, z + high_m)]
-                    cards.append(shape(place, [(u[0], v[0]), (u[1], v[0]), (u[1], v[1]), (u[0], v[1])], unit(np.array((0, -0.99, 0.12))), open_, WARMER, picture, 1, [[0, 1, 2], [0, 2, 3]]))
+                    at = (0, y, z)
+                    middle.append(self.relief(wide, high_m, u, v, at, open_, picture, SEATS, 0.96))
+                    cards.append(self.relief(wide, high_m, u, v, at, open_, distant, 0, 1.0))
                 out[f"crowd_{kind}_{'abc'[number]}"] = [together(near), together(middle), together(cards)]
         return out
+
+    @staticmethod
+    def filled(seen):
+        """The picture's colours, and between the people those of whoever is nearest: from afar the game mixes both, and with one mean
+        colour everywhere all of them turned brown."""
+        levels = [seen]
+        while len(levels[-1]) > 1:
+            one = levels[-1]
+            levels.append((one[::2, ::2] + one[1::2, ::2] + one[::2, 1::2] + one[1::2, 1::2]) / 4)
+        out = levels[-1][..., :3] / np.maximum(levels[-1][..., 3:], 1e-9)
+        for one in levels[-2::-1]:
+            out = np.where(one[..., 3:] > 0.02, one[..., :3] / np.maximum(one[..., 3:], 0.02), out.repeat(2, 0).repeat(2, 1))
+        return out
+
+    @staticmethod
+    def relief(wide, high, u, v, by, open_, picture, seats, bright):
+        """Eight pictures of people on a sheet that is bent as one sits: up the shins, back along the lap, and up again to the head. With
+        `seats`, each of them has a middle further out than its sides. So few triangles of the bodies themselves would only be splinters."""
+        # How far behind the seat's middle, how high, and how much further out the middle is there.
+        bent = [(-0.48, 0.0, 0.03), (-0.50, 0.47, 0.06), (-0.17, 0.62, 0.10), (-0.13, 1.02, 0.12), (-0.04, high, 0.10)]
+        columns = [((seat + column / 2) / seats, column - 1) for seat in range(seats) for column in range(3)] or [(0.0, 0), (1.0, 0)]
+        place, uv, normal = [], [], []
+        for across, aside in columns:
+            for number, (y, z, out) in enumerate(bent):
+                place.append(((across - 0.5) * wide, y - (-0.02 if aside else out), z))
+                uv.append((u[0] + (u[1] - u[0]) * across, v[0] + (v[1] - v[0]) * z / high))
+                normal.append((0.62 * aside, -0.8, (0.05, 0.35, 0.40, 0.10, 0.25)[number]))
+        n, three = len(bent), []
+        for column in range(len(columns) - 1):
+            if columns[column][1] < 1:
+                a = column * n
+                three += [t for i in range(a, a + n - 1) for t in ([i, i + n, i + n + 1], [i, i + n + 1, i + 1])]
+        return shape(np.array(place) + by, uv, unit(np.array(normal)), open_, WARMER * bright, picture, 1, three)
 
     def row(self, crowd, names, last, wide=BLOCK):
         """Eight seats beside each other, of which one in nine is empty."""

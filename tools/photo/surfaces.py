@@ -336,15 +336,11 @@ def plaster_grooved():
     return calm(colour, 0.7, 1.1, 0.4) * grey(1 - 0.28 * joint - 0.05 * np.clip(below, 0, 1)), 0.03 * level(high) / high.std() - joint
 
 
-def roof_felt():
-    """Strips of 1 m that overlap, stuck with tar."""
-    colour, high = scan("granular_concrete")
-    colour, high = stirred(colour, high, 4)
-    edge = every(3, 5, 3)
-    step = ((np.arange(SIDE) / SIDE * 3 + 0.5) % 1)[None]
-    tar = np.roll(every(3, 16, 8), 9, 1) * smooth(-0.3, 0.6, cloud(23, 3, 14))
-    light = (1 + 0.04 * cloud(20, 40) + 0.04 * cloud(21, 7, 50)) * (1 - 0.35 * edge) * (1 - 0.30 * tar)
-    return calm(colour, 0.5, 0.8, 0.8) * grey(light), 0.8 * (1 - step) + 0.08 * cloud(22, 30) + 0.05 * level(high) / high.std()
+def glass():
+    """A pane from outside: even, with a little dust and dried drops. What it mirrors is the shader's work."""
+    dust = np.clip(cloud(20, 60), 0, 3)
+    light = 1 + 0.03 * cloud(21, 120) + 0.03 * dust + 0.02 * np.clip(cloud(22, 2, 40), 0, 3)
+    return grey(light), 0.5 * cloud(23, 90) + 0.05 * dust
 
 
 def stone_steps():
@@ -403,7 +399,7 @@ MADE = {
     "tiles_mossy": lambda: from_scan("grey_roof_tiles", pale=0.45, contrast=0.8, even=0.8, reach=70, over=120),
     "tiles_glazed": lambda: from_scan("RoofingTiles013A", copy=[(470, 574, 552, 800, 146, 0)], pale=0.4, even=0.7, over=120),
     "roof_thatch": lambda: from_scan("ThatchedRoof001A", contrast=1.2, even=0.8, reach=70, over=30),
-    "roof_felt": roof_felt,
+    "glass": glass,
 }
 
 

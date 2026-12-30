@@ -119,8 +119,12 @@ impl Future {
                 if for_bend && next <= bend_floor {
                     *reached = true;
                 }
-                let holds_before_apex = for_bend && *reached && (step - 1) as f64 * STEP < brakes;
-                if pushes && is_moving && next > 0.0 && !holds_before_apex && (!is_braking || slows <= COASTS && next <= bend) {
+                let accelerates = if for_bend {
+                    !*reached && slows <= COASTS && next <= bend
+                } else {
+                    !is_braking || slows <= COASTS && next <= bend
+                };
+                if pushes && is_moving && next > 0.0 && accelerates {
                     next += circuit.pull(next) * STEP;
                 }
                 next.min(cap)

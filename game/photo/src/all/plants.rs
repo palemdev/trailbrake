@@ -42,8 +42,8 @@ pub fn read_plants(bytes: &[u8], kinds: usize) -> Result<Plants, &'static str> {
         all
     });
     let (length, are_all, has_scans, left_out) = rows.next().map_or((0.0, false, false, 0.0), |row| (row[1], row[2] > 0.5, row[3] > 0.5, row[4]));
-    // 1 is people, 2 barriers and 4 stands.
-    if !(0.0..8.0).contains(&left_out) || left_out.fract() != 0.0 {
+    // 1 is people, 2 rails and concrete, 4 stands, 8 tyres and 16 fences.
+    if !(0.0..32.0).contains(&left_out) || left_out.fract() != 0.0 {
         return Err("it leaves out what nobody knows");
     }
     let mut plants = Vec::new();

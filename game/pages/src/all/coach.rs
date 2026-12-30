@@ -128,7 +128,7 @@ pub fn answer(reader: &mut Reader, answer: &Answer, shelf: Option<&Shelf>) -> St
     match answer {
         Answer::Chosen(SHEET) => reader.turn(shelf),
         Answer::Chosen(id) if *id > FIRST => reader.choose(id - FIRST),
-        Answer::Back | Answer::Go => return Step::Back,
+        Answer::Back => return Step::Back,
         _ => {}
     }
     Step::Stay

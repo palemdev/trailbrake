@@ -420,12 +420,16 @@ fn refuse(from: &mut Reader<'_>, section: &str, name: &str, why: &str) {
 
 fn words(from: &mut Reader<'_>, section: &str, name: &str, most: usize) -> String {
     let words = from.words(section, name);
+    let words = match shown(&words) {
+        Ok(shown) => shown,
+        Err(sign) => {
+            refuse(from, section, name, &format!("has the sign {sign:?}, which the game's letters lack"));
+            words
+        }
+    };
     let count = words.chars().count();
     if count > most {
         refuse(from, section, name, &format!("has {count} characters, and {most} have room"));
-    }
-    if let Err(sign) = shown(&words) {
-        refuse(from, section, name, &format!("has the sign {sign:?}, which the game's letters lack"));
     }
     words
 }

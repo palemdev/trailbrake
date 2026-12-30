@@ -246,6 +246,10 @@ fn signs_that_the_letters_lack_become_others() {
     assert_eq!(shown("Kanzel → Heimkehr … 12° – “late”").unwrap(), "Kanzel -> Heimkehr ... 12 deg - \"late\"");
     assert_eq!(shown("Köhlerkehre").unwrap(), "Köhlerkehre");
     assert_eq!(shown("a\u{1f600}"), Err('\u{1f600}'));
+    // Also in a page of a program that leaves that to the game. What takes more signs has to fit as well.
+    let titled = |title: &str| Plan::read(&PAGE.replacen("title = Kanzel: brake later", &format!("title = {title}"), 1)).map(|plan| plan.page.unwrap().title);
+    assert_eq!(titled("„Kehre“ → 30° …").unwrap(), "\"Kehre\" -> 30 deg ...");
+    assert!(titled(&"…".repeat(21)).unwrap_err().message.contains("has 63 characters, and 60 have room"));
 }
 
 #[test]

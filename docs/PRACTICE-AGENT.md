@@ -87,7 +87,7 @@ by = 1.4            # m/s
 
 - **Both programs use `game/store`:** a file is written under another name and then renamed, names have only letters, digits and hyphens, and each kind has a largest size.
 - **`NAME` is the time and the program's process number,** such as `2026-12-28-141502z-4711`. A plain number would be taken twice as soon as two agents run at once, since the store replaces files without asking. The game deletes an exercise together with its result once there are more than 100.
-- **The game looks once a second,** and only at the list of names. If several wait, the newest counts, and the others get the result "replaced".
+- **The game looks once a second,** and only at the list of names. If several wait, the newest counts, and the others get the result "replaced". Since 2026-12-30, a message no longer takes the place of an exercise.
 - **What waited while the game didn't run** gets the result "missed" at its next start, so that last week's exercise doesn't begin.
 - **`game.txt` is written anew every 10 s.** If it is older than 30 s, the game counts as not running, also after a crash.
 - **A refused one never takes the place of the one that runs.** One for another track or car than the game has now is refused, and the agent reads which it has.

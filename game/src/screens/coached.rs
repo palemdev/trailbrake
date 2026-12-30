@@ -1,6 +1,6 @@
 //! The pages that the player's AI agent has made. `pages::coach` has all that doesn't need the game.
 
-use super::{Screen, Step};
+use super::{plain, Screen, Step};
 use crate::game::Game;
 use canvas::Area;
 use menu::{Answer, Page};
@@ -24,7 +24,8 @@ pub(super) fn page(reader: &Reader, game: &Game) -> Page {
 }
 
 pub(super) fn answer(answer: &Answer, reader: &mut Reader, game: &Game) -> Step {
-    coach::answer(reader, answer, game.shelf()).into()
+    // As on other pages, the control of the pause leads on to the car.
+    if *answer == Answer::Go { plain(answer) } else { coach::answer(reader, answer, game.shelf()).into() }
 }
 
 /// The page that the player looks at, in what the menu leaves free of the window.

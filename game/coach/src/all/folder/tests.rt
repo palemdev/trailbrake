@@ -125,6 +125,37 @@ fn the_newest_plan_counts_and_the_others_are_told() {
     game.end();
 }
 
+/// Several come between two looks.
+#[test]
+#[unconfined]
+fn neither_a_page_nor_words_take_the_place_of_an_exercise() {
+    let mut game = Game::new("together");
+    game.play();
+    let head = "[practice]\nversion = 1\ntrack = falkenbruch\ncar = roadster\n";
+    let exercise = format!("{head}[exercise 1]\ntitle = Kanzel\n[start 1]\nplace = 100\n[end 1]\nplace = 300\n");
+    let page = format!("{head}[page]\ntitle = Look\n[block 1]\nkind = text\ntext_1 = Later.\n");
+    for (name, text) in [("a", &exercise[..]), ("b", &page), ("c", &exercise), ("d", &page), ("e", "nonsense"), ("f", PLAIN), ("g", PLAIN)] {
+        game.put(name, text.as_bytes());
+    }
+    game.play();
+    assert!(game.plans == ["b", "d", "c", "g"], "{:?}", game.plans);
+    let states = ["a", "e", "f"].map(|name| game.state(name));
+    assert!(states == [Some(State::Replaced), Some(State::Refused), Some(State::Replaced)], "{states:?}");
+    // One that waits for the others is new once more after the agent was off.
+    game.put("h", exercise.as_bytes());
+    game.put("i", PLAIN.as_bytes());
+    while game.folder.held.is_none() {
+        assert!(game.folder.pass(&game.store, 0.1, &game.now).is_none());
+        game.settle();
+    }
+    game.now.is_agent_on = false;
+    game.play();
+    game.now.is_agent_on = true;
+    game.play();
+    assert!(game.plans.len() == 4 && game.state("h") == Some(State::Missed) && game.state("i") == Some(State::Missed));
+    game.end();
+}
+
 #[test]
 #[unconfined]
 fn a_bad_plan_is_refused_and_never_comes() {
@@ -173,15 +204,25 @@ fn what_an_earlier_game_left_open_gets_a_last_word() {
     for (name, _, after) in states {
         assert!(game.state(name) == Some(after), "{name}");
     }
-    // Only of an earlier game, and this one still says what becomes of its own.
+    // Also with many after it.
+    let mut game = game.again();
     game.put("d", PLAIN.as_bytes());
+    fs::write(format!("{}/practice/d.result", game.root), Report::new(State::Running, None).text()).unwrap();
+    for number in 1..=20 {
+        game.put(&format!("d{number:02}"), PLAIN.as_bytes());
+        fs::write(format!("{}/practice/d{number:02}.result", game.root), Report::new(State::Shown, None).text()).unwrap();
+    }
     game.play();
-    game.folder.report("d", Report::new(State::Waiting, None));
+    assert!(game.state("d") == Some(State::Over));
+    // Only of an earlier game, and this one still says what becomes of its own.
+    game.put("e", PLAIN.as_bytes());
+    game.play();
+    game.folder.report("e", Report::new(State::Waiting, None));
     game.now.is_agent_on = false;
     game.play();
     game.now.is_agent_on = true;
     game.play();
-    assert!(game.plans == ["d"] && game.state("d") == Some(State::Waiting));
+    assert!(game.plans == ["e"] && game.state("e") == Some(State::Waiting));
     game.end();
 }
 

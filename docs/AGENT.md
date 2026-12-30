@@ -38,7 +38,7 @@ You can ask for more than one corner, too:
 **It can show you what it means.** Ask for it, such as "Show me where I brake too early", or let it decide. It makes a page in the game from large numbers, texts, tables, bars, and curves of your own drives: speed, pedals, steering, or the time that you lose to another drive.
 
 - During a review, the page stands beside it as soon as it is there. A button goes back to the picture of where the time went.
-- Otherwise a short notice tells you, and "From your coach" is in the pause and on the start screen.
+- Otherwise a short notice tells you, and "From your coach" is in the pause and on the start screen. If you haven't opened the page by the next review, it stands beside that one.
 - The curves are measured, and the game writes whose they are. The advice, the large numbers and the bars are your agent's, and may be wrong like any advice.
 - The last 20 pages stay until you close the game.
 

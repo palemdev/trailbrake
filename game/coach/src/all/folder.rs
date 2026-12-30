@@ -20,9 +20,6 @@ const MOST_DELETED: usize = 8;
 /// So many of the last exercises may still get the path of an attempt.
 const MOST_BEGUN: usize = 4;
 
-/// So many of the last results are read as the game begins. The game before it may have ended without a last word on them.
-const MOST_OPEN: usize = 8;
-
 /// The answers that it waits for.
 struct Look {
     plans: Ticket,
@@ -44,7 +41,11 @@ pub struct Folder {
     /// Plans of earlier games whose results may lack a last word. `None` before the first look of all.
     old: Option<Vec<String>>,
     reading_old: Option<(String, Ticket)>,
+    /// New plans that are still to be read, the oldest first.
+    unread: VecDeque<String>,
     reading: Option<(String, Ticket)>,
+    /// What isn't a page waits until those after it are read, since a newer one may take its place.
+    held: Option<(String, Plan)>,
     /// Plans that need no more reading, by name.
     known: Vec<String>,
     /// Paths of older plans may be there.
@@ -70,7 +71,9 @@ impl Folder {
             has_looked: false,
             old: None,
             reading_old: None,
+            unread: VecDeque::new(),
             reading: None,
+            held: None,
             known: Vec::new(),
             may_have_old_paths: true,
             told: None,
@@ -93,24 +96,24 @@ impl Folder {
         if now.is_agent_on != self.is_on {
             self.is_on = now.is_agent_on;
             (self.look, self.has_looked, self.look_in) = (None, false, 0.0);
-            // Nobody has said anything of this one yet.
-            if let Some((name, _)) = self.reading.take() {
-                self.known.retain(|known| *known != name);
-            }
+            // Nobody has said anything of these yet.
+            self.unread.clear();
+            let (reading, held) = (self.reading.take().map(|(name, _)| name), self.held.take().map(|(name, _)| name));
+            self.known.retain(|known| reading.as_ref() != Some(known) && held.as_ref() != Some(known));
         }
         if !self.is_on {
             self.begun.clear();
             return None;
         }
         self.look_in -= seconds;
-        if self.look.is_none() && self.reading.is_none() && self.look_in <= 0.0 {
+        if self.look.is_none() && self.reading.is_none() && self.unread.is_empty() && self.look_in <= 0.0 {
             self.look_in = LOOKS_EVERY;
             let paths = self.may_have_old_paths.then(|| store.list(&PATH, FOLDER));
             self.look = Some(Look { plans: store.list(&PLAN, FOLDER), reports: store.list(&REPORT, FOLDER), paths, found: None });
         }
         self.take_look(store);
         self.end_old(store);
-        self.take_plan()
+        self.take_plan(store)
     }
 
     /// What became of a plan. The last word of each counts.
@@ -256,21 +259,16 @@ impl Folder {
             !is_answered
         });
         if self.old.is_none() {
-            let from = self.known.len().saturating_sub(MOST_OPEN);
-            self.old = Some(self.known[from..].to_vec());
+            self.old = Some(self.known.clone());
         }
-        let newest = if self.has_looked { new.pop() } else { None };
-        let state = if self.has_looked { State::Replaced } else { State::Missed };
+        if self.has_looked {
+            self.unread = new.into();
+            return;
+        }
         self.has_looked = true;
         for name in new {
-            self.report(&name, Report::new(state, None));
+            self.report(&name, Report::new(State::Missed, None));
             self.known.push(name);
-        }
-        if let Some(name) = newest {
-            self.may_have_old_paths = true;
-            let ticket = store.read(&PLAN, &path(&name));
-            self.known.push(name.clone());
-            self.reading = Some((name, ticket));
         }
     }
 
@@ -302,9 +300,35 @@ impl Folder {
         }
     }
 
-    fn take_plan(&mut self) -> Option<(String, Plan)> {
-        let outcome = self.reading.as_ref()?.1.take()?;
-        let (name, _) = self.reading.take()?;
+    /// Every page comes, and of the others the newest. An exercise only makes way for another one, and never for words.
+    fn take_plan(&mut self, store: &Store) -> Option<(String, Plan)> {
+        if let Some((_, ticket)) = &self.reading {
+            let outcome = ticket.take()?;
+            let (name, _) = self.reading.take()?;
+            let plan = self.read_plan(&name, outcome);
+            match plan {
+                Some(plan) if plan.page.is_some() => return Some((name, plan)),
+                Some(plan) => {
+                    let has_exercise = !plan.exercises.is_empty();
+                    match self.held.replace((name, plan)) {
+                        Some(older) if !has_exercise && !older.1.exercises.is_empty() => return Some(older),
+                        Some((older, _)) => self.report(&older, Report::new(State::Replaced, None)),
+                        None => {}
+                    }
+                }
+                None => {}
+            }
+        }
+        let Some(name) = self.unread.pop_front() else { return self.held.take() };
+        self.may_have_old_paths = true;
+        let ticket = store.read(&PLAN, &path(&name));
+        self.known.push(name.clone());
+        self.reading = Some((name, ticket));
+        None
+    }
+
+    /// `None` for one that is refused.
+    fn read_plan(&mut self, name: &str, outcome: Outcome) -> Option<Plan> {
         let read = match outcome {
             Ok(Answer::Bytes(bytes)) => match String::from_utf8(bytes) {
                 Ok(text) => Plan::read(&text).map_err(|error| error.to_string()),
@@ -314,9 +338,9 @@ impl Folder {
             Ok(_) | Err(_) => Err(String::from("the file can't be read")),
         };
         match read {
-            Ok(plan) => Some((name, plan)),
+            Ok(plan) => Some(plan),
             Err(reason) => {
-                self.report(&name, Report::new(State::Refused, Some(reason)));
+                self.report(name, Report::new(State::Refused, Some(reason)));
                 None
             }
         }

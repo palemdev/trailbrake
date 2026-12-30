@@ -338,11 +338,11 @@ fn gap(found: &[Found], begin: f64, length: f64) -> Result<Lane, String> {
     let Some((last, others)) = found.split_last().filter(|(_, others)| !others.is_empty()) else {
         return Err(String::from("The gap needs two drives or more: it is the time that each one loses to the last one."));
     };
-    if found.iter().any(|one| one.weather != last.weather) {
-        return Err(match found.iter().find(|one| one.weather.is_none()) {
-            Some(one) => format!("Nobody knows the weather of {}, so what one loses to the other may not be the driving. Show them without the gap.", one.name),
-            None => String::from("These drives were in different weather, so what one loses to the other says nothing about the driving. `laps` has the weather of each lap."),
-        });
+    if let Some(one) = found.iter().find(|one| one.weather.is_none()) {
+        return Err(format!("Nobody knows the weather of {}, so what one loses to the other may not be the driving. Show them without the gap.", one.name));
+    }
+    if others.iter().any(|one| one.weather != last.weather) {
+        return Err(String::from("These drives were in different weather, so what one loses to the other says nothing about the driving. `laps` has the weather of each lap."));
     }
     let mut curves = Vec::new();
     for (at, one) in others.iter().enumerate() {

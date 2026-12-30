@@ -190,6 +190,9 @@ fn a_lap_goes_on_over_the_start_line() {
     assert!(gap(&mut player, wet).contains("in different weather"));
     fs::write(&file, attempt("")).unwrap();
     assert!(gap(&mut player, quick).contains("Nobody knows the weather of Attempt 1"));
+    // Two that nobody knows may differ as well.
+    fs::write(format!("{}/practice/a-2.attempt", player.folder), attempt("")).unwrap();
+    assert!(gap(&mut player, r#"{"attempt":2}"#).contains("Nobody knows the weather"));
 }
 
 #[test]

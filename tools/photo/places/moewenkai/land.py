@@ -4,6 +4,8 @@ A first simple plan.
 """
 
 SURFACES = True
+# What the groups of these names bring anew. Each goes from the track's own scene as soon as its group is there.
+REPLACES = ("people", "barriers", "stands")
 
 
 def plan(land):

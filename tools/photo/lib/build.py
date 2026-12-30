@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
@@ -23,14 +24,21 @@ sys.dont_write_bytecode = True
 import numpy as np
 
 from lib import files
-from lib.files import GROUND, OWN, SIDE, Wrong
+from lib.files import GROUND, OWN, REPLACED, SIDE, Wrong
 
 # What a track's land.py may say, if it says nothing else.
 SCANS_OF_GROUND = ("leafy_grass", "forest_floor", "gravel_floor", "asphalt_track")
 # Of each kit and each track so many results stay, and none that somebody used in the last hour.
 KEPT = 6
-# What the kits may bring in place of the track's own, and its number in plants.places. The group of the same name brings it.
-REPLACED = {"people": 1, "barriers": 2, "stands": 4}
+# Of what kits may bring in place of the track's own, the group of the same name brings these. Of the others counts what is placed of the
+# shapes that STANDS_IN of a places file names.
+BY_GROUP = ("people", "stands")
+# This build has its threads from simrun already. What it starts must not queue for more: it would hold its own while it waits, and
+# enough such builds would wait for each other for ever.
+THREADS = max(1, int(os.environ.get("SIMRUN_THREADS", 2)))
+KITS_AT_ONCE = threading.Semaphore(max(1, THREADS // 2))
+# What stands in for these is judged by the track's own ones alone.
+BARRIERS = ("rails", "tyres", "fences")
 begun = time.time()
 
 
@@ -135,7 +143,7 @@ def raw_surfaces(work, scans, are_needed):
 
     def make(new):
         say("making the shared surfaces")
-        run([ROOT / "tools/simrun", "--threads", 4, "--name", "photo-surfaces", "--", sys.executable, "-I", HERE / "surfaces.py", source, new])
+        run([sys.executable, "-I", HERE / "surfaces.py", source, new])
         shutil.copyfile(new / "overview.jpg", new / "overview.new")
         (new / "overview.new").replace(work / "surfaces.jpg")
 
@@ -192,7 +200,6 @@ def is_fresh(folder, scans, raw):
 
 def kit(work, programs, scans, raw, name):
     script, folder = HERE / "kits" / f"{name}.py", work / "kits" / name
-    threads = files.constants(script).get("THREADS", 2)
     with alone(folder / "lock"):
         for one in folder.iterdir():
             if one.is_dir() and is_fresh(one, scans, raw):
@@ -201,8 +208,9 @@ def kit(work, programs, scans, raw, name):
         started = time.time()
         new = Path(tempfile.mkdtemp(prefix="new-", dir=folder))
         try:
-            run([ROOT / "tools/simrun", "--threads", threads, "--name", f"photo-{name}", "--", "blender", "-b", "--factory-startup", "--disable-autoexec",
-                 "-P", HERE / "lib/make.py", "--", script, ":".join(map(str, scans.folders)), raw, new], folder / "log.txt")
+            with KITS_AT_ONCE:
+                run(["blender", "-b", "--factory-startup", "--disable-autoexec", "-P", HERE / "lib/make.py", "--", script, ":".join(map(str, scans.folders)), raw, new],
+                    folder / "log.txt", env=dict(os.environ, SIMRUN_THREADS=str(min(THREADS, 2))))
             log = (folder / "log.txt").read_text()
             if "KIT done" not in log:
                 raise Wrong(f"kits/{name}.py: " + (log.split("KIT WRONG", 1)[1].split("\nBlender ")[0].strip() if "KIT WRONG" in log else f"see {folder}/log.txt"))
@@ -236,12 +244,16 @@ def rows_of(land, check, group, module):
     if not good.all():
         raise Wrong(f"row {np.flatnonzero(~good)[0]} has an impossible number: {rows[~good][0]}")
     # What stands in for the track's own may be before a wall, if the own one is right there.
-    stands_in = {}
+    stands_in, may = {}, [*land.own, *(name for name in state["replaces"] if name not in BY_GROUP)]
     for name, own in getattr(module, "STANDS_IN", {}).items():
-        if own not in land.own:
-            raise Wrong(f"STANDS_IN: {name} can't stand in for {own}, only for {', '.join(land.own) or 'nothing on this track'}")
-        stands_in[land.kind(name)] = land.own[own]
-    return rows, check.wrong(rows, stands_in)
+        if own not in may:
+            raise Wrong(f"STANDS_IN: {name} can't stand in for {own}, only for {', '.join(may) or 'nothing on this track'}")
+        kinds = [land.kind(name)] if name[-1] != "*" else [i for i, one in enumerate(land.names) if one.startswith(name[:-1])]
+        if not kinds:
+            raise Wrong(f"STANDS_IN: there is no shape {name}")
+        stands_in |= dict.fromkeys(kinds, own)
+    brings = {own for kind, own in stands_in.items() if own in REPLACED and (rows[:, 0] == kind).any()}
+    return rows, check.wrong(rows, {kind: own for kind, own in stands_in.items() if own in land.own or own in BARRIERS}), brings | ({group} & set(BY_GROUP) if len(rows) else set())
 
 
 # A process for each group, which has all of the land and the kits from the one that started it.
@@ -257,13 +269,13 @@ def in_own_process(group):
         return None, traceback.format_exc()
 
 
-def told_wrong(land, names, rows, wrong, most=6):
+def told_wrong(land, names, rows, wrong, most=6, of_each=2):
     """The worst few of each shape, so that one mistake doesn't hide another."""
     out, seen = [], {}
     for number, _, why in sorted(wrong, key=lambda one: -one[1]):
         name = names[int(rows[number, 0])]
         seen[name] = seen.get(name, 0) + 1
-        if seen[name] <= 2 and len(out) < most:
+        if seen[name] <= of_each and len(out) < most:
             out.append(f"    {name} {state['where'](land, rows[number, 1:3])}: {why}")
     if len(wrong) > len(out):
         out.append(f"    and {len(wrong) - len(out)} more")
@@ -279,8 +291,6 @@ def main():
     words.add_argument("work", type=Path)
     words.add_argument("out", type=Path)
     words.add_argument("--only", default="")
-    # TODO: goes as soon as the game reads surfaces.images.
-    words.add_argument("--surfaces-inside", action="store_true")
     given = words.parse_args()
     os.nice(5)
     track = Path(str(given.track).removesuffix(".track")).resolve()
@@ -299,8 +309,6 @@ def main():
     replaces = plan.get("REPLACES", ())
     if not isinstance(replaces, tuple) or not set(replaces) <= set(REPLACED):
         raise Wrong(f"{track.name}/land.py: REPLACES is a tuple of {', '.join(REPLACED)}, such as (\"people\",)")
-    # A thing of the track only goes if the group that brings the new one is there and is built.
-    replaces = [name for name in REPLACED if name in replaces and name in chosen]
     wanted = {}
     for group in chosen:
         for name in files.constants(every[group]).get("KITS", ()):
@@ -318,7 +326,7 @@ def main():
         exported = pool.submit(export, work, programs, track)
         floor = pool.submit(ground, work, programs, scans, plan.get("GROUND", SCANS_OF_GROUND))
         made = {name: pool.submit(kit, work, programs, scans, raw, name) for name in sorted(wanted)}
-        land = Land(exported.result(), track.with_name(track.name + ".scene"), track.name)
+        land = Land(exported.result(), track.with_name(track.name + ".scene"), track.name, plan.get("EXACT_WALLS", True))
         floor = floor.result()
         kits, bad = {}, []
         for name, one in made.items():
@@ -339,35 +347,36 @@ def main():
     script(folder / "land.py").plan(land)
     say("the land is planned")
     # Also if their group isn't built now, so that people on the new seats aren't refused.
-    planned = plan.get("REPLACES", ())
-    land.without(sum(REPLACED[name] for name in planned))
-    if "stands" not in planned:
+    land.without(sum(REPLACED[name] for name in replaces))
+    if "stands" not in replaces:
         land.own = {}
     land.check = Check(land, shapes.values())
-    state.update(land=land, check=land.check, groups=groups, where=where)
+    state.update(land=land, check=land.check, groups=groups, where=where, replaces=replaces)
     # Not one process for each group from the start: some have next to nothing to do.
     with multiprocessing.get_context("fork").Pool(min(4, len(chosen))) as pool:
         results = dict(zip(chosen, pool.imap(in_own_process, chosen, chunksize=1)))
     say("all is placed and checked")
+    refused = []
     for group, (result, error) in results.items():
         if error:
             bad.append(f"places/{track.name}/{group}.py: {error}")
         elif result[1]:
-            bad += [f"{group}: {len(result[1])} of its {len(result[0])} places are refused", *told_wrong(land, names, *result)]
+            bad += [f"{group}: {len(result[1])} of its {len(result[0])} places are refused, all in {out}/refused.txt", *told_wrong(land, names, *result[:2])]
+            refused += [f"{group}: {line}" for line in told_wrong(land, names, *result[:2], 10**9, 10**9)]
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "refused.txt").write_text("".join(line + "\n" for line in refused))
     if bad:
         raise Wrong("\n".join(bad))
-    write(out, land, kits, shapes, {group: result[0] for group, (result, _) in results.items()}, programs, floor, shared, has_surfaces, replaces, given.surfaces_inside)
+    brings = set().union(*(result[2] for result, _ in results.values()))
+    write(out, land, kits, shapes, {group: result[0] for group, (result, _) in results.items()}, programs, floor, shared, has_surfaces, [name for name in replaces if name in brings])
 
 
-def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces, replaces, are_inside):
+def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces, replaces):
     """Numbers what is really used, joins it, and tells what each group has."""
-    replaces = [name for name in replaces if len(placed[name])]
     names, first = land.names, OWN if has_surfaces else GROUND
     every = np.concatenate([np.zeros((0, 8)), *placed.values()])
     used = np.unique(every[:, 0]).astype(int)
     kinds, moved, layers, at = [], {}, [f"{floor}:{','.join(map(str, range(GROUND)))}"], first
-    if shared and are_inside:
-        layers.append(f"{shared}:{','.join(map(str, range(OWN - GROUND)))}")
     (most, other), over = budgets(), []
     sheets_of = {i: set(np.unique(np.concatenate([one[1] for one in shapes[names[i]] if one]))) for i in used}
     for name, one in kits.items():
@@ -407,18 +416,18 @@ def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces
     number[[i for _, i in kinds]] = np.arange(len(kinds))
     every[:, 0] = number[every[:, 0].astype(int)]
     data = files.shapes_file([(name, shapes[names[i]]) for name, i in kinds], moved)
-    out.mkdir(parents=True, exist_ok=True)
+    # Nothing of an earlier build stays, since the game can't tell whether files belong together.
+    for name in ("plants.images", "plants.shapes", "plants.places", "surfaces.images"):
+        (out / name).unlink(missing_ok=True)
     # The first row: the track's length, that no tree of the other qualities stays, and whether 12 to 59 are the shared surfaces,
     # and what the kits bring in place of the track's own.
     head = [(-1, land.length, 1, int(has_surfaces), sum(REPLACED[name] for name in replaces), 0, 0, 0)]
     run([programs / "join", out / "new.images", *layers])
     (out / "new.shapes").write_bytes(data)
     np.concatenate([head, every]).astype("<f4").tofile(out / "new.places")
-    if shared and not are_inside:
+    if shared:
         shutil.copyfile(shared, out / "new.surfaces")
         (out / "new.surfaces").replace(out / "surfaces.images")
-    else:
-        (out / "surfaces.images").unlink(missing_ok=True)
     for ending in ("images", "shapes", "places"):
         (out / f"new.{ending}").replace(out / f"plants.{ending}")
     (out / "kinds.txt").write_text("".join(names[i] + "\n" for _, i in kinds))

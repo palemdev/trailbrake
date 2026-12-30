@@ -83,11 +83,13 @@ pub(super) struct Agent {
     running: Option<(String, Course)>,
     /// `Told::page_before` of the plan that runs.
     pub(super) page_before: u32,
+    /// A review opens in a moment, so nothing needs a notice that would be gone at once.
+    is_review_due: bool,
 }
 
 impl Agent {
     pub(super) fn new(folder: Folder) -> Agent {
-        Agent { folder, is_on: false, plans: Vec::new(), job: None, ready: None, running: None, page_before: 0 }
+        Agent { folder, is_on: false, plans: Vec::new(), job: None, ready: None, running: None, page_before: 0, is_review_due: false }
     }
 
     pub(super) fn say(&mut self, host: &mut impl Host, plan: &str, state: State, reason: Option<String>) {
@@ -245,7 +247,7 @@ impl Agent {
     fn keep_page(&mut self, host: &mut impl Host, name: &str, page: Page) -> Option<String> {
         let sheets = host.sheets(&page);
         let mut told = None;
-        if !host.is_reviewing() && host.gaze() != Gaze::Coach {
+        if !(host.is_reviewing() || self.is_review_due) && host.gaze() != Gaze::Coach {
             let text = format!("New from your coach: {}{}", page.title.trim_end_matches('.'), way_to("look at it", host));
             let seconds = reading_time(&text);
             told = Some(text.clone());
@@ -274,7 +276,8 @@ impl Agent {
         }
         let message = plan.message.take();
         // On the page of a review it stands there.
-        let show = |host: &mut _| show_message(host, message.as_deref());
+        let is_review_due = self.is_review_due;
+        let show = |host: &mut _| show_message(host, message.as_deref().filter(|_| !is_review_due));
         let Some(exercise) = plan.exercises.first() else {
             show(host);
             self.say(host, &name, State::Shown, None);
@@ -353,10 +356,11 @@ impl Trainer {
 
     fn take_up(&mut self, host: &mut impl Host, name: String, plan: Plan, now: &Now) {
         let message = plan.message.clone();
+        self.agent.is_review_due = self.reviewer.is_due;
         let Taken::Yes(notice) = self.agent.take_plan(host, name, plan, now) else { return };
         if let Some(message) = message {
             match &mut self.reviewer.review {
-                Some(review) if host.is_reviewing() => review.words = Some(message),
+                Some(review) if host.is_reviewing() || self.reviewer.is_due => review.words = Some(message),
                 // They read it as a notice now, and once more on the page that comes next, if there is an exercise for it.
                 _ if self.agent.has_waiting() || matches!(self.now, PracticeNow::On(_)) => (self.words, self.told) = (Some(message.clone()), Some(message)),
                 _ => {}

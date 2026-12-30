@@ -6,7 +6,7 @@ use exercise::{Braking, End, Outcome};
 use hud::{clock, lost_text, Sketch, SketchStretch};
 use math::Vec3;
 use menu::{Id, Item, Kind, Page, Place};
-use telling::practice::{goal_text, reason_text, speed_text, Them};
+use telling::practice::{goal_text, reason_text, speed_text, standing_text, Them};
 use training::{Part, Review, Trainer, Why};
 
 use super::coach::Reader;
@@ -62,8 +62,10 @@ pub fn page(trainer: Option<&Trainer>, reader: &Reader, attempts: Item, is_mph: 
             items.push(Item::new(0, "Where", Kind::Heading(columns)));
             items.extend(review.parts.iter().zip(FIRST_PART..).filter_map(|(part, id)| row_of_part(id, part, is_mph)));
         }
+        items.extend(review.verdict.as_ref().map(|verdict| Item::text(&format!("{verdict}."))));
         if let Some(goal) = &review.goal {
-            items.push(Item::text(&format!("Goal: {}.", goal_text(goal, is_mph))));
+            let standing = review.standing.as_ref().map_or(String::new(), |standing| format!(" {}.", standing_text(standing)));
+            items.push(Item::text(&format!("Goal: {}.{standing}", goal_text(goal, is_mph))));
         }
         items.extend(review.outlook.map(|outlook| Item::text(&format!("Goal reached. {outlook}."))));
         // They may also ask an agent about an exercise of their own.

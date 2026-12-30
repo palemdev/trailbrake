@@ -1,6 +1,6 @@
 //! What comes next, with a program that has no track, so that nothing more can be made.
 
-use coach::{Attempt, Course, Folder, Now, Page, Plan, Step, Verdict, Within};
+use coach::{Attempt, Course, Folder, Goal, Miss, Now, Page, Plan, Step, Verdict, Within};
 use content::starts::{Ground, Usual};
 use laps::{Laps, Stretch};
 use telling::practice::Them;
@@ -41,6 +41,9 @@ impl Host for Program {
     fn stretches(&self, _: u32, borders: &[f64]) -> Option<(Vec<Stretch>, Vec<Stretch>)> {
         let stretch = |ticks: f64| vec![Stretch { ticks, slowest: 1.0 }; borders.len() - 1];
         Some((stretch(100.0), stretch(50.0)))
+    }
+    fn verdict(&self, _: Option<(&Goal, Option<Miss>)>, _: Them) -> Option<String> {
+        Some(String::from("Fastest so far"))
     }
     fn is_reviewing(&self) -> bool {
         self.is_reviewing
@@ -147,7 +150,7 @@ fn a_goal_says_what_really_comes_next() {
     let mut program = Program::default();
     trainer.go_on(&mut program);
     trainer.hear(&mut program, DONE);
-    assert!(program.shown == ["The next exercise comes after this attempt", "Goal reached. The next exercise follows"], "{:?}", program.shown);
+    assert!(program.shown == ["The next exercise comes after this attempt"] && trainer.outlook == Some("The next exercise follows"), "{:?}", program.shown);
 }
 
 #[test]
@@ -158,7 +161,7 @@ fn a_goal_still_leads_on_if_the_players_own_wish_cant_be_done() {
     trainer.next = Some(Next { step, starts: Starts::Making(Task::Recorded(search)), is_wanted: true });
     let mut program = Program::default();
     trainer.hear(&mut program, DONE);
-    assert!(program.shown == ["Goal reached. First comes the start that you asked for"]);
+    assert!(program.shown.is_empty() && trainer.outlook == Some("First comes the start that you asked for"));
     trainer.take_next(&mut program);
     // The next one is wanted now, and not only got ready. Nothing can be made without a track, so both are left out.
     assert!(program.shown.iter().any(|text| text.starts_with("Exercise 2 can't be driven")), "{:?}", program.shown);
@@ -299,8 +302,10 @@ fn a_goal_brings_a_review_and_then_what_to_do_next() {
     trainer.reviewer.begin(&outcome(0, End::Done, 100), false);
     drives(&mut trainer, &mut program, &[300]);
     assert!(reviewed(&trainer) == Some((300, Why::Goal)) && reported(&trainer) == Some(300));
-    // The notice makes way for the page, which says the same.
-    assert!(trainer.review().unwrap().outlook == Some("It goes on as before") && trainer.take_told(true) == program.shown.last().cloned());
+    // The page says all of it, and no notice does that would be gone at once.
+    let review = trainer.review().unwrap();
+    assert!(review.outlook == Some("It goes on as before") && review.standing.is_some_and(|standing| standing.is_reached_now) && review.verdict.is_some());
+    assert!(program.shown.is_empty(), "{:?}", program.shown);
     trainer.coming.push((4, Coming::Step { step: Step { at: 1, faster: 0.0 }, starts: Vec::new() }));
     let made = [PracticeNote::Made(outcome(0, End::Done, 90), Beginning { lesson: 4, start: Start::NONE, is_variant: false })];
     let now = trainer.now;
@@ -427,6 +432,19 @@ fn words_go_with_what_they_were_about() {
     assert!(one.words.is_none());
     say(&mut one, &mut program);
     assert!(one.words.is_none() && one.take_told(true).is_none() && program.shown.len() == 2);
+}
+
+/// It opens in a moment, and a notice of what is on it would only flash.
+#[test]
+fn what_comes_just_before_a_review_is_in_it() {
+    let (mut trainer, mut program) = (trainer("stay"), Program::default());
+    trainer.agent.is_on = true;
+    trainer.reviewer.begin(&outcome(0, End::Done, 100), false);
+    drives(&mut trainer, &mut program, &[300]);
+    let words = Plan::read("[practice]\nversion = 1\ntrack = a\ncar = b\nmessage = Brake later.\n").unwrap();
+    trainer.take_up(&mut program, String::from("say"), words, &Now::read(""));
+    trainer.take_up(&mut program, String::from("page"), page(), &Now::read(""));
+    assert!(program.shown.is_empty() && trainer.review().unwrap().words.as_deref() == Some("Brake later.") && trainer.agent.newest_page() == 1);
 }
 
 /// The player hears of it, unless they look at a review, where it opens by itself. The agent hears once that they opened it.

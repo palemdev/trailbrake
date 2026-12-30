@@ -283,3 +283,7 @@ After a third drive that day the owner said that the menu jumps around, and that
 - **What to do comes first.** The owner said so on the same day: the button leads to the exercise's start, and there the car waits beside a page with the title, the note, the goal and how it goes. Beside it is the coach's page if one came after the exercise was set, or since the last attempt and still unread, and otherwise a picture of the piece. If the coach sets another exercise meanwhile, the button leads to that one instead. Only "Start" begins the first attempt. Each further exercise of a set has the same page, and another start or speed has none.
 - **"From your coach" begins with the button that leads there,** which has the focus.
 - **A notice goes once a page says the same.** Any other one stays. What the coach says during an attempt is in the review after it.
+
+After a fourth drive the owner said that what pops up as an attempt ends is gone at once, since the review opens.
+
+- **Only the time, or why there is none,** shows between an attempt and its review. The sentence that compares it with the attempts before, how far the goal is, and that it is reached are in the review, and a notice from before goes. What the coach sends in that moment goes into the review without a notice.

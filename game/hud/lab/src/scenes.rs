@@ -104,11 +104,9 @@ fn practice_of(name: &str) -> Option<Practice> {
             best: Some(best),
             last,
             own,
-            goal: Some(String::from("BRAKED TOO EARLY, GOAL 0 OF 3")),
             piece: Some((0.85, 0.12)),
             corners: ["Kanzel", "Heimkehr"].map(String::from).into(),
             headline: attempts.is_empty().then(|| String::from("Kanzel, then Heimkehr")),
-            words: (!attempts.is_empty()).then(|| String::from("Slowest so far, but the best exit: braked 43 m earlier than in attempt 2. 1.5 km/h short of the goal")),
             attempts,
             quiet: None,
         })

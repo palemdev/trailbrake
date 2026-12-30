@@ -6,7 +6,8 @@ use crate::practice::{self, About, Them};
 
 use crate::say;
 use crate::starts::{Ground, Usual};
-use coach::{Course, Now, Shelf, Within};
+use coach::{Course, Goal, Miss, Now, Shelf, Within};
+use exercise::End;
 use laps::{Laps, Stretch};
 use pages::Wanted;
 use replay::{CarFile, Recording};
@@ -85,6 +86,10 @@ impl Host for Game<'_> {
         self.laps.stretches(attempt, borders)
     }
 
+    fn verdict(&self, goal: Option<(&Goal, Option<Miss>)>, them: Them) -> Option<String> {
+        self.diary.verdict(&About { goal, them, corners: Vec::new(), round: 0.0, is_mph: self.is_mph() })
+    }
+
     fn is_reviewing(&self) -> bool {
         self.is_reviewing
     }
@@ -158,6 +163,10 @@ impl Game<'_> {
         } else {
             self.train(|trainer, game| trainer.pass(game, about(), &now));
         }
+        // What to do has been read, and the review comes in a moment.
+        if about().any(|note| matches!(note, PracticeNote::Attempt(outcome) if outcome.end != End::Restarted)) {
+            self.clear_notice(true);
+        }
         self.notes = notes;
     }
 
@@ -203,7 +212,6 @@ impl Game<'_> {
         let corners = coach::corners_within(&self.corners, now.start.place.distance, now.length, round);
         About {
             goal: self.trainer().and_then(|trainer| trainer.goal()),
-            goal_line: self.trainer().and_then(|trainer| trainer.goal_line()),
             them: self.trainer().map_or(Them::FirstDrive, |trainer| trainer.them()),
             corners: corners.into_iter().map(|corner| corner.name).collect(),
             round,

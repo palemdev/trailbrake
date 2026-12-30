@@ -16,13 +16,13 @@ pub use briefing::Briefing;
 pub use making::{Search, Wished};
 pub use review::{Part, Review, Why};
 
-use coach::{Folder, Page, Shelf, Standing, State, Step, Within};
+use coach::{Folder, Goal, Miss, Page, Shelf, Standing, State, Step, Within};
 use content::starts::{Ground, Usual};
 use laps::{Laps, Stretch};
 use replay::CarFile;
 use session::{Beginning, ExerciseNow, Lesson, PracticeNote, PracticeNow, Spot};
 use store::Store;
-use telling::practice;
+use telling::practice::{self, Them};
 
 use agent::Agent;
 use making::Task;
@@ -63,6 +63,8 @@ pub trait Host {
     fn corners(&self, start: f64, length: f64) -> Vec<Within>;
     /// See `Laps::stretches`.
     fn stretches(&self, attempt: u32, borders: &[f64]) -> Option<(Vec<Stretch>, Vec<Stretch>)>;
+    /// The last attempt in a sentence, against those before it. The goal has what it lacked for it.
+    fn verdict(&self, goal: Option<(&Goal, Option<Miss>)>, them: Them) -> Option<String>;
     /// The player looks at a review.
     fn is_reviewing(&self) -> bool;
     fn gaze(&self) -> Gaze;
@@ -157,7 +159,7 @@ pub struct Trainer {
     untold: Option<u32>,
     /// The newest of the coach's pages when the last attempt was over. A later one may be about what comes.
     last_page: u32,
-    /// The last notice that a page says too: what the exercise is about, how the goal stands, and that something waits.
+    /// The last notice that a page says too: what the exercise is about, what the coach has sent, and that something waits.
     told: Option<String>,
     /// What the coach has said since the last review, which the next page has to have.
     words: Option<String>,

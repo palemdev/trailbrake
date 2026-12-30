@@ -2110,11 +2110,9 @@ fn practising(stage: PracticeStage, failure: Option<&'static str>) -> Hud {
         best: Some(passage(7_000, 84.0)),
         last,
         own: Some(ControlInput { steering: 0.5, brake: 1.0, ..ControlInput::NONE }),
-        goal: Some(String::from("TOO SLOW IN BETWEEN, GOAL 10 OF 12")),
         piece: Some((0.95, 0.1)),
         corners: ["Kanzel", "Heimkehr", "Sägewerk", "Weiher", "Försterei"].map(String::from).into(),
         headline: failure.map(|_| String::from("Kanzel, then Heimkehr")),
-        words: Some(String::from("Slowest so far, but the quickest at the end: braked 143 m earlier and 27 km/h slower in the corner than in attempt 12. 11 km/h short of the goal")),
         attempts: std::iter::once(last).chain((1..10).rev().map(attempt)).collect(),
         quiet: None,
     }));

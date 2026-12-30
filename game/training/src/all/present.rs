@@ -122,8 +122,8 @@ impl Trainer {
             (None, Some(Then::Next)) => "That was the last one of the set",
             (None, _) => "It goes on as before",
         };
+        // The review says it.
         self.outlook = Some(more);
-        self.tell(host, format!("Goal reached. {more}"), LONG);
         if let (Some(step), true) = (next, is_free) {
             self.want(host, step);
         }
@@ -285,10 +285,5 @@ impl Trainer {
     pub fn goal(&self) -> Option<(&Goal, Option<Miss>)> {
         let goal = self.agent.exercise()?.goal.as_ref()?;
         Some((goal, self.standing.as_ref().and_then(|standing| standing.miss)))
-    }
-
-    /// How far the goal is, for the display after an attempt.
-    pub fn goal_line(&self) -> Option<String> {
-        self.standing.as_ref().map(practice::standing_line)
     }
 }

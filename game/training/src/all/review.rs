@@ -1,7 +1,7 @@
 //! A look back at each attempt while the car stands: against the first drive from the same start, and where the time went.
 //! The game opens it as the next lead-in begins, so nothing goes on before the player wants it.
 
-use coach::{Goal, Within};
+use coach::{Goal, Standing, Within};
 use exercise::{Braking, End, Outcome, Stage};
 use laps::Stretch;
 use session::PracticeNow;
@@ -57,6 +57,10 @@ pub struct Review {
     pub length: f64,
     /// The next exercise of a set may have begun behind the page, with another one.
     pub goal: Option<Goal>,
+    /// How far that was after it.
+    pub standing: Option<Standing>,
+    /// Against the attempts before it, unless `sentence` says all of that.
+    pub verdict: Option<String>,
     /// What follows the goal that this attempt has reached.
     pub outlook: Option<&'static str>,
     /// What the player's agent has said of it, or since the review before it.
@@ -149,7 +153,9 @@ impl Trainer {
         let is_reached = self.standing.is_some_and(|standing| standing.is_reached_now);
         let why = if is_reached { Why::Goal } else if is_wanted { Why::Asked } else { Why::Attempt };
         let them = self.them();
-        let review = Review { attempt: *attempt, first, them, why, parts, start, length, goal: self.goal().map(|(goal, _)| *goal), outlook: self.outlook.take(), words: self.words.take(), is_agents };
+        let verdict = host.verdict(self.goal(), them).filter(|text| !matches!(attempt.end, End::Failed(reason) if text == practice::reason_text(reason)));
+        let goal = self.goal().map(|(goal, _)| *goal);
+        let review = Review { attempt: *attempt, first, them, why, parts, start, length, goal, standing: self.standing, verdict, outlook: self.outlook.take(), words: self.words.take(), is_agents };
         self.reviewer.review = Some(review);
         (self.reviewer.is_due, self.reviewer.is_past, self.reviewer.is_other) = (true, false, false);
         self.last_page = self.newest_page();
@@ -320,7 +326,7 @@ mod tests {
             let of = |(ticks, slowest): (f64, f64)| Stretch { ticks, slowest };
             part.drives = Some((of(own), of(first)));
         }
-        Review { attempt, first, them: Them::Computer, why: Why::Asked, parts, start: 0.0, length: 300.0, goal: None, outlook: None, words: None, is_agents: false }
+        Review { attempt, first, them: Them::Computer, why: Why::Asked, parts, start: 0.0, length: 300.0, goal: None, standing: None, verdict: None, outlook: None, words: None, is_agents: false }
     }
 
     #[test]

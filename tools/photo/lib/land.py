@@ -130,7 +130,7 @@ class Land:
         """The track's own things of a sort that kits may replace, or its "houses": a record array with
 
         kind    such as "window", "door" or "street lamp", and for houses their style, such as "town" or "timbered"
-        foot    x, y, z of the middle of its lower edge at its front. For boats their middle, at the water
+        foot    x, y, z of the middle of its lower edge at its front, and for a window on the wall's face. For boats their middle, at the water
         out     x, y of the way that it looks
         turn    in rad for `rows`, so that a shape's front looks that way. A boat's bow is along its x
         size    how wide, high and deep it is

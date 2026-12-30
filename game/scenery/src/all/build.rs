@@ -45,7 +45,7 @@ pub(super) struct Here {
     pub number: usize,
     pub out: Vec3,
     pub right: Vec3,
-    /// Whether its front, right side, back and left side look towards the road near it. Only the windows and doors there may be replaced.
+    /// Whether one can see its front, right side, back and left side from the road. Only the windows and doors there may be replaced.
     pub seen: [bool; 4],
 }
 
@@ -80,11 +80,12 @@ impl Builder {
     }
 
     /// The same for something on a wall, with a note of it. `place` takes how far to the right, up and out of the wall, and the
-    /// middle of its lower edge is at `foot`. Windows and doors only count on a house's side that looks towards the road.
+    /// middle of its lower edge is at `foot`. Windows and doors only count on a side of a house that one can see from the road: see `Sight`.
+    /// What is made of something of the same part, such as a window of its panes and shutters, is noted once, as a whole.
     pub fn on_wall(&mut self, (part, kind): (u16, &'static str), place: &impl Fn(f64, f64, f64) -> Vec3, foot: [f64; 2], size: [f64; 3], colour: Option<[f64; 3]>, make: impl FnOnce(&mut Builder)) {
         let at = place(foot[0], foot[1], 0.0);
         let out = (place(foot[0], foot[1], 1.0) - at).normalized_or(UP);
-        if part == Part::WINDOWS && !self.house.is_some_and(|house| house.seen[house.side(out) as usize]) {
+        if self.part == part || part == Part::WINDOWS && !self.house.is_some_and(|house| house.seen[house.side(out) as usize]) {
             return make(self);
         }
         self.as_part(part, |builder| {

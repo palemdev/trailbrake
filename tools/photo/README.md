@@ -29,7 +29,7 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 `make(k)` returns shapes by name, each as three: from near, from further away, and from afar. The last ones may be `None`, and then nothing is drawn there. `whole`, `low` and `same` of `lib/solids.py` do that for you.
 
 - **In m, front to -y,** which is where the track is. x goes along it, z up. The foot is at 0, and walls go down to `FOOT`, since land is never level.
-- **`Solids(k)`** has `face`, `box`, `beam`, `log`, `mound`, `gable`, `window` and `model`, which takes an object of a scan and thins it to so many triangles. Corners of a face go counterclockwise as seen from outside, and only that side is drawn.
+- **`Solids(k)`** has `face`, `box`, `beam`, `log`, `mound`, `gable`, `window` and `model`, which takes an object of a scan and thins it to so many triangles. Corners of a face go counterclockwise as seen from outside, for the drafts in Blender. The game draws both sides, and lights each by its corners' normals.
 - **`Growing(k)`** in `lib/growing.py` has trees, low plants and cards of grass.
 - **Chance** is `k.rng`, after `k.dice(NUMBER)`. Never take other chance or the time, or a build differs from the last one.
 - **`fine`:** the middle shape should have a quarter of the triangles or fewer. Only something as simple as the bench can't save that much.
@@ -75,7 +75,22 @@ They come from `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `
 - **`clear(land)`,** if your file has it, keeps plants of the land's plan away: `land.keep_free(xy, reach)`.
 - **Forest, lawn and the like** are in `lib/planting.py`. `places/falkenbruch/sites.py` shows places with many things.
 
-**In place of the track's own.** `REPLACES` in the track's `land.py` names what the kits bring anew: `people`, `stands`, `rails` (with concrete), `tyres` (with belts), `fences`, `windows` (with doors, frames, sills, shutters and boxes, but not those of modern houses, of large single buildings, and of walls that look away from the road), `shops` (fronts, panes, their doors, awnings, boards and signs), `street` (lamps), `boats` (not the freighters), `yards` (containers), `beach` (huts), `gardens` (fences, hedges, bushes and beds, but not the lawn), `chapel` and `vines` (not the soil below them). The wall behind a window or a shop is whole. `land.old(NAME)` has the places of the last nine, and a kit of a sort has to cover all of them. The game no longer draws the track's own ones of a sort once something of it is placed: by the group of that name for the first two, and for the others of a shape that a places file names, such as `STANDS_IN = {"barriers/rail*": "rails"}`, where `*` is for all that begin so. `--only` counts just the groups that it builds.
+**The ground.** A places file may have `ground(paint)`, also without `place`. It paints cobbles, sand, fields and meadow on grass and paving, never on the road, its kerbs or gravel.
+
+| Call | Paints |
+|---|---|
+| `paint.area(points, kind, soft=1.5, colour=None, way=None, much=1.0)` | What is inside of these x, y in the world |
+| `paint.line(points, wide, kind, ...)` | A path |
+| `paint.beside(from_m, to_m, side, near, far, kind, ...)` | A strip along the lap, `near` to `far` m behind the wall |
+
+- **`kind`** is one of `MAP` in the track's `land.py`, four at most: its sheet or `None`, m of ground in a sheet, relief in m, roughness, colour, and maybe `"slabs"` for the joints of paving. `None` as a kind gives the game's own ground back.
+- **`soft`** is how wide the edge is in m, `colour` is linear and replaces the kind's own, `much` is the share, and `way` turns the sheet, in degrees from x towards y, in steps of 5.6.
+- **Later calls lie over earlier ones,** groups by the alphabet. `--only` still paints all groups' ground.
+- **How fine it is:** `wide` / (992 * `tiles`) m, so 0.7 m for 1400 m and 2 m for 4096 m. Beyond its square, the map is mirrored. It takes 2 sheets with `tiles` 1 and 8 with 2.
+
+**Panes.** `GLASS_SHEETS = (0, 1)` at the top of a kit says that its first two sheets have panes: alpha 1 is a frame, 0.75 is glass, which then mirrors the sky over what the sheet shows, and below 0.5 there is a hole.
+
+**In place of the track's own.** `REPLACES` in the track's `land.py` names what the kits bring anew: `people`, `stands`, `rails` (with concrete), `tyres` (with belts), `fences`, `windows` (with doors, frames, sills, shutters and boxes, but not those of modern houses, of large single buildings, and of walls that nobody sees from the road), `shops` (fronts, panes, their doors, awnings, boards and signs), `street` (lamps), `boats` (not the freighters), `yards` (containers), `beach` (huts), `gardens` (fences, hedges, bushes and beds, but not the lawn), `chapel` and `vines` (with the bare soil below them). The wall behind a window or a shop is whole. `land.old(NAME)` has the places of the last nine, and a kit of a sort has to cover all of them. The game no longer draws the track's own ones of a sort once something of it is placed: by the group of that name for the first two, and for the others of a shape that a places file names, such as `STANDS_IN = {"barriers/rail*": "rails"}`, where `*` is for all that begin so. `--only` counts just the groups that it builds.
 
 **Barriers named in `STANDS_IN`** may stand at the wall, but only where the track has its own of that sort, with face and top within 5 cm of it. For the face of rails and concrete, the wall that a car touches counts as well, which in bends is a little beside the drawn one. `land.faces` has the faces as the game draws them, and `land.upright` all upright ones. The build writes each one that is off into `refused.txt` in OUT.
 

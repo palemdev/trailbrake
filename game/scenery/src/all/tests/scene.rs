@@ -224,6 +224,26 @@ fn a_shore_cuts_through_triangles() {
     }
 }
 
+/// Kits make the beach beside the huts, on the left from 2750 to 2955 m, and the quay's edge goes only there.
+#[test]
+fn the_quay_goes_with_the_beach() {
+    let track = parse_track(include_str!("moewenkai.track")).unwrap();
+    let scene = read_scene(include_str!("moewenkai.scene"), track.info().length).unwrap();
+    let mut pieces = Vec::new();
+    sea::sea(&track.parts(), &scene, &mut pieces);
+    let mut count = 0;
+    for piece in &pieces {
+        for (corners, _) in piece.shape.indices.chunks_exact(3).zip(piece.parts()).filter(|(_, part)| *part == Part::HUTS) {
+            let [x, y, z] = piece.shape.vertices[corners[0] as usize].position.map(|part| part as f64);
+            let at = track.place(piece.origin + vec3(x, y, z), &mut Segment::UNKNOWN.clone()).unwrap();
+            assert!(at.offset > 0.0 && (2715.0..2990.0).contains(&at.distance), "{at:?}");
+            count += 1;
+        }
+    }
+    // Four of the edge each 12 m. This shore happens to have no bollards: each would be right between two pieces of its edge.
+    assert!((60..90).contains(&count), "{count}");
+}
+
 /// Houses stand behind the walls of whichever road is near, on land, and with some room.
 #[test]
 fn houses_stand_clear_of_roads_and_the_sea() {
@@ -499,4 +519,20 @@ fn boards_stand_side_by_side_also_in_a_bend() {
         // The picture, and what holds it.
         assert!(pieces.len() == 2 && pieces.iter().any(|piece| piece.flags & Draw::LEAVES != 0 && piece.shape.vertices.len() == 4));
     }
+}
+
+/// A house right behind another one isn't seen, and one that looks over it is.
+#[test]
+fn a_house_hides_what_is_behind_it() {
+    let track = oval();
+    let line = &track.parts().lay.line;
+    let frame = line.frame_at(100.0);
+    // Outside of the oval, which turns to the left, so that all of the road is in front.
+    let out = vec3(-frame.ahead_y, frame.ahead_x, 0.0);
+    let along = vec3(frame.ahead_x, frame.ahead_y, 0.0);
+    let at = |away: f64| vec3(frame.x, frame.y, frame.height) - out * away;
+    let block = |away: f64, long: f64| sight::Block { middle: at(away), sides: [along * long, out * 5.0], top: frame.height + 10.0 };
+    let sight = sight::Sight::new(line, vec![block(20.0, 2000.0), block(40.0, 5.0)]);
+    let sees = |own: usize, away: f64, high: f64| sight.sees(own, at(away), along * 5.0, out, high);
+    assert!(sees(0, 15.0, 10.0) && !sees(1, 35.0, 10.0) && sees(1, 35.0, 60.0));
 }

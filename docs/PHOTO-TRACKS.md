@@ -1,6 +1,6 @@
 # The Rabenkamm and the Möwenkai like a photo
 
-Status: a plan of 2026-12-30, which the owner asked for. The owner answered all four questions of section 9 on that day, and asked for more agents and more assets, all made by ourselves. This version has both. Steps 1 and 2 are built, and section 10 says how it turned out. It is not in `main` yet. It continues [PHOTO-TRACK.md](PHOTO-TRACK.md), which made the first track, and stands on the branch `photo-tracks`, made from `photo-track-plan` at 62e8e9a0, whose look the owner approved.
+Status: a plan of 2026-12-30, which the owner asked for. The owner answered all four questions of section 9 on that day, and asked for more agents and more assets, all made by ourselves. This version has both. Steps 1 and 2 are built, and section 10 says how it turned out. It is in `main`, and released on 2026-12-30 with `ea2877f0`. It continues [PHOTO-TRACK.md](PHOTO-TRACK.md), which made the first track, and was built on the branch `photo-tracks`, made from `photo-track-plan` at 62e8e9a0, whose look the owner approved.
 
 ## Overview
 

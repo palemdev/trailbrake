@@ -32,8 +32,9 @@ layout(set = 1, binding = 0) uniform Frame {
     vec4 lamps;       // how bright the headlamps of each of `cars` are
     vec4 pools;       // what the lamps beside the track give where their map is white; w: the shine of what glows in the dark
     vec4 pool_place;  // xy: the map's corner, z: 1 / its width; w: the stars
-    vec4 inside;      // x: 1 if the camera is in the first car; y: 1 if the photographed sky is there, for PHOTO
+    vec4 inside;      // x: 1 if the camera is in the first car; y: 1 if the photographed sky is there; z: see `wear` in tb_backend.h
     vec4 rain;        // see `rain` in tb_backend.h
+    vec4 place;       // xyz: the camera's in the world; w: 1 if there are scans for walls
 } frame;
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow shadow_maps;
 layout(set = 1, binding = 2) uniform sampler2DArray colours; // see tb_images_set
@@ -45,6 +46,7 @@ layout(set = 1, binding = 5) uniform sampler2DArray lamp_map;
 #ifdef PHOTO
 layout(set = 1, binding = 6) uniform sampler2DArray sky_image; // see TB_IMAGES_SKY
 layout(set = 1, binding = 7) uniform sampler2DArray plants;    // more sheets, from the number PLANTS on
+layout(set = 1, binding = 8) uniform sampler2DArray scans;     // the same, sharp from aside too, for walls
 
 const uint PLANTS = 128u;
 layout(constant_id = 2) const int SAMPLES = 4; // of each pixel
@@ -61,6 +63,11 @@ vec3 photographed(vec3 direction, float rough) {
     vec3 at = direction / (abs(direction.x) + abs(direction.y) + abs(direction.z));
     vec2 on = at.z >= 0.0 ? at.xy : (1.0 - abs(at.yx)) * vec2(at.x >= 0.0 ? 1.0 : -1.0, at.y >= 0.0 ? 1.0 : -1.0);
     return textureLod(sky_image, vec3(on * 0.5 + 0.5, 0.0), rough > 0.0 ? 2.0 + 5.0 * sqrt(rough) : 0.0).rgb;
+}
+
+// Whether a sheet is solid all over: the ground's, and those for walls if the track has them.
+bool is_surface(uint sheet) {
+    return sheet >= PLANTS && sheet < PLANTS + (frame.place.w > 0.0 ? TB_SCAN_LAST + 1 : TB_SCAN_FIRST);
 }
 
 // The samples of a pixel that something covers so much of. Which ones it is differs from pixel to pixel, so that the steps don't

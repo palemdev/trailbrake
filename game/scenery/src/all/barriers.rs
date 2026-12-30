@@ -108,7 +108,7 @@ fn part<'a>(track: &'a Parts, stations: &Stations, i: usize, side: usize) -> Opt
 pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to): (usize, usize), free: &mut [f64; 2], pieces: &mut Vec<Piece>) {
     let whole = track.lay.line.length;
     for side in 0..2 {
-        let (mut builder, mut tyres, mut nets) = (Builder::new(), Builder::new(), Builder::new());
+        let (mut builder, mut tyres, mut nets, mut shade) = (Builder::new(), Builder::new(), Builder::new(), Builder::new());
         for i in from..to {
             let Some(part) = part(track, stations, i, side) else {
                 free[side] = 0.0;
@@ -128,7 +128,9 @@ pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to
                 }
             }
             // From the wall towards the track, the way of the road goes to the left for walls on the left.
-            nets.shade(part.before.map(|[a, b]| if side == 0 { [b, a] } else { [a, b] }), SHADE_ABOVE);
+            let rows = part.before.map(|[a, b]| if side == 0 { [b, a] } else { [a, b] });
+            nets.shade(rows, SHADE_ABOVE);
+            shade.shade(rows, SHADE_ABOVE);
             if kind != Barrier::Tyres {
                 free[side] = 0.0;
             }
@@ -157,6 +159,10 @@ pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to
         builder.finish(pieces);
         tyres.finish(pieces);
         nets.finish_net(pieces);
+        // Whatever stands there in place of these throws the same.
+        let from = pieces.len();
+        shade.finish_net(pieces);
+        super::mark(pieces, from, super::Part::BARRIERS | super::Part::INSTEAD, false);
     }
 }
 

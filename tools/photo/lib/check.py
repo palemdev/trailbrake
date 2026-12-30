@@ -14,6 +14,8 @@ SPARE, SOLID = 0.3, 0.12
 # So near to a camera's way to a car a thing hides some of it, and over so many m of the lap it may do so. The car may be so far
 # from the edge of the asphalt.
 ASIDE, HIDES, EDGE = 0.8, 8.0, 1.5
+# So near to the track's own thing has to be what stands in for it, and its parts before a wall to one of the own one's feet.
+SAME, FOOT = 0.1, 0.6
 STEP = 4.0  # m of the lap from one look of a camera to the next
 CAR = 0.6  # what is to be seen of a car, above the road
 KINDS = ("the road", "a kerb", "the grass before the wall", "gravel", "the run-off")
@@ -79,9 +81,10 @@ class Check:
         self.looks = np.concatenate(looks)
         self.sight, self.sight_flat = cKDTree(self.looks[:, 1:]), cKDTree(self.looks[:, 1:3])
 
-    def wrong(self, rows):
-        """For each row that mustn't stay its number, how bad it is, and why in words."""
-        found = {}
+    def wrong(self, rows, stands_in={}):
+        """For each row that mustn't stay its number, how bad it is, and why in words. `stands_in` has the feet of the track's own
+        thing for kinds that take its place."""
+        found, self.stands_in = {}, stands_in
         for part in (self.on_road, self.in_wall, self.before_camera):
             for number, much, why in part(rows):
                 found.setdefault(number, (much, why))
@@ -105,6 +108,11 @@ class Check:
             # Grass may stand on grass, and nothing else before the walls.
             most = np.where((kind == 2) & (spare == SPARE), GRASS, FLAT)
             bad = (above < OVERHEAD) & (above > most) & (behind < -spare)
+            for kind_in, feet in self.stands_in.items():
+                # Its place is the middle between the feet.
+                mine = rows[part][whose]
+                same = (mine[:, 0] == kind_in) & (np.hypot(*(mine[:, 1:3] - feet[:, :2].mean(0)).T) <= SAME)
+                bad &= ~(same & (np.hypot(*(p[:, None, :2] - feet[None, :, :2]).transpose(2, 0, 1)).min(1) <= FOOT))
             for one in np.unique(whose[bad]):
                 mine = np.flatnonzero(bad & (whose == one))
                 worst = mine[behind[mine].argmin()]

@@ -16,11 +16,16 @@
 set -euo pipefail
 most=8
 is_beside=0
+test_yield=0
 if [ "${1:-}" = --beside ]; then
     is_beside=1
     shift
 fi
-[ $# -gt 0 ] || { sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2; }
+if [ "${1:-}" = --test-yield ]; then
+    test_yield=1
+    shift
+fi
+[ $test_yield = 1 ] || [ $# -gt 0 ] || { sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2; }
 
 # To wait for a turn while holding one can block everybody for good: whoever wants to be alone waits for the first
 # turn to end, and the second one waits behind them. The variable has the kind of turn and the folder of the run that
@@ -37,25 +42,43 @@ if [ "$held" = beside ] && [ $is_beside = 0 ]; then
     exit 2
 fi
 
-# Yield to full timing checks (whole game/check.sh, ci.sh speed/stock-speed) so interactive or single-part GPU runs in
-# another worktree don't steal the GPU lock or starve a merge check. Non-blocking probes avoid blocking shared waiters.
+# Yield to whole game/check.sh runs (whole-game-check.lock) and timing checks (timing-checks.lock: ci.sh speed/stock-speed
+# and # Alone: / retry runs in game/check/run.py) so interactive GPU runs in another worktree don't steal the GPU lock or
+# starve a merge check. Non-blocking probes avoid blocking shared waiters.
+# Lock order is whole-game-check.lock -> timing-checks.lock -> gpu lock: a caller already holding timing-checks.lock
+# (TRAILBRAKE_HOLDING_TIMING=1) never waits on whole-game-check.lock, avoiding AB/BA deadlock with a whole check.
 timing_lock=${TRAILBRAKE_TIMING_LOCK:-$HOME/.cache/trailbrake/timing-checks.lock}
-if [ $is_nested = 0 ] && [ "${TRAILBRAKE_HOLDING_TIMING:-0}" != 1 ] && [ -e "$timing_lock" ]; then
+whole_lock=${TRAILBRAKE_WHOLE_LOCK:-$HOME/.cache/trailbrake/whole-game-check.lock}
+is_lock_busy() {
+    [ -e "$1" ] || return 1
+    local rc=0
+    flock --exclusive --nonblock -E 42 "$1" true 2> /dev/null || rc=$?
+    [ "$rc" -eq 42 ]
+}
+waiting_on_check_lock() {
+    if [ "${TRAILBRAKE_HOLDING_WHOLE:-0}" != 1 ] && [ "${TRAILBRAKE_HOLDING_TIMING:-0}" != 1 ] && is_lock_busy "$whole_lock"; then
+        return 0
+    fi
+    if [ "${TRAILBRAKE_HOLDING_TIMING:-0}" != 1 ] && is_lock_busy "$timing_lock"; then
+        return 0
+    fi
+    return 1
+}
+if [ $test_yield = 1 ]; then
+    [ $is_nested = 0 ] && waiting_on_check_lock && exit 10
+    exit 0
+fi
+if [ $is_nested = 0 ]; then
     told=0
-    while true; do
-        rc=0
-        flock --exclusive --nonblock -E 42 "$timing_lock" true 2> /dev/null || rc=$?
-        [ "$rc" -eq 42 ] || break
+    while waiting_on_check_lock; do
         if [ $told = 0 ]; then
-            # Re-probe briefly so simultaneous --beside probes don't mistake each other for a timing check.
-            sleep 0.15
-            rc=0
-            flock --exclusive --nonblock -E 42 "$timing_lock" true 2> /dev/null || rc=$?
-            [ "$rc" -eq 42 ] || break
-            echo "offscreen: waiting for timing checks to finish" >&2
+            # Re-probe with small jitter so simultaneous --beside probes don't mistake each other for a held check lock.
+            sleep "0.$((10 + RANDOM % 15))"
+            waiting_on_check_lock || break
+            echo "offscreen: waiting for game/timing checks to finish" >&2
             told=1
         fi
-        sleep 1
+        sleep "1.$((RANDOM % 5))"
     done
 fi
 

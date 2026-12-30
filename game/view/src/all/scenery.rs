@@ -6,7 +6,7 @@ use tb_types::{Draw, Quality};
 use super::camera::{Eye, Lens};
 use super::screens::{Views, NOWHERE};
 use super::shadows::Shadows;
-use super::{Placed, WHITE};
+use super::{Placed, INSTEAD, WHITE};
 
 /// Nothing whose nearest point is further away is drawn, in m. It is larger than most tracks.
 const SIGHT: f64 = 3000.0;
@@ -54,11 +54,14 @@ pub(super) struct Shown {
     pub see_through: Vec<Draw>,
 }
 
-/// What the cameras see, and what throws a shadow on that. In a mirror there are no `shadows`, since those are thrown already.
-pub(super) fn shown(pieces: &[Placed], quality: Quality, views: &Views, shadows: Option<&Shadows>) -> Shown {
+/// What the cameras see, and what throws a shadow on that, but for what is `left_out`. In a mirror there are no `shadows`, since those are thrown already.
+pub(super) fn shown(pieces: &[Placed], left_out: u8, quality: Quality, views: &Views, shadows: Option<&Shadows>) -> Shown {
     let axes = Mat3::of(IDENTITY, vec3(1.0, 1.0, 1.0));
     let (mut upright, mut flat, mut ground, mut see_through) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for piece in pieces {
+        if (piece.part & left_out & !INSTEAD != 0) != (piece.part & INSTEAD != 0) {
+            continue;
+        }
         let place = piece.origin - views.eye.position;
         let mut flags = match shadows {
             Some(shadows) if piece.casts => shadows.flags(piece.origin, piece.radius),

@@ -91,6 +91,9 @@ pub(super) fn light(
         stars: day.stars,
         inside: if is_inside { 1.0 } else { 0.0 },
         photo: 0.0,
+        place: [eye.x as f32, eye.y as f32, eye.z as f32],
+        scans: 0.0,
+        wear: 0.0,
         rain: [0.0; 4],
     }
 }

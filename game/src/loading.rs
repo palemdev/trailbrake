@@ -2,7 +2,7 @@
 //! and can be closed.
 
 use crate::files::{self, Built, LooksFrom, Making, NewTrack, Preview, Progress};
-use crate::painter::{discard_track, graphics, plant, upload, upload_looks, upload_pools, Looks};
+use crate::painter::{discard_track, graphics, plant, upload, upload_looks, upload_photo, upload_pools, Looks, Photo};
 use curtain::{Curtain, Facts, Goal};
 use input::Devices;
 use scenery::{Piece, Post};
@@ -30,6 +30,7 @@ pub struct Loaded {
     pub track: NewTrack,
     pub scenery: Vec<Placed>,
     pub woods: Woods,
+    pub photo: Photo,
     /// Cameras beside the track.
     pub posts: Vec<Post>,
     pub pools: Option<view::Pools>,
@@ -48,29 +49,30 @@ pub fn load(
     there: Option<Looks>,
     failing: Option<u64>,
 ) -> Result<Option<Loaded>, String> {
-    let Built { track, mut pieces, trees, posts, pools, looks } = built;
+    let Built { track, mut pieces, trees, posts, pools, looks, photo } = built;
     let (looks, corners) = match (looks, there) {
         (_, Some(there)) => (there, 0),
         (Some(looks), None) => upload_looks(backend, looks)?,
         (None, None) => return Err(String::from("the images of the world are missing")),
     };
-    let woods = plant(&looks, &track, trees, &mut pieces);
+    let photo = upload_photo(backend, photo)?;
+    let woods = plant(&looks, &photo, &track, trees, &mut pieces);
     let mut scenery = Vec::new();
     match upload_pieces(backend, devices, frames, pieces, &mut scenery, failing) {
         Ok(Some(vertices)) => {
             let pools = match upload_pools(backend, pools) {
                 Ok(pools) => pools,
                 Err(message) => {
-                    let _ = discard_track(backend, &scenery);
+                    let _ = discard_track(backend, &scenery, &photo);
                     return Err(message);
                 }
             };
-            Ok(Some(Loaded { track, scenery, woods, posts, pools, looks, vertices: corners + vertices }))
+            Ok(Some(Loaded { track, scenery, woods, photo, posts, pools, looks, vertices: corners + vertices }))
         }
         Ok(None) => Ok(None),
         Err(message) => {
             // It says only the first thing that went wrong.
-            let _ = discard_track(backend, &scenery);
+            let _ = discard_track(backend, &scenery, &photo);
             Err(message)
         }
     }
@@ -95,7 +97,7 @@ fn upload_pieces(
         }
         let mesh = upload(backend, &piece.shape)?;
         vertices += piece.shape.vertices.len();
-        scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, level: piece.level, casts: piece.casts, flags: piece.flags });
+        scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, level: piece.level, casts: piece.casts, flags: piece.flags, part: piece.part });
         if began.elapsed().as_secs_f64() > UPLOAD_SHARE * frames.interval {
             let share = scenery.len() as f64 / count as f64;
             if !frames.next(backend, devices, MADE + (1.0 - MADE) * share)? {

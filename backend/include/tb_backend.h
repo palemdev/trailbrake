@@ -339,6 +339,9 @@ typedef struct TbLight {
     float inside;              // 1 if the camera is in the first of `cars`, into which no other car's lamps shine
     float photo;               // 1: with TB_QUALITY_PHOTO, the sky and its light are those of TB_IMAGES_SKY, if it is there, and all
                                // colours of light are made for its tones
+    float place[3];            // the camera's in the world, in m, by which the scans lie on walls
+    float scans;               // 1 if the layers TB_SCAN_FIRST to TB_SCAN_LAST of TB_IMAGES_PLANTS are surfaces, for walls
+    float wear;                // so many m of the road each of the first eight layers of TB_IMAGES_PLANTS shows; 0: they aren't there
     // While it rains: the time in s, above 0, by which drops fall on the road and on the glass of the first of `cars`; its
     // speed in m/s; the x of its windscreen's foot, in its axes in `cars`; and 1 if it has a wiper. All 0 without rain.
     float rain[4];
@@ -412,7 +415,7 @@ int32_t tb_mesh_destroy(int32_t mesh);
 int32_t tb_texture_create(uint32_t width, uint32_t height, const uint8_t *rgba, size_t rgba_len);
 int32_t tb_texture_destroy(int32_t texture);
 // The images that surfaces are made of, in place of all before of this kind (TB_IMAGES_*): squares of `side` pixels, a
-// power of 2 from 4 to 4096, and up to 64 layers of them. `blocks` has one layer after another, each from its full size
+// power of 2 from 4 to 4096, and up to 128 layers of them. `blocks` has one layer after another, each from its full size
 // down to one pixel, as blocks of 16 bytes for 4 x 4 pixels. Any bytes are safe. No layers and no bytes take a kind away.
 //   COLOUR  BC7, sRGB. It multiplies a surface's colour, where a linear 0.2 leaves it as it is. Alpha: how rough it is.
 //   NORMAL  BC5: how far the surface leans along the image's x and y, where 128 is not at all.
@@ -421,7 +424,7 @@ int32_t tb_texture_destroy(int32_t texture);
 //           the least y on. The smaller sizes, which take as many bytes as in the others, don't count.
 //   SKY     One layer, BC6H: the light from each direction, in the octahedron of TbVertex.packed_normal. Its smaller sizes are
 //           blurred as rougher surfaces mirror it: size i as one of the roughness ((i - 2) / 5)^2, and size 7 is what a dull one gets.
-//   PLANTS  As SHEET.
+//   PLANTS  As SHEET. But in the first 12 layers, and with TbLight.scans up to TB_SCAN_LAST, alpha is the height.
 // It waits for the GPU, so call it while nothing moves. TB_ERR_LIMIT if the graphics card can't read such images, and
 // TB_ERR_GRAPHICS without memory for them; then all stays as it was.
 int32_t tb_images_set(uint32_t kind, uint32_t side, uint32_t layers, const uint8_t *blocks, size_t blocks_len);

@@ -23,6 +23,7 @@ _DEPS = [
     "//game/session",
     "//game/settings",
     "//game/setups",
+    "//game/sights",
     "//game/spectator",
     "//game/starting",
     "//game/store",

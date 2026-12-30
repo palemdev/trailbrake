@@ -1,26 +1,3 @@
 #!/bin/bash
-# Makes all of the quality "photo" but the sky: plants.shapes, plants.places and plants.images, which has the ground's sheets too.
-#
-#   tools/photo/plants TRACK SCANS WORK OUT [PYTHON]
-#
-# TRACK is as for tools/photo/export. SCANS has the scans, a folder each. WORK gets what is only on the way. PYTHON has numpy, scipy
-# and Pillow. It needs Blender and stock Rust, opens no window and takes about a minute and a half.
-set -euo pipefail
-cd "$(dirname "$0")/../.."
-[ $# -ge 4 ] || { sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2; }
-track=$1 scans=$2 work=$3 to=$4 python=${5:-python3}
-mkdir -p "$work/export" "$work/raw" "$to"
-rm -f "$work/raw/"*.raw
-tools/photo/export "$track" "$work/export"
-"$python" -I tools/photo/ground.py "$scans" "$work/raw" & ground=$!
-nice blender -b --factory-startup --disable-autoexec -P tools/photo/plants.py -- "$scans" "$work/export" "$work/raw" > "$work/plants.log" 2>&1 || true
-grep '^PLANTS\|Error' "$work/plants.log"
-grep -q '^PLANTS.*done' "$work/plants.log" || { echo "plants: see $work/plants.log" >&2; exit 1; }
-wait "$ground"
-"$python" -I tools/photo/places.py "$work/export" "$work/raw" "$work/map.png"
-crates=target/photo/crates
-rustc=$(rustup which --toolchain 1.100.1 rustc 2> /dev/null) || rustc=rustc
-extern=(); for crate in elementary math tb_types tb_text track scenery; do extern+=(--extern "$crate=$crates/lib$crate.rlib"); done
-"$rustc" --edition 2024 -C opt-level=3 -L "$crates" --out-dir "$crates" "${extern[@]}" --crate-name pack tools/images/pack.rs
-nice "$crates/pack" plants 1024 "$work/raw/plants.images" $(printf '1024:%s\n' "$work/raw/"??.raw)
-cp "$work/raw/plants.images" "$work/raw/plants.shapes" "$work/raw/plants.places" "$to/"
+# The former name of tools/photo/build, which takes the same words.
+exec "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/build" "$@"

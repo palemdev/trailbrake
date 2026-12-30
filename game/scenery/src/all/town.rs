@@ -1,14 +1,15 @@
 //! Rows of houses along a street. Each one is a box with a roof, and the windows and doors lie on its walls.
 
-use super::Piece;
+use super::{Part, Piece};
 use super::blocks;
-use super::build::{Builder, SHADE, chance};
+use super::build::{Builder, Here, SHADE, chance};
 use super::country;
-use super::facade::{Detail, build};
+use super::facade::{Detail, build, trimmings};
 use super::plots::{self, Plot};
 use super::scene::{Houses, Lane, Scene};
 use super::taste::Taste;
 use super::sea;
+use super::sight::{Block, Sight};
 use super::trees::{self, Tree};
 use super::yards;
 use math::{UP, Vec3, ZERO, blend};
@@ -186,7 +187,45 @@ impl Lot {
         self.style == Style::Garden
     }
 
+    /// What it hides: nothing behind a lawn, and up to the eaves behind a house.
+    fn block(&self) -> Block {
+        let top = if self.is_garden() { f64::NEG_INFINITY } else { self.house.foot.z + self.house.high };
+        Block { middle: self.house.at(0.0, 0.0, 0.5 * self.house.depth), sides: [self.house.right * self.house.half, self.house.out * (0.5 * self.house.depth)], top }
+    }
+
+    /// `number` is that of its block in `sight`, too. Without that, one sees none of its sides.
+    fn here(&self, number: usize, sight: Option<&Sight>) -> Here {
+        let House { out, right, half, depth, high, .. } = self.house;
+        let seen = [(0.0, 0.0, out, right * half), (half, 0.5 * depth, right, out * (0.5 * depth)), (0.0, depth, out * -1.0, right * half), (-half, 0.5 * depth, right * -1.0, out * (0.5 * depth))]
+            .map(|(across, back, way, along)| sight.is_some_and(|sight| sight.sees(number, self.house.at(across, 0.0, back), along, way, high)));
+        Here { number, kind: self.kind(), out, right, seen }
+    }
+
+    fn kind(&self) -> &'static str {
+        match self.style {
+            Style::Town if self.is_timbered => "timbered",
+            Style::Town => "town",
+            Style::Warehouse => "warehouse",
+            Style::Hall => "hall",
+            Style::City => "city",
+            Style::Loft => "loft",
+            Style::Villa => "villa",
+            Style::Works => "works",
+            Style::Containers => "containers",
+            Style::Tanks => "tanks",
+            Style::Huts => "huts",
+            Style::Rampart => "rampart",
+            Style::Garden => "garden",
+        }
+    }
+
     fn dice(&self, use_of: u64) -> f64 {
+        // Scans: about as far from the neighbours as can be, so that two of five, side by side in a list, never come three times
+        // in a row, and one of three never twice. The steps are the golden section and the root of 2.
+        if let 58 | 59 = use_of {
+            let step = if use_of == 58 { 0.618_034 } else { 0.414_214 };
+            return (dice(0, self.row, use_of) + step * self.index as f64).fract();
+        }
         let who = match use_of {
             11 | 12 => self.kin[0],
             13 | 14 => self.kin[1],
@@ -200,31 +239,52 @@ fn dice(index: i64, row: usize, use_of: u64) -> f64 {
     chance(index, row as i64, 500 + use_of)
 }
 
-pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
+pub(super) fn houses(track: &Parts, scene: &Scene, for_kits: bool, pieces: &mut Vec<Piece>) {
     let lots = lots(track, scene);
+    // In the order of the file, so that a house has the same number each time.
+    let numbers: Vec<(usize, i64)> = lots.iter().map(|lot| (lot.row, lot.index)).collect();
+    let sight = for_kits.then(|| Sight::new(&track.lay.line, lots.iter().map(Lot::block).collect()));
     for number in 0..scene.houses.len() + scene.lanes.len() {
         let mine: Vec<&Lot> = lots.iter().filter(|lot| lot.row == number).collect();
         for some in mine.chunks(TOGETHER) {
             // The walls throw shadows. What lies on them doesn't have to.
             let (mut walls, mut details, mut shade) = (Builder::new(), Builder::new(), Builder::new());
+            // What only photographs show.
+            let (mut photo_walls, mut photo) = (Builder::new(), Builder::new());
             for lot in some {
+                let here = lot.here(numbers.iter().position(|&number| number == (lot.row, lot.index)).unwrap_or(0), sight.as_ref());
+                walls.note_house(lot.house.foot, here, [2.0 * lot.house.half, lot.house.high, lot.house.depth]);
+                // The glass of modern houses is a part of their walls.
+                let here = if lot.style == Style::Loft { None } else { Some(here) };
+                walls.at_house(here);
+                details.at_house(here);
                 // What is on a side that a neighbour hides, nobody sees.
                 let free = [-1.0, 1.0].map(|side| {
                     mine.iter().filter(|other| other.index != lot.index).filter_map(|other| lot.house.covered(side, &other.house)).fold(-lot.house.down, f64::max)
                 });
-                build(&lot.house, lot.style, lot.floors, [lot.is_gabled, lot.is_timbered], free, (lot.taste, lot.detail), &|use_of: u64| lot.dice(use_of), &mut walls, &mut details);
+                build(&lot.house, lot.style, lot.floors, [lot.is_gabled, lot.is_timbered], free, (lot.taste, lot.detail), &|use_of: u64| lot.dice(use_of), [&mut walls, &mut details, &mut photo_walls, &mut photo]);
+                if lot.detail == Detail::Whole {
+                    trimmings(&lot.house, lot.style, lot.is_gabled, free, lot.taste, &|use_of: u64| lot.dice(use_of), &mut photo);
+                }
                 // Where a neighbour's front or back goes on, so does its shade.
                 let goes_on = [(-1.0, 0.6), (1.0, 0.6), (1.0, lot.house.depth - 0.6), (-1.0, lot.house.depth - 0.6)]
                     .map(|(side, back)| mine.iter().any(|other| other.index != lot.index && lot.house.touches(side, back, &other.house)));
                 if !lot.is_garden() {
-                    foot_shade(track, &lot.house, free, goes_on, &mut shade);
+                    // The shade goes with the huts, or it would lie bare on the sand where others take their place.
+                    let part = if lot.style == Style::Huts { Part::HUTS } else { 0 };
+                    shade.as_part(part, |shade| foot_shade(track, &lot.house, free, goes_on, shade));
                 }
                 if details.triangles() > MANY {
                     std::mem::replace(&mut details, Builder::new()).finish_flat(pieces);
                 }
+                if photo.triangles() > MANY {
+                    std::mem::replace(&mut photo, Builder::new()).finish_photo(false, pieces);
+                }
             }
             walls.finish(pieces);
             details.finish_flat(pieces);
+            photo_walls.finish_photo(true, pieces);
+            photo.finish_photo(false, pieces);
             shade.finish_net(pieces);
         }
     }

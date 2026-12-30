@@ -65,7 +65,7 @@ pub use tread::with_tread;
 pub use water::{water_under, Puddle};
 pub use screens::{Middle, Monitors};
 pub use shot::{in_window, Shot};
-pub use woods::{Groves, Kind, Tree, Woods, DISTANCES};
+pub use woods::{Groves, Kind, Tree, Woods, DISTANCES, LAWN};
 use tb_types::{Camera, CarInfo, Draw, Headset, Light, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot, Weather, DT};
 
 /// Around a big screen.
@@ -173,6 +173,19 @@ pub struct Placed {
     pub casts: bool,
     /// `Draw::LEAVES` if it needs a sheet, `Draw::GLASS` if one sees through it, or 0.
     pub flags: u32,
+    pub when: When,
+}
+
+/// While which scenery something is there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum When {
+    Always,
+    /// Only while all of the track's own is.
+    Old,
+    /// Only while `Woods::has_kits`.
+    New,
+    /// The same, and only while lamps shine.
+    Dark,
 }
 
 /// What one frame shows apart from the HUD.
@@ -208,6 +221,8 @@ pub struct Viewer {
     landmarks: Vec<Landmark>,
     scenery: Vec<Placed>,
     woods: Woods,
+    /// Its `trees`.
+    grown: Vec<woods::Grown>,
     quality: Quality,
     /// Of the land around the scenery.
     land_height: f64,
@@ -264,6 +279,7 @@ impl Viewer {
             landmarks: landmarks::all(),
             scenery: Vec::new(),
             woods: Woods::default(),
+            grown: Vec::new(),
             quality: Quality::Medium,
             land_height: 0.0,
             has_horizon: false,
@@ -302,6 +318,7 @@ impl Viewer {
 
     /// The trees of the scenery.
     pub fn set_woods(&mut self, woods: Woods) {
+        self.grown = woods.trees.iter().map(|tree| woods::Grown::of(&woods.kinds, tree)).collect();
         self.woods = woods;
     }
 
@@ -585,7 +602,7 @@ impl Viewer {
         let own = Underside { middle, orientation, half, strength: self.strength(), lamps: self.strength() };
         let undersides = others::undersides(own, &self.car, &others, self.quality, eye.position);
         let light = light::light(&self.day, &self.puddles, self.pools.as_ref(), eye.position, &shadows, &undersides, self.is_inside());
-        let rain = if self.is_raining() { rain::on_glass(&self.shapes.places, underside, pose.body.velocity, self.time) } else { [0.0; 4] };
+        let rain = if self.is_raining() { rain::on_glass(&self.shapes.places, underside, pose.body.velocity, self.time) } else { [-rain::clock(self.time), 0.0, 0.0, 0.0] };
         let light = Light { rain, ..light };
         let (mirror, mirror_draws) = match mirror {
             Some(place) => mirror::reflection(self, place, &pose.body, share, &site, &shadows),
@@ -695,9 +712,9 @@ impl Viewer {
 
     /// The scenery with its trees, in the order in which each part hides much of the next.
     fn scenery_draws(&self, draws: &mut Vec<Draw>, views: &Views, shadows: Option<&Shadows>) {
-        let mut shown = scenery::shown(&self.scenery, self.quality, views, shadows);
+        let mut shown = scenery::shown(&self.scenery, [self.quality == Quality::Photo && self.woods.has_kits, self.day.shine > 0.0], self.quality, views, shadows);
         draws.append(&mut shown.upright);
-        woods::draws(draws, &self.woods, self.quality, views, shadows);
+        woods::draws(draws, &self.woods, &self.grown, self.quality, views, shadows);
         draws.append(&mut shown.ground);
         draws.append(&mut shown.see_through);
     }

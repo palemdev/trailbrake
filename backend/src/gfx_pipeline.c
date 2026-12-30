@@ -353,8 +353,9 @@ static int32_t frame_layout_create(void) {
         {TB_IMAGES_BINDING + 3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {TB_IMAGES_BINDING + 4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {TB_IMAGES_BINDING + 5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {TB_SCANS_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
     };
-    _Static_assert(COUNT(bindings) == TB_IMAGES_BINDING + TB_IMAGE_KINDS, "a binding for each kind");
+    _Static_assert(COUNT(bindings) == TB_SCANS_BINDING + 1, "a binding for each kind, and one for walls");
     const VkDescriptorSetLayoutCreateInfo layout = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
         .bindingCount = COUNT(bindings),
@@ -368,7 +369,7 @@ static int32_t frame_layout_create(void) {
     const uint32_t count = (TB_FRAMES_IN_FLIGHT + 1) * TB_VIEW_COUNT;
     const VkDescriptorPoolSize sizes[] = {
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, count},
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, count * (1 + TB_IMAGE_KINDS)},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, count * (2 + TB_IMAGE_KINDS)},
     };
     const VkDescriptorPoolCreateInfo pool = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,

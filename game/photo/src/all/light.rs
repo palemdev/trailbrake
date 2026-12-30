@@ -16,6 +16,17 @@ pub fn has_light(quality: Quality, hour: f64, afternoon: f64, weather: Weather) 
     quality == Quality::Photo && (hour - afternoon).abs() < 0.01 && !weather.is_wet()
 }
 
+/// How much of the road each of the eight sheets of its wear shows, in m, on a track of this length. They follow each other round
+/// the lap a whole number of times, so that nobody sees where it begins. On the first track that is eleven times, and exactly `USUAL`:
+/// its pictures stay as they were released.
+pub fn wear(length: f64) -> f64 {
+    const SHEETS: f64 = 8.0;
+    const USUAL: f64 = 49.728;
+    let found = length / (SHEETS * (length / (SHEETS * USUAL)).round().max(1.0));
+    // That moves the road's wear by less than 3 cm where the lap begins.
+    if (found - USUAL).abs() < 3e-4 { USUAL } else { found }
+}
+
 /// The same light with the photograph's sun and sky.
 pub fn light(light: Light) -> Light {
     Light { sun_colour: SUN, from_above: FROM_ABOVE, from_below: FROM_BELOW, land: LAND, haze_density: HAZE, photo: 1.0, ..light }

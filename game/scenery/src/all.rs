@@ -11,18 +11,22 @@ mod canopy;
 mod country;
 mod facade;
 mod furniture;
+mod glazing;
 mod ground;
 mod harbour;
 mod images;
 mod names;
+mod parts;
 mod plots;
 mod pools;
 mod posts;
 mod ribbed;
+mod scans;
 mod scene;
 mod sea;
 mod shapes;
 mod sheet;
+mod sight;
 mod sights;
 mod signs;
 mod site;
@@ -40,6 +44,7 @@ use build::Builder;
 use ground::Stations;
 pub use images::{ImageFile, MOST_BYTES, write_images};
 use math::Vec3;
+pub use parts::{CHURCHES, LANDMARKS, Old, Part, When, leave_out};
 pub use pools::Pools;
 pub use posts::{Post, post_for};
 pub use scene::{Scene, read_scene};
@@ -63,7 +68,19 @@ pub struct Piece {
     pub casts: bool,
     /// `Draw::LEAVES` if it needs a sheet, `Draw::GLASS` if one sees through it, or 0.
     pub flags: u32,
+    /// What its triangles are: up to which index a run of them goes, and its `Part`, or 0.
+    pub runs: Vec<(usize, u16)>,
+    /// What stands there of these parts.
+    pub old: Vec<Old>,
+    pub when: When,
     pub shape: Shape,
+}
+
+/// Says of the pieces from this one on what they are.
+fn mark(pieces: &mut [Piece], from: usize, part: u16, has_people: bool) {
+    for piece in pieces.iter_mut().skip(from) {
+        piece.mark(part, has_people);
+    }
 }
 
 /// About how much of the track is in one piece, in m.
@@ -90,11 +107,12 @@ pub fn leave_out_sheets(pieces: &mut Vec<Piece>) {
 
 /// Everything that stands still but trees: asphalt with its lines, kerbs, grass, gravel, walls and what is beside the track.
 pub fn pieces(track: &Track, scene: &Scene) -> Vec<Piece> {
-    pieces_told(track, scene, |_| {})
+    pieces_told(track, scene, true, |_| {})
 }
 
-/// The same, which says now and then how much of it is done, from 0 to 1. The shares are by the time that each part takes.
-pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> Vec<Piece> {
+/// The same, which says now and then how much of it is done, from 0 to 1. The shares are by the time that each part takes. Unless it is
+/// `for_kits`, it doesn't look which windows one can see from the road: then `leave_out` can't take them away.
+pub fn pieces_told(track: &Track, scene: &Scene, for_kits: bool, mut tell: impl FnMut(f64)) -> Vec<Piece> {
     let track = &track.parts();
     let mut pieces = Vec::new();
     let stations = Stations::new(track, scene);
@@ -109,11 +127,19 @@ pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> V
     tell(0.7);
     furniture::start(track, scene, &mut pieces);
     furniture::boards(track, &stations.pace, &mut pieces);
+    let from = pieces.len();
     stands::stands(track, scene, &mut pieces);
+    mark(&mut pieces, from, Part::STANDS, true);
+    let from = pieces.len();
     signs::boards(track, scene, &mut pieces);
+    mark(&mut pieces, from, Part::STANDS, false);
+    let from = pieces.len();
     signs::marshals(track, scene, &mut pieces);
+    mark(&mut pieces, from, Part::STANDS, true);
     signs::masts(track, scene, &mut pieces);
+    let from = pieces.len();
     signs::bridges(track, scene, &mut pieces);
+    mark(&mut pieces, from, Part::STANDS, false);
     signs::gates(track, scene, &mut pieces);
     tell(0.75);
     country::vines(track, scene, &terraces, &mut pieces);
@@ -121,7 +147,7 @@ pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> V
     terraces::terraces(track, scene, &stations, &terraces, &mut pieces);
     country::chapels(track, scene, &mut pieces);
     tell(0.85);
-    town::houses(track, scene, &mut pieces);
+    town::houses(track, scene, for_kits, &mut pieces);
     harbour::landmarks(track, scene, &mut pieces);
     harbour::lamps(track, scene, &mut pieces);
     tell(1.0);

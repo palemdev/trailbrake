@@ -1,6 +1,59 @@
 //! How the houses of a quarter look, so that one knows from any place in a town where one is. Dice vary only what a
 //! quarter leaves open.
 
+use super::scans::*;
+use tb_types::Finish;
+
+/// What lies on a quarter's houses in the quality "photo", by their numbers in `scans`. A house takes one of each list. What
+/// is there twice, side by side, comes twice as often, and at most twice of five, or three neighbours could look the same.
+#[derive(Clone, Copy)]
+pub(super) struct Scans {
+    pub plasters: &'static [u8],
+    /// Between beams.
+    pub between: &'static [u8],
+    /// Of red and brown brick. What is painted looks the same in all quarters.
+    pub bricks: &'static [u8],
+    /// On red roofs. The other colours say themselves what they are.
+    pub tiles: &'static [u8],
+}
+
+impl Scans {
+    const USUAL: Scans = Scans {
+        plasters: &[PLASTER_ROUGH, PLASTER_SMOOTH, PLASTER_WORN],
+        between: &[PLASTER_ROUGH, PLASTER_SMOOTH, PLASTER_WORN],
+        bricks: &[BRICK_OLD, BRICK_NEW, BRICK_BANDS],
+        tiles: &[TILES_CLAY, TILES_FLAT, TILES_MOSSY],
+    };
+}
+
+/// `finish` with the one of these scans that `dice` picks.
+pub(super) fn scanned(finish: Finish, scans: &[u8], dice: f64) -> Finish {
+    match scans {
+        [] => finish,
+        _ => finish.scanned(scans[((dice * scans.len() as f64) as usize).min(scans.len() - 1)]),
+    }
+}
+
+/// Brick: that of the quarter if it is red or brown, and painted if it has any other colour.
+pub(super) fn bricked(finish: Finish, scans: &Scans, dice: f64) -> Finish {
+    let [red, _, blue] = finish.colour;
+    if red > 1.9 * blue { scanned(finish, scans.bricks, dice) } else { scanned(finish, &[BRICK_PAINTED, BRICK_WHITEWASHED, PLASTER_ROUGH], dice) }
+}
+
+/// A roof: tiles if it is red or brown, copper, zinc or green slate if it is green, and else slate, zinc or dark tiles.
+pub(super) fn roofed(finish: Finish, scans: &Scans, dice: f64) -> Finish {
+    let [red, green, blue] = finish.colour;
+    if red > 2.5 * blue {
+        scanned(finish, scans.tiles, dice)
+    } else if red > 1.3 * blue {
+        scanned(finish, &[TILES_MOSSY, TILES_FLAT, TILES_CLAY], dice)
+    } else if green > 1.3 * red {
+        scanned(finish, &[COPPER_GREEN, ROOF_METAL, TILES_SLATE], dice)
+    } else {
+        scanned(finish, &[TILES_SLATE, TILES_SLATE, ROOF_METAL, TILES_FLAT, TILES_GLAZED], dice)
+    }
+}
+
 /// What a quarter's houses have in common. A share is from 0 to 1.
 pub(super) struct Taste {
     pub plasters: &'static [[f64; 3]],
@@ -37,6 +90,7 @@ pub(super) struct Taste {
     pub back: f64,
     /// Round its gardens.
     pub fence: Fence,
+    pub scans: Scans,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -86,6 +140,7 @@ pub(super) const USUAL: Taste = Taste {
     gaps: (0.0, 0.0, 0.0),
     back: 0.0,
     fence: Fence::Iron,
+    scans: Scans::USUAL,
 };
 
 /// Merchants' houses: tall, with stepped gables between those with eaves, below roofs of slate and copper.
@@ -106,6 +161,7 @@ const FRONT: Taste = Taste {
     one_shape: 0.6,
     odd: 0.2,
     gaps: (0.25, 3.0, 7.0),
+    scans: Scans { plasters: &[PLASTER_SMOOTH, PLASTER_GROOVED, PLASTER_ROUGH, STONE_DRESSED], bricks: &[BRICK_NEW, BRICK_BANDS, BRICK_OLD], ..Scans::USUAL },
     ..USUAL
 };
 
@@ -123,6 +179,7 @@ const SAILORS: Taste = Taste {
     one_colour: 0.0,
     one_shape: 0.7,
     gaps: (0.12, 2.0, 4.0),
+    scans: Scans { plasters: &[PLASTER_ROUGH, PLASTER_WORN, BRICK_PAINTED, PLASTER_SMOOTH], bricks: &[BRICK_OLD, BRICK_SOOTY, BRICK_DARK], ..Scans::USUAL },
     ..USUAL
 };
 
@@ -144,6 +201,7 @@ const BLOCKS: Taste = Taste {
     one_shape: 0.6,
     odd: 0.2,
     gaps: (0.35, 4.0, 9.0),
+    scans: Scans { plasters: &[PLASTER_SMOOTH, PLASTER_GROOVED, PLASTER_ROUGH, PLASTER_WORN], bricks: &[BRICK_NEW, BRICK_BANDS, BRICK_YELLOW, BRICK_OLD], ..Scans::USUAL },
     ..USUAL
 };
 
@@ -167,6 +225,7 @@ const OLD: Taste = Taste {
     odd: 0.2,
     gaps: (0.05, 1.5, 2.5),
     back: 0.7,
+    scans: Scans { plasters: &[PLASTER_ROUGH, PLASTER_WORN, PLASTER_SMOOTH, BRICK_PAINTED], bricks: &[BRICK_OLD, BRICK_SOOTY, BRICK_NEW], ..Scans::USUAL },
     ..USUAL
 };
 
@@ -190,6 +249,7 @@ const FISHERMEN: Taste = Taste {
     gaps: (0.8, 3.0, 9.0),
     back: 1.5,
     fence: Fence::Wood,
+    scans: Scans { plasters: &[PLASTER_ROUGH, BRICK_PAINTED, PLASTER_SMOOTH, BRICK_WHITEWASHED, PLASTER_WORN], ..Scans::USUAL },
     ..USUAL
 };
 
@@ -203,6 +263,7 @@ const DARK: Taste = Taste {
     odd: 0.1,
     floors: (0.0, 1.0),
     gaps: (0.12, 4.0, 7.0),
+    scans: Scans { bricks: &[BRICK_OLD, BRICK_OLD, BRICK_SOOTY, BRICK_SOOTY, BRICK_YELLOW, BRICK_DARK, BRICK_DARK, BRICK_WHITEWASHED], ..Scans::USUAL },
     ..USUAL
 };
 
@@ -240,6 +301,7 @@ const SEASIDE: Taste = Taste {
     gaps: (0.85, 5.0, 11.0),
     back: 2.0,
     fence: Fence::Hedge,
+    scans: Scans { plasters: &[PLASTER_SMOOTH, PLASTER_ROUGH, PLASTER_WORN], tiles: &[TILES_CLAY, TILES_FLAT, TILES_GLAZED], ..Scans::USUAL },
     ..USUAL
 };
 

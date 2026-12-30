@@ -117,18 +117,18 @@ pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to
             let middle = 0.5 * (part.distances[0] + part.distances[1]);
             let kind = scene.barrier(middle, side, whole);
             match kind {
-                Barrier::Concrete => concrete(&part, 0.0, &mut builder),
-                Barrier::Rail => rail(&part, &mut builder),
+                Barrier::Concrete => builder.as_part(super::Part::BARRIERS, |builder| concrete(&part, 0.0, builder)),
+                Barrier::Rail => builder.as_part(super::Part::BARRIERS, |builder| rail(&part, builder)),
                 Barrier::Tyres => {
-                    concrete(&part, BEHIND_TYRES, &mut builder);
-                    free[side] = stacks(&part, free[side], room_after(track, scene, stations, i, side), &mut tyres);
+                    builder.as_part(super::Part::BARRIERS, |builder| concrete(&part, BEHIND_TYRES, builder));
+                    tyres.as_part(super::Part::TYRES, |tyres| free[side] = stacks(&part, free[side], room_after(track, scene, stations, i, side), tyres));
                     if tyres.triangles() > MOST_TYRES {
                         std::mem::replace(&mut tyres, Builder::new()).finish(pieces);
                     }
                 }
             }
             // From the wall towards the track, the way of the road goes to the left for walls on the left.
-            nets.shade(part.before.map(|[a, b]| if side == 0 { [b, a] } else { [a, b] }), SHADE_ABOVE);
+            nets.as_part(super::Part::SHADE, |nets| nets.shade(part.before.map(|[a, b]| if side == 0 { [b, a] } else { [a, b] }), SHADE_ABOVE));
             if kind != Barrier::Tyres {
                 free[side] = 0.0;
             }
@@ -145,13 +145,13 @@ pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to
                     let is_last = is_last && !part.wall.range.is_whole(whole);
                     if is_last || scene.barrier(next, side, whole) != kind {
                         let behind = if kind == Barrier::Tyres { BEHIND_TYRES } else { 0.0 };
-                        cap(&part, end, behind, if is_last { ORANGE } else { CONCRETE }, &mut builder);
+                        builder.as_part(super::Part::BARRIERS, |builder| cap(&part, end, behind, if is_last { ORANGE } else { CONCRETE }, builder));
                     }
                 }
             }
             if let Some(height) = value_at(&scene.fences, middle, side, whole) {
                 let behind = if kind == Barrier::Tyres { BEHIND_TYRES + 0.22 } else { 0.22 };
-                fence(&part, behind, height, stations.distance(from), &mut builder, &mut nets);
+                builder.as_part(super::Part::FENCES, |builder| nets.as_part(super::Part::FENCES, |nets| fence(&part, behind, height, stations.distance(from), builder, nets)));
             }
         }
         builder.finish(pieces);

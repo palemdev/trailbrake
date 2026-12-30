@@ -114,7 +114,7 @@ fn what_is_out_of_sight_still_throws_its_shadow() {
     let car = car();
     let flags_of = |origin: Vec3, radius: f64, casts: bool| {
         let mut viewer = viewer_of(&car);
-        viewer.set_scenery(vec![Placed { mesh: Mesh(100), origin, radius, level: 0.0, casts, flags: 0 }]);
+        viewer.set_scenery(vec![Placed { mesh: Mesh(100), origin, radius, level: 0.0, casts, flags: 0, when: When::Always }]);
         draw_of(&look(&mut viewer, &at_rest(), FRAME), Mesh(100)).map(|draw| draw.flags)
     };
     // The camera is at x = -5.1 and looks along x, and the sun is behind it on the left.
@@ -144,7 +144,7 @@ fn a_low_sun_throws_long_shadows() {
         let mut viewer = viewer_of(&car());
         viewer.set_sky(hour, tb_types::Weather::Dry);
         let origin = level * away + UP * height;
-        viewer.set_scenery(vec![Placed { mesh: Mesh(100), origin, radius: 1.0, level: 0.0, casts, flags: 0 }]);
+        viewer.set_scenery(vec![Placed { mesh: Mesh(100), origin, radius: 1.0, level: 0.0, casts, flags: 0, when: When::Always }]);
         draw_of(&look(&mut viewer, &at_rest(), FRAME), Mesh(100)).map_or(0, |draw| draw.flags & Draw::MAPS.iter().sum::<u32>())
     };
     let flags_of = |hour: f64, away: f64, height: f64| flags_of_a(true, hour, away, height);
@@ -159,7 +159,7 @@ fn a_low_sun_throws_long_shadows() {
     let sees_ground = |level: f64| {
         let mut viewer = viewer_of(&car());
         viewer.set_sky(18.0, tb_types::Weather::Dry);
-        viewer.set_scenery(vec![Placed { mesh: Mesh(100), origin: ZERO, radius: 50.0, level, casts: false, flags: 0 }]);
+        viewer.set_scenery(vec![Placed { mesh: Mesh(100), origin: ZERO, radius: 50.0, level, casts: false, flags: 0, when: When::Always }]);
         draw_of(&look(&mut viewer, &at_rest(), FRAME), Mesh(100)).map(|draw| draw.flags)
     };
     let level_of = |steeper: f64| (steeper * slope).atan().cos();
@@ -189,7 +189,7 @@ fn a_map_has_all_shadows_on_the_ground_that_it_shows() {
             let mut viewer = viewer_of(&car());
             viewer.set_sky(hour, tb_types::Weather::Dry);
             let origin = ground + sun * (12.0 / sun.z);
-            viewer.set_scenery(vec![Placed { mesh: Mesh(100), origin, radius: 1.0, level: 0.0, casts: true, flags: 0 }]);
+            viewer.set_scenery(vec![Placed { mesh: Mesh(100), origin, radius: 1.0, level: 0.0, casts: true, flags: 0, when: When::Always }]);
             let picture = look(&mut viewer, &snapshot, FRAME);
             let flags = draw_of(&picture, Mesh(100)).map_or(0, |draw| draw.flags);
             let place = ground - viewer.eye().unwrap();

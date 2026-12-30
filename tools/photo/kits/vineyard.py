@@ -76,7 +76,7 @@ class Vineyard(Solids):
             y = rng.uniform(1, 16) + strands[1][s] * rng.random() ** 1.3
             x = strands[0][s] + rng.normal(0, 13 + 24 * (1 - y / 512))
             c, r = rng.integers(3), rng.integers(3 if rng.random() < 0.1 else 2)
-            lay(IVY, ivy, (c / 3, r / 3, (c + 1) / 3, (r + 1) / 3), (x, y), (0.12, 0.5), rng.uniform(34, 56), rng.uniform(0.7, 2.4), np.array((0.80, 0.74, 0.74)) * (0.42 + 0.5 * i / 330))
+            lay(IVY, ivy, (c / 3, r / 3, (c + 1) / 3, (r + 1) / 3), (x, y), (0.12, 0.5), rng.uniform(34, 56), rng.uniform(0.7, 2.4), np.array((0.66, 0.50, 0.66)) * (0.36 + 0.40 * i / 330))
         # Dry grass: seed heads behind, blades before them.
         heads, blades = scan("Foliage002", ""), scan("grass_medium_02", "grass_medium_02", "jpg")
         for i in range(26):
@@ -293,7 +293,7 @@ class Vineyard(Solids):
         spans = [x] if not hole else [(x[0], hole[0]), (hole[1], x[1])]
         for a, b in spans:
             out.append(self.face([(b, DEEP, PATH - 0.3), (a, DEEP, PATH - 0.3), (a, DEEP, HIGH + 0.02), (b, DEEP, HIGH + 0.02)], self.dry, self.stone * 0.85, sees=0.6))
-            tint = self.k.colour("grass_dry", 0.62)
+            tint = self.k.colour("blades_dry", 0.62)
             for low, high in (((DEEP, PATH + 0.03), (1.4, PATH - 0.02)), ((1.4, PATH - 0.02), (WIDE_PATH, PATH - 0.1)), ((WIDE_PATH, PATH - 0.1), (WIDE_PATH + 0.7, 0.2))):
                 out.append(self.face([(a, *low), (b, *low), (b, *high), (a, *high)], self.k.surface("roof_thatch"), tint, sees=0.85))
             for _ in range(int((b - a) * (2.4 if fine else 1.2))):
@@ -468,10 +468,10 @@ class Vineyard(Solids):
                     long, short = (0.46, 0.26) if i % 2 else (0.26, 0.46)
                     a, b = sorted((cx + sx * 0.025, cx - sx * long)), sorted((cy + sy * 0.025, cy - sy * short))
                     out += self.box(a, b, (0.28 * i + 0.01, 0.28 * i + 0.27), self.rock, tuple(self.hues(1)[0] * 1.25), sees=0.8, top=False)
-        out += self.gable(x, y, eaves, ridge, 0.38, self.tiles, k.colour("tile_red", 0.95), 2.3, 0.10, (self.rubble, np.array(wall) * 0.98))
+        out += self.gable(x, y, eaves, ridge, 0.38, self.tiles, k.colour("tile_red_dark", 1.0), 2.3, 0.10, (self.rubble, np.array(wall) * 0.98))
         for i in range(17):
             a = -3.05 + 0.36 * i
-            out += self.log((a, middle, ridge + 0.015), (a + 0.38, middle, ridge + 0.03), 0.105, 6, self.tiles, None, k.colour("tile_red", rng.uniform(0.7, 1.0)), sees=0.8)
+            out += self.log((a, middle, ridge + 0.015), (a + 0.38, middle, ridge + 0.03), 0.105, 6, self.tiles, None, k.colour("tile_red_dark", rng.uniform(0.75, 1.05)), sees=0.8)
         # A few tiles that were replaced, and moss below the ridge on the shady side.
         out += self.box((1.35, 1.87), (middle + 0.35, middle + 0.87), (3.3, 5.05), self.rubble, tuple(np.array(wall) * 0.9), sees=0.8)
         out += self.box((1.27, 1.95), (middle + 0.27, middle + 0.95), (5.05, 5.15), self.rock, tuple(self.stone * 1.2))

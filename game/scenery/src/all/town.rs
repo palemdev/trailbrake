@@ -193,11 +193,11 @@ impl Lot {
         Block { middle: self.house.at(0.0, 0.0, 0.5 * self.house.depth), sides: [self.house.right * self.house.half, self.house.out * (0.5 * self.house.depth)], top }
     }
 
-    /// `number` is that of its block in `sight`, too.
-    fn here(&self, number: usize, sight: &Sight) -> Here {
+    /// `number` is that of its block in `sight`, too. Without that, one sees none of its sides.
+    fn here(&self, number: usize, sight: Option<&Sight>) -> Here {
         let House { out, right, half, depth, high, .. } = self.house;
         let seen = [(0.0, 0.0, out, right * half), (half, 0.5 * depth, right, out * (0.5 * depth)), (0.0, depth, out * -1.0, right * half), (-half, 0.5 * depth, right * -1.0, out * (0.5 * depth))]
-            .map(|(across, back, way, along)| sight.sees(number, self.house.at(across, 0.0, back), along, way, high));
+            .map(|(across, back, way, along)| sight.is_some_and(|sight| sight.sees(number, self.house.at(across, 0.0, back), along, way, high)));
         Here { number, kind: self.kind(), out, right, seen }
     }
 
@@ -239,11 +239,11 @@ fn dice(index: i64, row: usize, use_of: u64) -> f64 {
     chance(index, row as i64, 500 + use_of)
 }
 
-pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
+pub(super) fn houses(track: &Parts, scene: &Scene, for_kits: bool, pieces: &mut Vec<Piece>) {
     let lots = lots(track, scene);
     // In the order of the file, so that a house has the same number each time.
     let numbers: Vec<(usize, i64)> = lots.iter().map(|lot| (lot.row, lot.index)).collect();
-    let sight = Sight::new(&track.lay.line, lots.iter().map(Lot::block).collect());
+    let sight = for_kits.then(|| Sight::new(&track.lay.line, lots.iter().map(Lot::block).collect()));
     for number in 0..scene.houses.len() + scene.lanes.len() {
         let mine: Vec<&Lot> = lots.iter().filter(|lot| lot.row == number).collect();
         for some in mine.chunks(TOGETHER) {
@@ -252,7 +252,7 @@ pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
             // What only photographs show.
             let (mut photo_walls, mut photo) = (Builder::new(), Builder::new());
             for lot in some {
-                let here = lot.here(numbers.iter().position(|&number| number == (lot.row, lot.index)).unwrap_or(0), &sight);
+                let here = lot.here(numbers.iter().position(|&number| number == (lot.row, lot.index)).unwrap_or(0), sight.as_ref());
                 walls.note_house(lot.house.foot, here, [2.0 * lot.house.half, lot.house.high, lot.house.depth]);
                 // The glass of modern houses is a part of their walls.
                 let here = if lot.style == Style::Loft { None } else { Some(here) };

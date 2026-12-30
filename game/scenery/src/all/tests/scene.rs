@@ -250,7 +250,7 @@ fn houses_stand_clear_of_roads_and_the_sea() {
     let track = parse_track(include_str!("moewenkai.track")).unwrap();
     let mut scene = read_scene(include_str!("moewenkai.scene"), track.info().length).unwrap();
     let mut pieces = Vec::new();
-    town::houses(&track.parts(), &scene, &mut pieces);
+    town::houses(&track.parts(), &scene, true, &mut pieces);
     harbour::lamps(&track.parts(), &scene, &mut pieces);
     let mut count = 0;
     for piece in &pieces {

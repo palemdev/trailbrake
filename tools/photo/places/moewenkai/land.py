@@ -1,7 +1,4 @@
-"""The Möwenkai: a town at the sea, without forest. Trees only in its parks and gardens, and grass only where the track has some.
-
-A first simple plan.
-"""
+"""The Möwenkai: a town at the sea, without forest. Trees only in its parks and gardens, and grass only where the track has some."""
 
 SURFACES = True
 # The ground's sheets 8 to 11: large cobbles, the floor below trees, small cobbles, and sand.

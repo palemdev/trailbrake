@@ -56,7 +56,6 @@ pub struct Photo {
     kinds: Vec<Kind>,
     trees: Vec<view::Tree>,
     are_all: bool,
-    has_scans: bool,
     /// What `Light::scans` says of the track's sheets.
     scans: f32,
     left_out: u16,
@@ -709,7 +708,7 @@ pub fn upload_photo(backend: &mut Backend, new: Option<NewPhoto>) -> Result<Phot
             // A sum: 1, the first layer of the map, 256 times the first sheet with panes, and 65536 times how many there are. That is
             // less than 2^24, so it fits.
             let scans = if has_scans { 1.0 + map as f32 + 256.0 * glazed[0] as f32 + 65536.0 * glazed[1] as f32 } else { 0.0 };
-            Ok(Photo { kinds, trees, are_all, has_scans, scans, left_out, wear: photo::wear(length) as f32 })
+            Ok(Photo { kinds, trees, are_all, scans, left_out, wear: photo::wear(length) as f32 })
         }
         Err(message) => {
             complain(&format!("the track has nothing of its own for the quality photo: {message}"));
@@ -724,6 +723,7 @@ pub fn when(when: scenery::When) -> view::When {
         scenery::When::Always => view::When::Always,
         scenery::When::Old => view::When::Old,
         scenery::When::New => view::When::New,
+        scenery::When::Dark => view::When::Dark,
     }
 }
 

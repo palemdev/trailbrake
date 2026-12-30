@@ -248,7 +248,7 @@ class Works:
 
         # What is below the first row: sheets of steel with a rail on top.
         out.append(upright((-half, half), 0, -0.6, front, self.sheet, blue, 0.75))
-        out.append(level_face((-half, half), 0, 0.10, front + 0.001, self.steel, grey, 0.8))
+        out.append(level_face((-half, half), 0, 0.10, front + 0.012, self.steel, grey, 0.8))
         for row in range(rows):
             y, z, light = row * tread, front + row * rise, open_(row)
             parts = [(seats, 1, old)] + [(stair, 2 if level else 1, plain)]

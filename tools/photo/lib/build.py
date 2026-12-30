@@ -138,7 +138,7 @@ def glazed_of(name):
 
 def ground(work, programs, scans, names):
     marks = [files.mark(scans.file(name, part)) for name in names for part in ("Diffuse.jpg", "Displacement.jpg")]
-    name = files.told(HERE / "ground.py")[:8] + files.name_of([names, marks])
+    name = files.told(HERE / "ground.py", HERE / "lib/files.py")[:8] + files.name_of([names, marks, programs.name[:8]])
 
     def make(new):
         run([sys.executable, "-I", HERE / "ground.py", ":".join(map(str, scans.folders)), new, *names])

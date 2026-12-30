@@ -54,8 +54,9 @@ vec3 pane(Surface s) {
 }
 
 // The scan gives structure, relief and dirt, and the vertex the colour. `facet` is the triangle's own normal: a smooth one would
-// bend the scan. `seen_at` is from the camera, `at` as for `grain`, and `open` how much of the sky the surface sees.
-void lay_scan(uint sheet, vec3 seen_at, vec3 at, vec3 to_right, vec3 to_below, vec3 facet, float pixel, float open,
+// bend the scan. `seen_at` is from the camera, `at` as for `grain`, `open` how much of the sky the surface sees, and `eaves` how far
+// below the eaves it is, in m, or less than 0 without any.
+void lay_scan(uint sheet, vec3 seen_at, vec3 at, vec3 to_right, vec3 to_below, vec3 facet, float pixel, float open, float eaves,
               inout vec3 colour, inout vec3 normal, inout Look look) {
     Scan scan = scan_of(sheet);
     vec3 out_of = normalize(facet);
@@ -74,7 +75,14 @@ void lay_scan(uint sheet, vec3 seen_at, vec3 at, vec3 to_right, vec3 to_below, v
     const vec3 BRIGHT = vec3(0.2126, 0.7152, 0.0722);
 
     float grey = dot(colour, BRIGHT);
-    colour = 0.72 * mix(vec3(grey), colour, 0.62); // the sun has bleached it: the rule of tools/photo/colours.txt
+    if (scan.is_own) {
+        colour = 0.88 * mix(vec3(grey), colour, 0.80); // the reds and browns of tools/photo/colours.txt
+    } else {
+        // The sun has bleached it: the rule of tools/photo/colours.txt, and strong paint more than that.
+        float strong = 1.0 - min(colour.r, min(colour.g, colour.b)) / max(max(colour.r, max(colour.g, colour.b)), 1e-3);
+        colour = 0.72 * mix(vec3(grey), colour, 0.62 - 0.28 * smoothstep(0.55, 0.8, strong));
+    }
+    colour = mix(colour, scan.tone.rgb, scan.tone.a);
     vec3 structure = near.rgb / AS_IT_IS;
     colour *= mix(vec3(dot(structure, BRIGHT)), structure, 0.8) * mix(1.0, dot(wide, BRIGHT) / AS_IT_IS, 0.6);
 
@@ -86,10 +94,19 @@ void lay_scan(uint sheet, vec3 seen_at, vec3 at, vec3 to_right, vec3 to_below, v
         normal = normalize(normal - along * slope.x - up * slope.y);
     }
 
-    vec2 by = soiled(upright(at, out_of), pixel);
+    vec2 on_wall = upright(at, out_of), by = soiled(on_wall, pixel);
+    // No wall is even: parts as large as a house's side are darker or paler, and broad streaks go down it. The noise seldom comes
+    // near its ends, so it counts for more, and both together change a wall by 15% at most.
+    float uneven = 0.60 * grain(on_wall, 8.0, pixel) + 0.24 * grain(on_wall * vec2(1.0, 0.25) + 31.0, 2.0, pixel);
+    colour *= 1.0 + clamp(uneven, -0.15, 0.15);
     // More of it lies in what is hollow, and near the ground, where less sky is.
     float dirt = clamp(0.10 + 0.32 * by.x + 0.34 * by.y + 0.30 * (0.5 - near.a) + 0.30 * max(0.85 - open, 0.0), 0.0, 0.65);
+    if (eaves >= 0.0) {
+        dirt = min(dirt + 0.30 * exp(-eaves / 0.9) * (0.7 + by.x), 0.7);
+    }
     colour = mix(colour, vec3(0.085, 0.076, 0.062), dirt);
-    look.rough = mix(scan.rough, 0.95, dirt);
-    look.shine = mix(max(look.shine, 1.0 - scan.rough), 0.2, dirt);
+    // Rain and dust have made roofs dull, or a low sun would turn glazed tiles and sheet metal white.
+    float rough = out_of.z > 0.2 ? max(scan.rough, 0.72) : scan.rough;
+    look.rough = mix(rough, 0.95, dirt);
+    look.shine = mix(max(look.shine, 1.0 - rough), 0.2, dirt);
 }

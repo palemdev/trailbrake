@@ -147,6 +147,7 @@ static int32_t pipelines_create(void) {
     int32_t code = TB_OK;
     for (uint32_t i = 0; i < TB_PHOTO_STEPS && code == TB_OK; i++) {
         code = step_create((Step)i, &photo->steps[i]);
+        code = code == TB_OK ? tb_gfx_photo_go_on() : code;
     }
     if (code == TB_OK) {
         code = tb_gfx_pipelines_for_photo(photo->world);
@@ -162,6 +163,7 @@ static int32_t pipelines_create(void) {
 static struct {
     SDL_Thread *thread;
     _Atomic bool is_done;
+    _Atomic bool is_unwanted; // so it ends after the pipeline that it is at
     int32_t code;
     bool has_failed;
 } maker;
@@ -173,13 +175,23 @@ static int SDLCALL make(void *unused) {
     return 0;
 }
 
+int32_t tb_gfx_photo_go_on(void) {
+    return maker.is_unwanted ? TB_SKIPPED : TB_OK;
+}
+
+void tb_gfx_photo_abandon(void) {
+    maker.is_unwanted = true;
+    tb_gfx_photo_settle();
+    maker.is_unwanted = false;
+}
+
 void tb_gfx_photo_settle(void) {
     if (!maker.thread) {
         return;
     }
     SDL_WaitThread(maker.thread, NULL);
     maker.thread = NULL;
-    maker.has_failed = maker.code != TB_OK;
+    maker.has_failed = maker.code != TB_OK && maker.code != TB_SKIPPED;
     if (maker.code == TB_OK) {
         tb_gfx.photo.format = tb_gfx.format;
     }
@@ -248,7 +260,7 @@ int32_t tb_gfx_photo_advance(void) {
 }
 
 void tb_gfx_photo_shutdown(void) {
-    tb_gfx_photo_settle();
+    tb_gfx_photo_abandon();
     maker.has_failed = false;
     TbPhoto *photo = &tb_gfx.photo;
     pipelines_destroy();

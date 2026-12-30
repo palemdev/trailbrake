@@ -328,20 +328,22 @@ pub(super) fn dock(site: &Site, builder: &mut Builder) {
     ship.block(builder, [-21.0, 0.0, 18.3], 7.0, 10.0, 2.8, primer);
     ship.block(builder, [-20.0, 0.0, 14.8], 11.1, 11.0, 0.9, PANE);
     ship.block(builder, [6.0, 0.0, 11.8], 9.0, 10.0, 1.4, red.times(1.2));
-    // Scaffolds along both sides.
-    for side in [-1.0, 1.0] {
-        for i in 0..10 {
-            let ahead = -29.0 + 5.4 * i as f64;
-            for out in [10.0, 11.6] {
-                site.bar(builder, [ahead, side * out, -2.0], [ahead, side * out, 14.5], 0.07, GREY);
+    // Scaffolds along both sides. Those of the kits take their place in photographs.
+    builder.as_part(Part::PLAIN, |builder| {
+        for side in [-1.0, 1.0] {
+            for i in 0..10 {
+                let ahead = -29.0 + 5.4 * i as f64;
+                for out in [10.0, 11.6] {
+                    site.bar(builder, [ahead, side * out, -2.0], [ahead, side * out, 14.5], 0.07, GREY);
+                }
+            }
+            for level in 0..4 {
+                let up = 3.2 + 3.4 * level as f64;
+                site.slab(builder, [-4.7, side * 10.8, up], 49.0, 1.5, 0.12, WOOD);
+                site.bar(builder, [-29.0, side * 11.6, up + 1.0], [19.6, side * 11.6, up + 1.0], 0.05, GREY);
             }
         }
-        for level in 0..4 {
-            let up = 3.2 + 3.4 * level as f64;
-            site.slab(builder, [-4.7, side * 10.8, up], 49.0, 1.5, 0.12, WOOD);
-            site.bar(builder, [-29.0, side * 11.6, up + 1.0], [19.6, side * 11.6, up + 1.0], 0.05, GREY);
-        }
-    }
+    });
     // The crane, in the shipyard's yellow.
     let yellow = Finish::new(Material::Steel, [0.62, 0.40, 0.035]).scanned(STEEL_PAINTED);
     let at = 4.0;

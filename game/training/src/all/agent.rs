@@ -367,10 +367,10 @@ impl Trainer {
         if let Some(message) = message {
             match &mut self.reviewer.review {
                 Some(review) if host.is_reviewing() => review.words = Some(message),
-                // Nobody has seen what is there already.
+                // What is there already may not have been seen yet. Two of the longest messages have room.
                 Some(review) if self.reviewer.is_due => {
-                    let before = review.words.take().map_or(String::new(), |words| format!("{words} "));
-                    review.words = Some(format!("{before}{message}"));
+                    let both = review.words.take().map(|words| format!("{words} {message}"));
+                    review.words = both.filter(|both| both.chars().count() <= 2 * ROOM + 1).or(Some(message));
                 }
                 // They read it as a notice now, and once more on the page that comes next, if there is an exercise for it.
                 _ if self.agent.has_waiting() || matches!(self.now, PracticeNow::On(_)) => (self.agent.words, self.told) = (Some((name, message.clone())), Some(message)),
@@ -414,6 +414,10 @@ impl Trainer {
                     WhyNot::Busy => format!("{BUSY} Try it again."),
                     WhyNot::Faster(..) => String::from("That start can't be made."),
                 };
+                // An open review has them already.
+                if let Some(review) = &mut self.reviewer.review {
+                    review.words.take_if(|words| told.message.as_ref() == Some(words));
+                }
                 return self.agent.say(host, &told.name, State::Refused, Some(why));
             }
         };

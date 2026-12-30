@@ -7,6 +7,7 @@ Each release has a section here, the newest first, written for the people who te
 - **Stronger AI opponents:** tighter pack pace, cleaner side-by-side racing, and firmer attacks and defence.
 - Older AI race recordings can't be watched any more.
 - **Practising a corner waits for you:** after each attempt you see where the time went, and the next one begins when you press the button.
+- **Your own AI agent as a coach can show you more:** pages with charts of your laps, right in the game. Before each of its exercises, the car waits while you read what to do.
 - **The Rabenkamm and the Möwenkai almost like a photo, too:** choose the quality "Photo" in Settings, Display. Vineyards, rock and farmland on one, and shops, cafés, a port and a beach on the other. It needs a strong graphics card, and looks best on a dry afternoon. Not in VR. The download is much larger now.
 
 ## A track like a photo, and falling rain

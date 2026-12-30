@@ -6,7 +6,6 @@ flat_                  the same, always as from afar  canopy_    16 m of the for
 from lib.growing import Growing
 from lib.kit import Mesh
 
-THREADS = 4
 
 
 def make(k):

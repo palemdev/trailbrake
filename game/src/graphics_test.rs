@@ -3,12 +3,13 @@
 
 use crate::files;
 use crate::game::Game;
-use crate::looks::{self, View};
+use crate::looks;
 use crate::painter::Painter;
 use crate::say;
 use crate::stage::Set;
 use session::OtherCar;
 use std::time::{Duration, Instant};
+use sights::View;
 use tb_backend::Backend;
 use tb_types::{Graphics, Quality, Snapshot, Weather};
 use telling::graphics_test::{label, Level, Machine, Report, Times, SIZE};
@@ -78,8 +79,8 @@ impl GraphicsTest {
         };
         let length = track.info().length;
         let round = (0..TURNS * PLACES).map(|number| length * number as f64 / (TURNS * PLACES) as f64);
-        let mut views: Vec<View> = round.map(looks::drivers_view).collect();
-        views.extend(looks::shows());
+        let mut views: Vec<View> = round.map(sights::drivers_view).collect();
+        views.extend(sights::shows());
         let set = Set::new(car, info, game.painter.body().clone(), track, SIZE, graphics_of(LEVELS[0]));
         Ok(GraphicsTest {
             set,

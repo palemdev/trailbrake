@@ -289,8 +289,8 @@ pub struct NewPhoto {
     pub are_all: bool,
     /// `Images::SCANS` are surfaces.
     pub has_scans: bool,
-    /// See `photo::Plants::left_out`.
-    pub left_out: u8,
+    /// The sum of the parts of the scenery that something better stands in for: `scenery::Part`.
+    pub left_out: u16,
     /// Of the track, in m.
     pub length: f64,
 }
@@ -366,6 +366,16 @@ fn build(mut track: NewTrack, looks: LooksFrom, progress: &Progress) -> Built {
     }
     pieces.append(&mut plain);
     let pools = scenery::pools(&track.track, &track.scene);
+    let photo = photo.filter(|photo| {
+        let rests = pieces.iter().filter(|piece| piece.has(photo.left_out)).count();
+        let count = pieces.len() + rests + scenery::DISTANCES * photo.shapes.len();
+        if count <= MOST_PIECES {
+            return true;
+        }
+        complain(&format!("the track has {count} parts for the best quality, which is too many, so there is nothing of its own for it"));
+        false
+    });
+    scenery::leave_out(&mut pieces, photo.as_ref().map_or(0, |photo| photo.left_out));
     Built { track, pieces, trees, pools, posts: posts.take().unwrap_or_default(), looks, photo }
 }
 
@@ -433,7 +443,7 @@ fn read_photo(folder: &str, file: &str, length: f64) -> Option<NewPhoto> {
             return Err(format!("plants.places: it is for a track of {:.1} m, and this one has {length:.1}", plants.length));
         }
         let tree = |&photo::Plant { kind, foot, turn, size, brightness }: &photo::Plant| view::Tree { kind, foot, turn, size, tint: [brightness; 3] };
-        Ok(NewPhoto { sheets, shapes, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, has_scans: plants.has_scans, left_out: plants.left_out, length })
+        Ok(NewPhoto { sheets, shapes, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, has_scans: plants.has_scans, left_out: plants.left_out | if plants.has_scans { scenery::Part::PLAIN } else { 0 }, length })
     };
     all().map_err(|error: String| complain(&format!("nothing for the best quality from {folder}/{error}"))).ok()
 }

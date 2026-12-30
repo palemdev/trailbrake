@@ -18,7 +18,7 @@ SLOPES = (0, 5, 10, 15, 20)
 HALF = SIDE // 2
 LONG = 12.0  # m of a hedge, and of its picture, which is 3 m high
 # For each look: how high, how deep, how even its top is, and how many of its sprays stand out.
-LOOKS = {"a": (1.75, 1.3, 0.07, 0.10), "b": (2.35, 1.9, 0.17, 0.26), "c": (2.35, 1.9, 0.20, 0.30)}
+LOOKS = {"a": (1.75, 1.3, 0.07, 0.10), "b": (2.15, 1.9, 0.27, 0.34), "c": (2.15, 1.9, 0.30, 0.38)}
 # b and c are as high at their ends, so that they go on in each other.
 WAVES = {"a": ((1, 0.6, 0.4), (3, 0.4, 2.0), (7, 0.3, 1.0)), "b": ((1, 1.0, 2.2), (2, 0.5, 0.3), (5, 0.3, 1.9)), "c": ((1, 0.8, 5.0), (3, 0.6, 1.0), (4, 0.35, 4.0))}
 
@@ -129,7 +129,7 @@ class Fields(Solids):
                 at, n = np.array([x, k.rng.uniform(-0.42, 0.42) * deep, tall]), np.array([0, 0, 1.0])
             n = unit(n + k.rng.normal(0, 0.45, 3))
             if k.rng.random() < apart:
-                at = at + n * k.rng.uniform(0.05, 0.30)
+                at = at + n * k.rng.uniform(0.05, 0.38)
             at = at + n * out_by
             half = 0.5 * size * k.rng.uniform(0.7, 1.3)
             across = unit(np.cross(n, k.rng.normal(0, 1, 3)))
@@ -212,7 +212,7 @@ class Fields(Solids):
             core, leaves = near[look]
             middle = together(core + self.sprays(look, 190, 0.95, colour) + self.ends(look, 14, 0.7, colour))
             fine, plain = together(core + leaves), self.body(look, far, (1.3, 1.3, 1.3))
-            distant = together(plain + self.sprays(look, 40, 0.75, colour * 0.92) + self.ends(look, 8, 0.8, colour * 0.92))
+            distant = together(plain + self.sprays(look, 34, 0.85, colour * 0.95) + self.sprays(look, 26, 1.0, colour, 0.22) + self.ends(look, 8, 0.8, colour * 0.92))
             for slope in SLOPES:
                 kinds[f"hedge_{look}_{slope}"] = [leaning(one, slope) for one in (fine, middle, distant)]
             kinds["hedge_far_" + look] = [together(self.body(look, far, (1.3, 1.3, 1.3), 2, 2 * LONG, 2))] * 3

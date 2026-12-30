@@ -371,6 +371,13 @@ def hedges(land, fields, free):
         else:
             out.append(sloping(land, ["fields/hedge_a"] if look == "a" else ["fields/hedge_b", "fields/hedge_c"], spots, turn, long, 0.12, (0.88, 1.1)))
         trees = spots[rng.random(len(spots)) < (0.18 if is_far else 0.11)]
+        if look == "b" and not is_far:
+            # Bushes that nobody has cut for years.
+            wild = spots[rng.random(len(spots)) < 0.55] + 0.0
+            wild += rng.uniform(-5, 5, len(wild))[:, None] * np.array([np.cos(turn[0]), np.sin(turn[0])])
+            wild = wild[free(wild, 3)]
+            if len(wild):
+                out.append(land.rows(rng.choice(broad, len(wild)), wild, rng.uniform(0.17, 0.34, len(wild)), 0.5, bright=(0.75, 1.0)))
         # None where they would hide the village from the ridge.
         trees = trees[~(is_in & (trees[:, 0] < 330) & (trees[:, 1] > 380))]
         if len(trees) and (back > 120 or is_in):

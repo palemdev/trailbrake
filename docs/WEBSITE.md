@@ -43,7 +43,7 @@ The texts are in `website/pages`, and all addresses in `website/site.json`. News
 | VR, in beta, tested on Windows and Linux | True, and in the download ([VR.md](VR.md)): with a Quest 3 on Linux, and on Windows as the owner said on 2026-12-29 |
 | Steering wheels work, and were tested with direct drive | The owner said so on 2026-12-29. More feedback is wanted. |
 | Broadcasting: every camera, graphics, and a place on the server | True, and in the download |
-| An RTX 3080 needs 1 to 3 ms for a picture | Measured with `--measure --size 2560x1440 --quality medium`: 0.7 to 2.6 ms in the median, by place, on `8605e007` |
+| An RTX 3080 needs 1 to 3 ms for a picture | Measured with `--measure --size 2560x1440 --quality medium`: 0.7 to 3.2 ms in the median, by place, on `fb6abbef`. The most is in the forest with thick smoke |
 | "Join the Discord" | True. The bot made the invitation, so it names nobody, and it never expires. |
 | One can drive in the browser | Online, see [BROWSER.md](BROWSER.md). Tried with NVIDIA cards and an Apple chip only, and the page says that it is an experiment. |
 | It runs on Windows | True. It was tried on a real PC on 2026-12-27. |

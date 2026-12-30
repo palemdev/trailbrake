@@ -163,6 +163,8 @@ cp -r content "$place.new/content"
 if [ -L content/photo ]; then
     rm "$place.new/content/photo"
     cp -rL content/photo "$place.new/content/photo"
+    (cd content/photo && sha256sum -c --quiet <(sed 's/ /  /' "$OLDPWD/tools/photo/files.txt") > /dev/null 2>&1) ||
+        echo "install-test: content/photo isn't what tools/photo/files.txt names, so a release would look different" >&2
 else
     tools/photo/files "$place.new/content"
 fi

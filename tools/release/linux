@@ -67,13 +67,15 @@ sed "s/VERSION/$version/" tools/release/README-linux.txt > "$ship/README.txt"
 {
     library="the library of Rattle"
     [ -z "$stock" ] || library="the Rust standard library"
-    echo "Trailbrake is under the MIT License. It contains SDL 3, libdecor, the loader of OpenXR with JsonCpp, and $library. All licences are below."
+    echo "Trailbrake is under the MIT License. It contains SDL 3, libdecor, the loader of OpenXR with JsonCpp, a tone curve by Benjamin Wrensch, and $library. All licences are below."
     printf '\n\n======== Trailbrake ========\n\n'
     cat LICENSE
     printf '\n\n======== SDL ========\n\n'
     cat "$out/sdl/usr/share/doc/libsdl3-0/copyright"
     printf '\n\n======== libdecor ========\n\n'
     cat "$out/sdl/usr/share/doc/libdecor-0-0/copyright"
+    printf '\n\n======== AgX ========\n\n'
+    cat backend/shaders/AGX-LICENCE.txt
     printf '\n\n======== OpenXR ========\n\n'
     cat "$openxr/LICENCES.txt"
     if [ -n "$stock" ]; then

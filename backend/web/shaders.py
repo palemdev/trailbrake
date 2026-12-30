@@ -2,16 +2,45 @@
 """Rewrites the shaders of backend/shaders for WebGL2, by text alone, so that both show the same.
 
     shaders.py SOURCE_FOLDER OUT_FOLDER
+    shaders.py --check     whether glslang takes what comes of them. Nobody else builds the demo while the game's shaders change
 """
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
+if sys.argv[1:] == ['--check']:
+    with tempfile.TemporaryDirectory() as folder:
+        subprocess.run([sys.executable, '-I', __file__, Path(__file__).resolve().parent.parent/'shaders', folder], check=True)
+        made = sorted(Path(folder).iterdir())
+        said = [subprocess.run(['glslangValidator', path], capture_output=True, text=True) for path in made]
+    wrong = [one.stdout for one in said if one.returncode]
+    sys.exit(''.join(wrong) if wrong else print(f'shaders.py: glslang takes all {len(made)} shaders of the demo'))
 src, out = Path(sys.argv[1]), Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 # ES has no implicit step from int to uint, so the materials' numbers say that they are unsigned.
 material = re.sub(r'(#define TB_MATERIAL_(?!COUNT)\w+ \d+)', r'\1u', (src/'../include/tb_material.h').read_text())
-light = (src/'light.glsl').read_text().replace('#include "../include/tb_material.h"', material)
+def read(name):
+    """With what it includes, and without what is only for the quality "photo", which the demo doesn't have."""
+    lines, ways = [], []
+    for line in (src/name).read_text().splitlines(keepends=True):
+        word = line.split()[:2] or ['']
+        if word[0] in ('#ifdef', '#ifndef', '#if'):
+            ways.append(word == ['#ifdef', 'PHOTO'] and 'photo')
+            if ways[-1]:
+                continue
+        elif word[0] == '#else' and ways[-1]:
+            ways[-1] = 'plain'
+            continue
+        elif word[0] == '#endif' and ways.pop():
+            continue
+        if 'photo' not in ways:
+            lines.append(line)
+    text = ''.join(lines).replace('#include "../include/tb_material.h"', material)
+    return re.sub(r'#include "(\w+\.glsl)"', lambda m: light if m[1] == 'light.glsl' and light else read(m[1]), text)
+light = ''
+light = read('light.glsl')
 # The demo's images are half as large, and their fourth level is as blurred as the fifth of the game's.
 BLUR = 'max(blur, 4.0)'
 if light.count(BLUR) != 1:
@@ -19,7 +48,7 @@ if light.count(BLUR) != 1:
 light = light.replace(BLUR, 'max(blur, 3.0)')
 HEAD = '#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2DArray;\nprecision highp sampler2DArrayShadow;\n'
 def convert(name, kind=None):
-    s = (src/name).read_text().replace('#include "light.glsl"', light)
+    s = read(name)
     s = re.sub(r'#version 460\n|#extension GL_GOOGLE.*\n', '', s)
     s = s.replace('layout(set = 1, binding = 0) uniform Frame', 'layout(std140) uniform Frame')
     s = re.sub(r'layout\(set = \d+, binding = \d+\) uniform', 'uniform', s)

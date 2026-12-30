@@ -10,6 +10,9 @@
 set -euo pipefail
 here=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 [ $# -ge 4 ] || { sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+# Its share of the PC's threads: without this it would take none in the queue, and numpy all of them.
+[ -n "${SIMRUN_THREADS:-}" ] || exec "$here/../simrun" --threads 2 -- "$here/build" "$@"
+export OPENBLAS_NUM_THREADS=$SIMRUN_THREADS OMP_NUM_THREADS=$SIMRUN_THREADS MKL_NUM_THREADS=$SIMRUN_THREADS
 place=("${@:1:4}") python=python3
 shift 4
 case ${1:-} in '' | --*) ;; *) python=$1; shift ;; esac

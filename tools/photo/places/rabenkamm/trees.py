@@ -35,7 +35,7 @@ RIDGE = (
     (1400, -1, 63, (("oak_c", 0, 0, 0.9), ("young_a", 7, -2, 1.1))),
     (1404, -1, 27, (("young_b", 0, 0, 1.2), ("young_a", 4, 5, 1.0))),
     (1474, 1, 41, (("oak_a", 0, 0, 1.0), ("young_a", 9, -5, 0.9), ("trunk_a", -3, -8, 1.0))),
-    (1535, 1, 19, (("birch_d", 0, 0, 0.9), ("bramble_a", -4, -2, 1.1), ("pile_a", 5, -7, 1.0), ("pile_b", 8.4, -6.8, 1.0))),
+    (1535, 1, 19, (("birch_d", 0, 0, 0.9), ("bramble_a", -4, -2, 1.1), ("pile_a", 5, -7, 1.0), ("pile_a", 8.6, -6.8, 0.9))),
     (1604, 1, 52, (("oak_d", 0, 0, 0.95), ("bramble_a", 4, 1, 1.1))),
     # Behind the smithy and to both sides of it, and none before it.
     (2662, -1, 27, (("oak_d", 0, 0, 0.85), ("bramble_b", 4, -3, 1.3), ("young_b", -6, 3, 1.1))),
@@ -49,9 +49,9 @@ ALONE = (("oak_c", 58, 300, 0.9), ("birch_a", 66, 312, 0.95), ("oak_e", 74, 328,
          ("oak_e", 385.0, -51.2, 1.0), ("oak_d", 392.2, -12.7, 0.74), ("oak_a", 417.3, -21.9, 1.0), ("oak_c", 412.7, -40.4, 0.72),
          ("birch_b", -262, 571, 0.9), ("birch_a", -256, 566, 0.8), ("oak_b", -274, 630, 0.9), ("oak_e", 352, 712, 0.85), ("birch_c", 366, 709, 0.8), ("young_b", 339, 708, 1.1))
 # Things below the trees: a shape, m of the lap, side, how far into the wood from its first trees, turned by degrees.
-LYING = (("trunk_b", 1590, -1, 2.0, -25), ("trunk_b", 2650, -1, 1.5, 30), ("trunk_a", 2870, -1, 2.0, -8), ("trunk_a", 3310, -1, 1.5, 15),
-         ("trunk_b", 3420, -1, 3.0, 50), ("trunk_a", 3700, 1, 2.0, -14))
-PILES = (("pile_a", 2905, -1, -4.0, -5), ("pile_a", 2909.5, -1, -4.2, 3), ("pile_b", 3352, -1, -4.0, 6))
+LYING = (("trunk_a", 1590, -1, 2.0, -25), ("trunk_a", 2650, -1, 1.5, 30), ("trunk_a", 2870, -1, 2.0, -8), ("trunk_a", 3310, -1, 1.5, 15),
+         ("trunk_a", 3420, -1, 3.0, 50), ("trunk_a", 3700, 1, 2.0, -14))
+PILES = (("pile_a", 2905, -1, -4.0, -5), ("pile_a", 2909.5, -1, -4.2, 3), ("pile_a", 3352, -1, -4.0, 6))
 
 # Shrubs along the feet of the viaduct's embankments and of the mound over its tunnel. As in places/viaduct.py and kits/viaduct.py: where
 # its line begins and leads to, how high it is, where the embankments begin and end, and how far below the rails their sides are.
@@ -74,7 +74,8 @@ def place(land):
 
     # Stands of one kind, mixed where they meet. Whoever has too little room goes, or is a slender one.
     oaks, birches = ([name for name in land.names if name.startswith(word)] for word in ("slopes/oak_", "slopes/birch_"))
-    firs, pines = ([name for name in land.names if name.startswith(word)] for word in ("trees/fir_", "trees/pine_"))
+    # Few kinds, since the game takes 512 for the whole track.
+    firs, pines = (["trees/fir_b", "trees/fir_c"], ["trees/pine_c"])
     here = land.noise(70, 31)[land.cell_of(old)] + rng.normal(0, 0.10, len(old))
     room = lambda name: next(far for word, far in ROOM.items() if name.startswith(word))
     placed, rooms, names = np.zeros((0, 2)), [], []

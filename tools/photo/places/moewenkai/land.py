@@ -5,7 +5,7 @@ A first simple plan.
 
 SURFACES = True
 # What the kits bring anew. Each goes from the track's own scene as soon as something of it is placed.
-REPLACES = ("people", "rails", "tyres", "fences", "stands")
+REPLACES = ("people", "rails", "tyres", "fences", "stands", "windows", "shops", "street", "boats", "yards", "beach", "gardens")
 
 
 def plan(land):

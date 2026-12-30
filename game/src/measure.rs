@@ -42,7 +42,7 @@ pub fn measure(
     let is_sample = std::env::var_os("TRAILBRAKE_SAMPLE").is_some();
     let mut views = Vec::new();
     let mut line = None;
-    for view in looks::views_of(options).iter().chain(&looks::shows()).chain(&looks::smoke()).chain(&looks::spray()) {
+    for view in sights::views_of(&looks::track_of(options)).iter().chain(&sights::shows()).chain(&sights::smoke()).chain(&sights::spray()) {
         if view.place.is_none() || view.has_three_monitors || is_sample && !view.name.contains('_') {
             continue;
         }

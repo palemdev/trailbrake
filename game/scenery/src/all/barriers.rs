@@ -1,6 +1,6 @@
 //! The walls beside the track, in what they are made of, and the fences on them. Their faces are where a car touches them.
 
-use super::Piece;
+use super::{Part as Kind, Piece};
 use super::build::{Builder, SHADE, chance};
 use super::furniture::{BAND, CONCRETE, FOOT, ORANGE, axes};
 use super::ground::{Stations, on_ground};
@@ -108,7 +108,8 @@ fn part<'a>(track: &'a Parts, stations: &Stations, i: usize, side: usize) -> Opt
 pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to): (usize, usize), free: &mut [f64; 2], pieces: &mut Vec<Piece>) {
     let whole = track.lay.line.length;
     for side in 0..2 {
-        let (mut builder, mut tyres, mut nets, mut shade) = (Builder::new(), Builder::new(), Builder::new(), Builder::new());
+        let [mut builder, mut tyres, mut posts, mut nets, mut shade] = [(); 5].map(|_| Builder::new());
+        let from_piece = pieces.len();
         for i in from..to {
             let Some(part) = part(track, stations, i, side) else {
                 free[side] = 0.0;
@@ -153,16 +154,22 @@ pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to
             }
             if let Some(height) = value_at(&scene.fences, middle, side, whole) {
                 let behind = if kind == Barrier::Tyres { BEHIND_TYRES + 0.22 } else { 0.22 };
-                fence(&part, behind, height, stations.distance(from), &mut builder, &mut nets);
+                fence(&part, behind, height, stations.distance(from), &mut posts, &mut nets);
             }
         }
-        builder.finish(pieces);
         tyres.finish(pieces);
+        super::mark(pieces, from_piece, Kind::TYRES, false);
+        let from_piece = pieces.len();
+        builder.finish(pieces);
+        super::mark(pieces, from_piece, Kind::BARRIERS, false);
+        let from_piece = pieces.len();
+        posts.finish(pieces);
         nets.finish_net(pieces);
-        // Whatever stands there in place of these throws the same.
-        let from = pieces.len();
+        super::mark(pieces, from_piece, Kind::FENCES, false);
+        // The shade at the foot of all these is on the wire's mesh, and is needed without it too.
+        let from_piece = pieces.len();
         shade.finish_net(pieces);
-        super::mark(pieces, from, super::Part::BARRIERS | super::Part::INSTEAD, false);
+        super::mark(pieces, from_piece, Kind::FENCES | Kind::INSTEAD, false);
     }
 }
 
@@ -300,7 +307,7 @@ const PATTERN: f64 = 0.055 * 1.41421;
 
 /// `behind` is where it stands, from the wall's face. `start` is a distance before it on the same mesh, from which the wire
 /// is measured: a card's numbers are too coarse for wire at 4 km.
-fn fence(part: &Part, behind: f64, height: f64, start: f64, builder: &mut Builder, nets: &mut Builder) {
+fn fence(part: &Part, behind: f64, height: f64, start: f64, posts: &mut Builder, nets: &mut Builder) {
     let knee = height - LEAN.1;
     let start = (start / PATTERN).floor() * PATTERN;
     let inward = part.outward.map(|outward| outward * -1.0);
@@ -321,7 +328,7 @@ fn fence(part: &Part, behind: f64, height: f64, start: f64, builder: &mut Builde
         let top = blend(part.tops[0], part.tops[1], share);
         let at = |further: f64, up: f64| part.between(share, further, top + up);
         // A little behind the wire.
-        builder.bar(at(behind + 0.06, -0.3), at(behind + 0.06, knee), 0.045, POST);
-        builder.bar(at(behind + 0.06, knee), at(behind + 0.06 - LEAN.0, height), 0.035, POST);
+        posts.bar(at(behind + 0.06, -0.3), at(behind + 0.06, knee), 0.045, POST);
+        posts.bar(at(behind + 0.06, knee), at(behind + 0.06 - LEAN.0, height), 0.035, POST);
     }
 }

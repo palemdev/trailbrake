@@ -16,9 +16,10 @@ PAINTS = {"green": (0.045, 0.110, 0.075), "red": (0.125, 0.040, 0.030), "blue": 
 DOORS = {"green": ("door_green", "door_old"), "red": ("door_red",), "blue": ("door_blue",), "brown": ("door_oak", "door_brown")}
 # Large buildings have their own, whose storeys are as high as theirs: how high an old window is at least, what it gets, and its size.
 # On the hotel's balconies are doors, and its round towers and the castle's slits only have room for slim ones.
+# A band of stone lies close above the windows of the town hall's tower, so those are lower than the old ones.
 LARGE = {
     "hotel": ((2.3, "villa", "wood", 3.6 / 3.3), (1.95, "slim", "stone", 3.6 / 3.5), (1.8, "cityside", "stone", 3.6 / 3.5), (0, "side", "plaster", 1.10)),
-    "town hall": ((2.3, "city", "cornice", 3.9 / 3.5), (0, "slim", "stone", 4.2 / 3.5)),
+    "town hall": ((2.3, "city", "cornice", 3.9 / 3.5), (0, "slim", "stone", 1.0)),
     "customs house": ((2.6, "slim", "stone", 2.9 / 1.9), (2.3, "city", "cornice", 4.0 / 3.5), (0, "city", "cornice", 1.03)),
     "castle": ((1.9, "cityside", "stone", 4.0 / 3.5), (0, "slim", "stone", 0.90)),
     "silos": ((0, "bay", "iron", 0.90),),

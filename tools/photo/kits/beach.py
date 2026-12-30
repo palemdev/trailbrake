@@ -327,12 +327,12 @@ class Beach(Solids):
 
     def slope(self, fine, number, end=0):
         """10 m of the shore: over the edge of the level land, at y = 0, down below the water 1.4 m lower. A low
-        berm hides the stone edge of the track's quay there, 0.9 m wide and 16 cm high. The ends of all are alike, so that they meet.
+        berm hides where the level land ends. The ends of all are alike, so that they meet.
         With `end`, 1 or -1, the beach ends on that side: it falls away there, below rocks."""
         self.k.dice(100 + number)
         nx, long = 10, 10.0
         out = np.array([-3.0, -1.9, -1.0, 0.05, 1.2, 2.4, 3.6, 4.8, 6.0, 7.2, 9.0])
-        rise = np.interp(out, [-3.0, -1.9, -1.0, 0.05, 1.2, 7.2, 9.0], [-0.03, 0.08, 0.23, 0.24, 0.05, -1.42, -1.75])
+        rise = np.interp(out, [-3.0, -1.9, -1.0, 0.05, 1.2, 7.2, 9.0], [-0.04, 0.03, 0.07, 0.07, -0.05, -1.42, -1.75])
         ny = len(out) - 1
         x, y = np.meshgrid(np.linspace(-long / 2, long / 2, nx + 1), out, indexing="ij")
         inside = np.sin(np.linspace(0, np.pi, nx + 1))[:, None] * (out > 0.1)[None] * np.sin(np.linspace(0, np.pi, ny + 1))[None]

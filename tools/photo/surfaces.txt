@@ -48,4 +48,4 @@
 56 tiles_mossy 3 0.050 0.85
 57 tiles_glazed 2.9 0.045 0.35
 58 roof_thatch 1.5 0.030 1
-59 roof_felt 3 0.005 0.95
+59 glass 3 0.0005 0.05

@@ -5,7 +5,8 @@ Whoever wants to change something here asks the thread that coordinates, since o
 ## Files that the game reads
 
 - `content/photo/sky.images` is for all tracks.
-- `content/photo/TRACK/plants.images`, `plants.shapes` and `plants.places` are for one track. TRACK is the name of its file without `.track`. The formats inside stay as they are.
+- `content/photo/TRACK/plants.images`, `plants.shapes` and `plants.places` are for one track. TRACK is the name of its file without `.track`. The formats inside stay as they are, but for one number:
+- The first row of `plants.places` is -1, the track's length, whether the plants are all there are, and whether the sheets 12 to 59 are the surfaces of `surfaces.txt`: 1 or 0. With 1 the game takes their alpha as height, not as holes, and puts them on walls, and the kits begin at 60. With 0, as on the first track, the sheets from 12 on belong to the kits, and walls get no scans.
 - A track without a folder has the light and the sky of "Photo" and the plants of High, as today.
 
 ## Sheets, 128 at most for a track

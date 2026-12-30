@@ -92,7 +92,7 @@ This is the text for the release `fb6abbef` of 2026-12-30. The page still has th
 >
 > **Controls:** the start screen shows the main ones until you have driven once, then the pause does, and the settings list them all and let you change them. Start or Escape opens the pause. F11 changes between fullscreen and a window.
 >
-> **Strong graphics card?** Choose the quality "Photo" in the settings, under "Display". It makes the Falkenbruchring look almost like a photo, best on a dry afternoon.
+> **Strong graphics card?** Choose the quality "Photo" in the settings, under "Display". It makes the Falkenbruchring look almost like a photo, best on a dry afternoon. Not in VR.
 >
 > **Too slow?** Choose the low quality in the settings, under "Display". It has simpler trees and shadows, and draws the world at 70% of the resolution, unless you have set that yourself.
 >

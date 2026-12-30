@@ -96,6 +96,9 @@ def painted(k):
     # The letter box: a flap, a gull in a ring, a word and a card with its times.
     x0, y0, x1, y1 = BOX_FRONT
     cream = np.array((0.40, 0.385, 0.325))
+    # What has pale letters gets its own paint here too, since a dark one at the corners would darken the letters as well.
+    s.lay(s.box(x0, y0, x1, y1), np.array(k.colour("wood_grey", 1.1)) * GREY)
+    s.lay(s.box(0, 434, SIDE, 836), np.array(k.colour("steel_graphite", 0.7)) * GREY)
     s.lay(s.box(x0 + 26, y0 + 34, x1 - 26, y0 + 66), np.array(k.colour("steel_grey", 0.75)) * GREY)
     s.lay(s.box(x0 + 32, y0 + 40, x1 - 32, y0 + 49), (0.012, 0.012, 0.013))
     s.lay(s.box(x0 + 26, y0 + 65, x1 - 26, y0 + 69) * 0.6, (0.02, 0.022, 0.024))
@@ -115,7 +118,7 @@ def painted(k):
     row = np.floor((s.y - y0) / 15)
     dots = np.hypot((s.x - x0 + 7.5 * (row % 2)) % 15 - 7.5, (s.y - y0) % 15 - 7.5)
     s.lay(s.box(x0, y0 + 14, x1, y1 - 14) * np.clip(5.4 - dots, 0, 1), (0.010, 0.010, 0.010))
-    # Fingers of the signpost, in the paint of their corners, with a frame.
+    # Fingers of the signpost, with a frame.
     for (x0, y0, x1, y1), text in zip(FINGERS, WORDS):
         s.lay(s.words(text, x0 + 40, y0 + 24, x1 - 62, y1 - 24, 0.15), cream)
         for y in (y0 + 8, y1 - 8):
@@ -195,13 +198,13 @@ def tufts(k):
                 x = rng.uniform(20, half - 20)
                 long = 0.42 + 0.5 * abs(np.sin(x * 0.021 + 1) * np.cos(x * 0.057))
                 y = 12 + (half * long - 20) * rng.uniform(0, 1) ** 1.25
-                size, tone, picture = rng.uniform(38, 60), grey_of(ivy) * 1.5, ivies[rng.integers(len(ivies))]
+                size, tone, picture = rng.uniform(38, 60), grey_of(ivy) * 1.1, ivies[rng.integers(len(ivies))]
             else:
                 # A cushion on the lower edge.
                 x = half / 2 + half * 0.42 * np.clip(rng.normal(0, 0.52), -1, 1)
                 high = half * 0.86 * np.sqrt(max(1 - ((x - half / 2) / (half * 0.5)) ** 2, 0)) * (0.86 + 0.14 * np.sin(x * 0.045 + number * 2))
                 y = half - 8 - high * rng.uniform(0, 1) ** 0.8
-                size, tone, picture = rng.uniform(44, 76), grey_of(green), rounds[rng.integers(len(rounds))]
+                size, tone, picture = rng.uniform(44, 76), 0.7 * grey_of(green), rounds[rng.integers(len(rounds))]
             shade = (0.42 + 0.75 * depth) * rng.uniform(0.75, 1.2)
             stamp(number, picture, x, y, size, rng.uniform(0, 2 * np.pi), tone * shade * np.array((rng.uniform(0.95, 1.2), 1, 0.8)), rng.uniform(0.55, 1))
             if not hangs and depth > 0.35 and rng.uniform() < 0.62:
@@ -371,8 +374,9 @@ class Street(Solids):
                 corners = [(-0.9, y, 0.52), (0.9, y, 0.52), (0.9, y + 0.075, 0.85), (-0.9, y + 0.075, 0.85)]
                 out += self.lying([self.face(corners[::order], self.wood, wood)])
             for x in (-0.72, 0.72):
-                out.append(self.face([(x, -0.24, 0), (x, 0.24, 0), (x, 0.20, 0.44), (x, -0.24, 0.44)], self.iron, self.graphite))
-                out.append(self.face([(x, -0.24, 0.44), (x, 0.20, 0.44), (x, 0.24, 0), (x, -0.24, 0)], self.iron, self.graphite))
+                # Legs, not plates: this is the shape that one mostly sees from a car.
+                for places in ([(x, -0.31, -0.1), (x, -0.25, 0.60)], [(x, 0.32, -0.1), (x, 0.19, 0.44)], [(x, -0.25, 0.60), (x, 0.23, 0.63)]):
+                    out += self.tube(places, 0.024, 3, self.iron, self.graphite)
             return together(out)
         for i, (y, z) in enumerate(seat):
             out += self.lying(self.box((-0.9, 0.9), (y - 0.049, y + 0.049), (z - 0.032, z), self.wood, self.k.colour(paint, 0.88 + 0.08 * (i * 2 % 3))))
@@ -471,7 +475,7 @@ class Street(Solids):
         q = np.linspace(0, np.pi, steps + 1)
         # Its lid is round from one side to the other.
         arch = [(half * np.cos(a), high + 0.10 * np.sin(a)) for a in q]
-        out = self.shown([(-half, -deep, low), (half, -deep, low), (half, -deep, high), (-half, -deep, high)], BOX_FRONT, paint, sees=0.85)
+        out = self.shown([(-half, -deep, low), (half, -deep, low), (half, -deep, high), (-half, -deep, high)], BOX_FRONT, sees=0.85)
         out.append(self.face([(half, deep, low), (-half, deep, low), (-half, deep, high), (half, deep, high)], self.steel, paint, sees=0.85))
         for x, order in ((half, 1), (-half, -1)):
             out.append(self.face([(x, -deep, low), (x, deep, low), (x, deep, high), (x, -deep, high)][::order], self.steel, paint, sees=0.85))
@@ -508,7 +512,7 @@ class Street(Solids):
                     # The same picture must read from left to right there too, so it is moved, not mirrored.
                     uv = [(x0 + 1 + (1 - u(x)) * (x1 - x0 - 2) * 0.93 + 0, y1 - 1 - (h - z) / tall * (y1 - y0 - 2)) for x, _, h in five]
                     five, uv = five[::-1], uv[::-1]
-                parts.append(shape(five, np.array(uv) / SIDE, (0, side, 0.12), 0.9, paint, self.sheet, 1, [[0, 1, 2], [0, 2, 3], [0, 3, 4]]))
+                parts.append(shape(five, np.array(uv) / SIDE, (0, side, 0.12), 0.9, (1, 1, 1), self.sheet, 1, [[0, 1, 2], [0, 2, 3], [0, 3, 4]]))
             if level == 0:
                 rim = [(0.045, z), (cut, z), (tip, z + tall / 2), (cut, z + tall), (0.045, z + tall)]
                 for (xa, za), (xb, zb) in zip(rim, rim[1:] + rim[:1]):

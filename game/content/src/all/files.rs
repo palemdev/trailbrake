@@ -336,14 +336,14 @@ pub fn start_track(path: &str, cars: &str, weather: Weather, looks: LooksFrom, p
 fn build(mut track: NewTrack, looks: LooksFrom, progress: &Progress) -> Built {
     let (looks, has_sheets, has_woods, photo) = match looks {
         // What the card can't show is left out later.
-        LooksFrom::Card { folder, has_woods } => (None, true, has_woods, read_photo(&folder, &track.source.0, track.track.info().length)),
+        LooksFrom::Card { folder, has_woods } => (None, true, has_woods, start_photo(&folder, &track)),
         LooksFrom::Folder(folder) => {
             let images = read_images(&folder);
             // Without the holes of their sheets, leaves and people would be solid squares.
             let has_sheets = images.iter().any(|file| file.kind == Images::Sheet && file.layers == scenery::SHEETS);
             let shapes = if has_sheets { read_trees(&folder) } else { None };
             let has_woods = shapes.is_some();
-            let photo = read_photo(&folder, &track.source.0, track.track.info().length);
+            let photo = start_photo(&folder, &track);
             (Some(NewLooks { images, shapes }), has_sheets, has_woods, photo)
         }
     };
@@ -356,7 +356,7 @@ fn build(mut track: NewTrack, looks: LooksFrom, progress: &Progress) -> Built {
         let plain = if has_woods { Vec::new() } else { scenery::plain_trees(&track.track, &track.scene) };
         progress.reach(PLANTED);
         let tell = |share| progress.reach(PLANTED + (1.0 - PLANTED) * share);
-        (trees, plain, scenery::pieces_told(&track.track, &track.scene, tell))
+        (trees, plain, scenery::pieces_told(&track.track, &track.scene, photo.is_some(), tell))
     };
     let (mut trees, mut plain, mut pieces) = make(&track);
     let count = pieces.len() + plain.len();
@@ -371,7 +371,7 @@ fn build(mut track: NewTrack, looks: LooksFrom, progress: &Progress) -> Built {
     }
     pieces.append(&mut plain);
     let pools = scenery::pools(&track.track, &track.scene);
-    let photo = photo.filter(|photo| {
+    let photo = photo.and_then(|photo| photo.take().ok().flatten()).filter(|photo| {
         let rests = pieces.iter().filter(|piece| piece.has(photo.left_out)).count();
         let count = pieces.len() + rests + scenery::DISTANCES * photo.shapes.len();
         if count <= MOST_PIECES {
@@ -417,13 +417,25 @@ fn read_images(folder: &str) -> Vec<ImageFile> {
 /// The surfaces that all tracks share: those of `Images::SCANS`, which come between the ground and the kits.
 const SURFACES: &str = "surfaces.images";
 
+/// Of the sheets of a map of the land, in pixels: as in backend/shaders/land.glsl.
+const MAP_SIDE: u32 = 1024;
+
+/// Reads what the track has for the quality "photo", while its pieces are made. `None` if there is nothing to read, or if the light of
+/// that quality is missing, without which nobody is offered it.
+fn start_photo(folder: &str, track: &NewTrack) -> Option<Making<Option<NewPhoto>>> {
+    let (folder, file, length) = (String::from(folder), track.source.0.clone(), track.track.info().length);
+    has_photo(&folder, &file).then(|| making(move || read_photo(&folder, &file, length)))
+}
+
+fn has_photo(folder: &str, file: &str) -> bool {
+    let photo = format!("{folder}/../photo");
+    std::path::Path::new(&format!("{photo}/sky.images")).is_file() && std::path::Path::new(&format!("{photo}/{}", stem(file))).is_dir()
+}
+
 /// From the folder `photo/TRACK`, where `file` is the name of the track's file and `length` its length in m. All of it or nothing.
 fn read_photo(folder: &str, file: &str, length: f64) -> Option<NewPhoto> {
     let photo = format!("{folder}/../photo");
     let folder = format!("{photo}/{}", stem(file));
-    if !std::path::Path::new(&folder).is_dir() {
-        return None;
-    }
     let read = |name: &str| std::fs::read(format!("{folder}/{name}")).map_err(|error| format!("{name}: {error}"));
     let all = || {
         let sheets = ImageFile::read(read("plants.images")?).map_err(|error| format!("plants.images: {error}"))?;
@@ -444,15 +456,13 @@ fn read_photo(folder: &str, file: &str, length: f64) -> Option<NewPhoto> {
         } else {
             sheets
         };
-        // The shares and the colours of one tile, or of four.
-        let of_map = (sheets.layers as usize).saturating_sub(plants.map as usize);
-        if plants.map != 0 && of_map != 2 && of_map != 8 {
-            return Err(format!("plants.places: its map of the land would have {of_map} sheets, and not 2 or 8"));
+        if plants.map != 0 {
+            good_map(sheets.layers, sheets.side, plants.map as u32)?;
         }
         if (plants.glazed[0] + plants.glazed[1]) as u32 > sheets.layers {
             return Err(String::from("plants.places: it has sheets with panes that aren't in plants.images"));
         }
-        if (plants.length - length).abs() >= 0.5 {
+        if !((plants.length - length).abs() < 0.5) {
             return Err(format!("plants.places: it is for a track of {:.1} m, and this one has {length:.1}", plants.length));
         }
         // As low as a lawn, or else it would vanish before one's eyes.
@@ -471,6 +481,19 @@ fn read_photo(folder: &str, file: &str, length: f64) -> Option<NewPhoto> {
         Ok(NewPhoto { sheets, shapes, ends, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, has_scans: plants.has_scans, map: plants.map, glazed: plants.glazed, left_out: plants.left_out | if plants.has_scans { scenery::Part::PLAIN } else { 0 }, length })
     };
     all().map_err(|error: String| complain(&format!("nothing for the best quality from {folder}/{error}"))).ok()
+}
+
+/// Whether a map of the land can be from the layer `first` on.
+fn good_map(layers: u32, side: u32, first: u32) -> Result<(), String> {
+    // The shares and the colours of one tile, or of four.
+    let count = layers.saturating_sub(first);
+    if count != 2 && count != 8 {
+        return Err(format!("plants.places: its map of the land would have {count} sheets, and not 2 or 8"));
+    }
+    if side != MAP_SIDE {
+        return Err(format!("plants.images: its map of the land has sheets of {side} pixels, and not {MAP_SIDE}"));
+    }
+    Ok(())
 }
 
 fn read_trees(folder: &str) -> Option<Vec<TreeShape>> {
@@ -533,7 +556,10 @@ mod tests {
         assert!(one.sheets.layers == 12 && !one.has_scans && one.trees.len() == 1 && one.trees[0].foot.x == 1000.0);
         let two = read_photo(&images, "two.track", 2000.0).unwrap();
         assert!(two.sheets.layers == 61 && two.has_scans && two.trees[0].foot.x == 2000.0);
-        assert!(two.map == 0 && read_photo(&images, "map.track", 5000.0).unwrap().map == 61 && read_photo(&images, "short.track", 5000.0).is_none());
+        // Sheets of 4 pixels are too small for a map.
+        assert!(two.map == 0 && read_photo(&images, "map.track", 5000.0).is_none() && read_photo(&images, "short.track", 5000.0).is_none());
+        assert!(good_map(63, 1024, 61).is_ok() && good_map(69, 1024, 61).is_ok());
+        assert!(good_map(63, 512, 61).is_err() && good_map(64, 1024, 61).is_err() && good_map(61, 1024, 61).is_err());
         // The shared ones are in the middle.
         for (sheet, expected) in [(0, 7), (11, 7), (12, 9), (59, 9), (60, 7)] {
             assert!(two.sheets.blocks()[sheet * 48..(sheet + 1) * 48].iter().all(|byte| *byte == expected));
@@ -546,6 +572,13 @@ mod tests {
         assert!(read_photo(&images, "one.track", 1000.0).is_none());
         // A track without a folder has nothing of another one, and neither has one of the same name.
         assert!(read_photo(&images, "three.track", 1000.0).is_none() && read_photo(&images, "one.track", 2000.0).is_none());
+        write(&format!("{content}/photo/endless"), 12, row(f32::NAN, 0.0));
+        assert!(read_photo(&images, "endless.track", 1000.0).is_none());
+        // Without the sky nobody is offered the quality, so nobody waits for its files.
+        let is_offered = |file: &str| has_photo(&images, file);
+        assert!(!is_offered("one.track"));
+        std::fs::write(format!("{content}/photo/sky.images"), []).unwrap();
+        assert!(is_offered("one.track") && !is_offered("three.track"));
         assert!(read_photo(&images, "damaged.track", 3000.0).is_none() && read_photo(&images, "full.track", 4000.0).is_none());
         let _ = std::fs::remove_dir_all(&content);
     }

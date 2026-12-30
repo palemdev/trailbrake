@@ -448,7 +448,7 @@ pub(super) fn lights(track: &Parts, scene: &Scene) -> Vec<Lamp> {
 /// Old lamps of iron on the pavement.
 pub(super) fn lamps(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
     for row in &scene.lamps {
-        let mut builder = Builder::new();
+        let (mut builder, mut glow) = (Builder::new(), Builder::new());
         for (i, site) in lamp_sites(track, scene, row) {
             builder.as_part(Part::LAMPS, |builder| {
                 builder.note((Part::LAMPS, "street lamp"), site.foot, site.left * -SIGNS[row.side], [0.48, LAMP + 0.3, 0.48], None);
@@ -457,10 +457,16 @@ pub(super) fn lamps(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
                 site.round(builder, [0.0, 0.0], 6, &[(LAMP - 0.65, 0.15, SHINING), (LAMP - 0.1, 0.24, DARK), (LAMP + 0.18, 0.05, DARK), (LAMP + 0.3, 0.02, DARK)]);
                 builder.kindle(glass, [1.5, 1.0]);
             });
+            // Just outside of the panes of the lamps of tools/photo/kits/street.py, which don't glow.
+            let glass = glow.vertices();
+            site.round(&mut glow, [0.0, 0.0], 12, &[(LAMP - 0.56, 0.165, SHINING), (LAMP - 0.11, 0.245, SHINING)]);
+            glow.kindle(glass, [1.5, 1.0]);
             if (i + 1) % TOGETHER == 0 {
                 std::mem::replace(&mut builder, Builder::new()).finish(pieces);
+                std::mem::replace(&mut glow, Builder::new()).finish_dark(pieces);
             }
         }
         builder.finish(pieces);
+        glow.finish_dark(pieces);
     }
 }

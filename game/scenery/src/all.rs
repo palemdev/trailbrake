@@ -107,11 +107,12 @@ pub fn leave_out_sheets(pieces: &mut Vec<Piece>) {
 
 /// Everything that stands still but trees: asphalt with its lines, kerbs, grass, gravel, walls and what is beside the track.
 pub fn pieces(track: &Track, scene: &Scene) -> Vec<Piece> {
-    pieces_told(track, scene, |_| {})
+    pieces_told(track, scene, true, |_| {})
 }
 
-/// The same, which says now and then how much of it is done, from 0 to 1. The shares are by the time that each part takes.
-pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> Vec<Piece> {
+/// The same, which says now and then how much of it is done, from 0 to 1. The shares are by the time that each part takes. Unless it is
+/// `for_kits`, it doesn't look which windows one can see from the road: then `leave_out` can't take them away.
+pub fn pieces_told(track: &Track, scene: &Scene, for_kits: bool, mut tell: impl FnMut(f64)) -> Vec<Piece> {
     let track = &track.parts();
     let mut pieces = Vec::new();
     let stations = Stations::new(track, scene);
@@ -146,7 +147,7 @@ pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> V
     terraces::terraces(track, scene, &stations, &terraces, &mut pieces);
     country::chapels(track, scene, &mut pieces);
     tell(0.85);
-    town::houses(track, scene, &mut pieces);
+    town::houses(track, scene, for_kits, &mut pieces);
     harbour::landmarks(track, scene, &mut pieces);
     harbour::lamps(track, scene, &mut pieces);
     tell(1.0);

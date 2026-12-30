@@ -54,12 +54,18 @@ pub(super) struct Shown {
     pub see_through: Vec<Draw>,
 }
 
-/// What the cameras see, and what throws a shadow on that, with or without what is only there while kits replace some of it. In a mirror there are no `shadows`, since those are thrown already.
-pub(super) fn shown(pieces: &[Placed], has_kits: bool, quality: Quality, views: &Views, shadows: Option<&Shadows>) -> Shown {
+/// What the cameras see, and what throws a shadow on that, with or without what is only there while kits replace some of it, and what of that needs the dark. In a mirror there are no `shadows`, since those are thrown already.
+pub(super) fn shown(pieces: &[Placed], [has_kits, is_dark]: [bool; 2], quality: Quality, views: &Views, shadows: Option<&Shadows>) -> Shown {
     let axes = Mat3::of(IDENTITY, vec3(1.0, 1.0, 1.0));
     let (mut upright, mut flat, mut ground, mut see_through) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for piece in pieces {
-        if piece.when == if has_kits { When::Old } else { When::New } {
+        let is_there = match piece.when {
+            When::Always => true,
+            When::Old => !has_kits,
+            When::New => has_kits,
+            When::Dark => has_kits && is_dark,
+        };
+        if !is_there {
             continue;
         }
         let place = piece.origin - views.eye.position;

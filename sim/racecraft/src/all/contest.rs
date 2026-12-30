@@ -224,7 +224,10 @@ impl Contest {
             let slides = self.seen[seat].is_some_and(|sight| sight.slides);
             self.says_it[seat] = is_driver && runner.is_on_road() && !slides;
             if let (false, Some(sight)) = (self.says_it[seat], &self.seen[seat]) {
-                if tick % THINKS == 0 {
+                let age = tick.saturating_sub(self.futures[seat].tick) as f64 * tb_types::DT;
+                let sudden_brake = sight.slows > 5.0
+                    && self.futures[seat].at(age).2 - self.futures[seat].at(age + 0.6).2 < 2.0;
+                if tick % THINKS == 0 || sudden_brake {
                     // Estimate a person's true cornering pace against the full-pace lap's steady mid-corner speeds
                     // (never against braking-only `caps`, which are far above actual exit speeds).
                     let (lap_speed, lap_acc) = self.lap_pace[self.circuit.station(sight.distance)];
@@ -235,7 +238,8 @@ impl Contest {
                                 gap > 0.0 && gap < 22.0
                             })
                     });
-                    if self.circuit.bend_at(sight.distance) > 0.008
+                    if tick % THINKS == 0
+                        && self.circuit.bend_at(sight.distance) > 0.008
                         && sight.speed > 8.0
                         && !sight.slides
                         && sight.slows < 1.5

@@ -365,7 +365,8 @@ impl Pilot {
         }
         let own_future = future.as_ref().unwrap_or(&view.futures[view.seat]);
         let passes = if self.goes_back { PASSES_WELL } else { PASSES };
-        let Look { mut most, is_blocked_behind, yields } = look(view, rivals, speed, &self.way.offsets, own_future, passes, self.behind >= WAITS_LONG);
+        let Look { mut most, is_blocked_behind, yields } =
+            look(view, rivals, speed, &self.way.offsets, own_future, passes, self.behind >= WAITS_LONG);
         let is_behind_one = matches!(yields, Yields::Behind(rival) | Yields::Beside(rival) if rivals[rival].stands);
         self.behind = match speed < STANDS && is_behind_one {
             true => self.behind + 1,
@@ -638,11 +639,14 @@ pub(super) fn look(
             if rival.stands && aside > width + rival.reaches + PASSES {
                 continue;
             }
-            if rival.is_racing_guess() && aside > width + 0.10 {
+            if rival.is_racing_guess() && aside > width - 0.15 {
                 let closing = (rival.offset - place.offset).signum() * (own_aside - rival.aside);
-                // With earned overlap beside a racing person, hold our line and throttle unless they are actually
-                // closing sideways into imminent door-to-door contact (`closing > 0.3`, projected `< width + 0.08`).
-                if gap > 0.1 && closing > 0.3 && aside < width + 0.8 && aside - closing * 0.22 < width + 0.08 {
+                // Door-to-door beside a racing person: keep our lane and throttle. Only lift for an imminent
+                // sideways collision, never for clean 2.0–2.3 m parallel racing.
+                if gap > 0.1
+                    && ((closing > 0.6 && aside < width + 0.6 && aside - closing * 0.18 < width - 0.02)
+                        || (aside < width - 0.05 && closing > 0.1))
+                {
                     look.allow((its_speed - GIVES_WAY_RIGHT).max(0.0), Yields::Beside(i));
                 }
                 continue;
@@ -700,8 +704,7 @@ pub(super) fn look(
                 }
             }
             let lost = view.circuit.brakes_lose(place.distance, speed);
-            let bends_pad = BENDS * view.circuit.turn_takes(place.distance, speed) * speed;
-            look.allow(rival.most_behind_racing(&form, lost, bends_pad, speed, 0.0, 0.0), Yields::Behind(i));
+            look.allow(rival.most_behind_racing(&form, lost, speed, 0.0, 0.0), Yields::Behind(i));
             continue;
         }
         // Where this car will be across the track when it gets there, and where the other one is then.
@@ -739,8 +742,7 @@ pub(super) fn look(
                 form.follow(gap - TURNS_OUT, its_speed, speed, rival.future.is_guess)
             } else if rival.is_racing_guess() {
                 let lost = view.circuit.brakes_lose(place.distance, speed);
-                let bends_pad = BENDS * view.circuit.turn_takes(place.distance, speed) * speed;
-                rival.most_behind_racing(&form, lost, bends_pad, speed, 0.0, 0.0)
+                rival.most_behind_racing(&form, lost, speed, 0.0, 0.0)
             } else if rival.future.is_guess {
                 let takes = view.circuit.turn_takes(place.distance, speed);
                 form.follow(gap - BENDS * takes * speed, its_speed, speed, true)

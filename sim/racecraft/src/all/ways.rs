@@ -285,13 +285,26 @@ impl Way {
         }
         let first = (circuit.station(own.distance) + count - ENDS) % count;
         let (from, to) = PARTS[self.target];
+        // Once ahead beside a racing person on exit, track their predicted trajectory `rival.after(t).1` station by
+        // station so our car unwinds smoothly in parallel formation instead of staying pinned at the apex offset for 2 s.
+        let unwound_rival = if is_beside {
+            own.rivals.iter().find(|rival| {
+                rival.is_racing_guess()
+                    && rival.gap < -0.5
+                    && rival.gap > -(circuit.form.length + 1.0)
+                    && (rival.offset - own.offset).abs() >= 0.7 * circuit.form.width
+            })
+        } else {
+            None
+        };
+        let unwinds = unwound_rival.is_some();
         let ramp = ((0.75 * speed / spacing) as usize).max(1);
         room.offsets.clear();
         room.rooms.clear();
         for k in 0..all {
             let i = (first + k) % count;
             let (right, left) = circuit.room(i);
-            let part = (blend(right, left, from), blend(right, left, to));
+            let part = if unwinds { (right, left) } else { (blend(right, left, from), blend(right, left, to)) };
             room.offsets.push(self.offsets[i]);
             let step_k = k.saturating_sub(ENDS);
             let r_s = if step_k < ramp {
@@ -300,8 +313,29 @@ impl Way {
             } else {
                 1.0
             };
-            let low_k = if low != f64::MIN && low > own.offset + 0.8 { blend(own.offset, low, r_s) } else { low };
-            let high_k = if high != f64::MAX && high < own.offset - 0.8 { blend(own.offset, high, r_s) } else { high };
+            let (mut step_low, mut step_high) = (low, high);
+            if let Some(rival) = unwound_rival {
+                let t = step_k as f64 * spacing / speed;
+                let its_off = rival.after(t).1;
+                let pad = circuit.form.width + 0.35;
+                if rival.offset > own.offset {
+                    step_high = (its_off - pad).clamp(right, left);
+                    step_low = f64::MIN;
+                } else {
+                    step_low = (its_off + pad).clamp(right, left);
+                    step_high = f64::MAX;
+                }
+            }
+            let low_k = if step_low != f64::MIN && step_low > own.offset + 0.8 {
+                blend(own.offset, step_low, r_s)
+            } else {
+                step_low
+            };
+            let high_k = if step_high != f64::MAX && step_high < own.offset - 0.8 {
+                blend(own.offset, step_high, r_s)
+            } else {
+                step_high
+            };
             room.rooms.push(if !is_beside || k < ENDS || k > ENDS + until {
                 part
             } else if low_k > high_k {
@@ -329,11 +363,36 @@ impl Way {
         let speed = own.speed.max(8.0);
         let (until, free) = ((SIDE_TIME * speed / spacing) as usize, (FREE_TIME * speed / spacing) as usize + 1);
         let ramp = ((0.75 * speed / spacing) as usize).max(1);
+        let unwound_rival = own.rivals.iter().find(|rival| {
+            rival.is_racing_guess()
+                && rival.gap < -0.5
+                && rival.gap > -(circuit.form.length + 1.0)
+                && (rival.offset - own.offset).abs() >= 0.7 * circuit.form.width
+        });
         for k in 0..until + free {
             let i = (near + k) % count;
             let (right, left) = circuit.room(i);
+            let (step_low, step_high) = if let Some(rival) = unwound_rival {
+                let t = k as f64 * spacing / speed;
+                let its_off = rival.after(t).1;
+                let pad = circuit.form.width + 0.35;
+                if rival.offset > own.offset {
+                    (f64::MIN, (its_off - pad).clamp(right, left))
+                } else {
+                    ((its_off + pad).clamp(right, left), f64::MAX)
+                }
+            } else {
+                (low, high)
+            };
             // The road's edges come first, and with others on both sides the middle between them.
-            let kept = if low > high { 0.5 * (low + high) } else { clamp(self.offsets[i], low, high) };
+            let kept = if step_low > step_high {
+                0.5 * (step_low + step_high)
+            } else if unwound_rival.is_some() {
+                // Unwind toward the racing line while staying strictly on our side of the rival.
+                clamp(circuit.targets[0][i], step_low, step_high)
+            } else {
+                clamp(self.offsets[i], step_low, step_high)
+            };
             let target = clamp(kept, right, left);
             let share = (k.saturating_sub(until)) as f64 / free as f64;
             let mut held = 1.0 - share * share * (3.0 - 2.0 * share);
@@ -372,8 +431,7 @@ pub(super) fn sides(circuit: &Circuit, own: &Situation, way: &Way) -> (f64, f64)
         let is_racing_guess = rival.is_racing_guess();
         let half = 0.5 * width
             + match rival.future.is_guess {
-                true if is_racing_guess && rival.gap <= 0.0 => 0.35,
-                true if is_racing_guess => SIDE_GAP_GUESSED,
+                true if is_racing_guess => 0.35,
                 true if rival.gap > 0.0 => SIDE_GAP_AHEAD,
                 true => SIDE_GAP_GUESSED,
                 false => SIDE_GAP,
@@ -414,9 +472,15 @@ pub(super) fn sides(circuit: &Circuit, own: &Situation, way: &Way) -> (f64, f64)
             continue;
         }
         // A stranger who comes nearer doesn't look, so it makes room for where they will be.
-        // When beside a racing person entering a bend on the inside, hug our inside edge cleanly instead of waiting
-        // in mid-track until their turn-in reaches us.
-        let comes = if rival.future.is_guess { rival.drift(SOON) } else { 0.0 };
+        // Beside a racing person, react to their actual current lateral velocity rather than their unreactive
+        // predicted racing line across our nose, and hug our inside edge cleanly entering a bend.
+        let comes = if is_racing_guess {
+            rival.aside * 0.45
+        } else if rival.future.is_guess {
+            rival.drift(SOON)
+        } else {
+            0.0
+        };
         let opens = if is_racing_guess && rival.gap < -0.5 { 2.0 } else { 0.0 };
         let comes = if aside > 0.0 { clamp(comes, -aside, opens) } else { clamp(comes, -opens, -aside) };
         let middle = own.offset + 0.5 * (aside + comes);
@@ -432,15 +496,26 @@ pub(super) fn sides(circuit: &Circuit, own: &Situation, way: &Way) -> (f64, f64)
         } else {
             None
         };
-        // Nobody is pushed off the road.
+        // Nobody is pushed off the road. Once ahead of a racing person on exit, unwind right up to `width + 0.35`
+        // from where they are moving rather than staying pinned half a track away.
         if aside > 0.0 {
-            let mut bound = middle.min(left - half).max(right + half) - half;
+            let mut bound = if is_racing_guess && rival.gap < -0.5 {
+                let its = rival.offset + rival.aside.max(0.0) * 0.4;
+                (its - width - 0.35).clamp(right, left)
+            } else {
+                middle.min(left - half).max(right + half) - half
+            };
             if let Some((_, cap)) = inside_cap {
                 bound = bound.min(cap);
             }
             high = high.min(bound);
         } else {
-            let mut bound = middle.max(right + half).min(left - half) + half;
+            let mut bound = if is_racing_guess && rival.gap < -0.5 {
+                let its = rival.offset + rival.aside.min(0.0) * 0.4;
+                (its + width + 0.35).clamp(right, left)
+            } else {
+                middle.max(right + half).min(left - half) + half
+            };
             if let Some((cap, _)) = inside_cap {
                 bound = bound.max(cap);
             }
@@ -632,7 +707,7 @@ impl Desk {
         // racing person. Only grant it if this target actually keeps to that side rather than cutting across the rival.
         let mut earned_side = [0.0_f64; MOST_CARS];
         for (idx, rival) in own.rivals.iter().enumerate() {
-            if rival.is_racing_guess() && rival.gap.abs() < length && (own.offset - rival.offset).abs() > width + 0.15 {
+            if rival.is_racing_guess() && rival.gap.abs() < length && (own.offset - rival.offset).abs() > 0.85 * width {
                 let side = (own.offset - rival.offset).signum();
                 let keeps_side = (side < 0.0 && way.target != 0 && way.target != 4 && way.target != 5)
                     || (side > 0.0 && way.target != 0 && way.target != 1 && way.target != 2);
@@ -670,8 +745,7 @@ impl Desk {
             let mut most_behind = |rival: &Rival, gap: f64, its_speed: f64| {
                 if rival.is_racing_guess() {
                     let lost = *lost.get_or_insert_with(|| circuit.brakes_lose(own.distance + made, speed));
-                    let bends_pad = 0.2 * circuit.turn_takes(own.distance + made, speed) * speed;
-                    return rival.most_behind_racing(&form, lost, bends_pad, speed, time, made);
+                    return rival.most_behind_racing(&form, lost, speed, time, made);
                 }
                 if rival.future.is_guess {
                     return form.follow(gap, its_speed, speed, true);
@@ -746,9 +820,10 @@ impl Desk {
                     }
                     continue;
                 }
-                // An opponent behind knows this way, and has to look out for itself, but not a leader. Somebody who defended
-                // feared one whose way came near the apex, swerved off its lane on the brakes, and slid off the road.
-                let looks_out = is_kept && !rival.future.is_guess && !rival.laps && rival.gap < -0.6 * length;
+                // An opponent (or racing person) behind has to look out for itself, so we hold our own line and
+                // defending lane instead of jumping out of their way for free.
+                let looks_out =
+                    is_kept && (!rival.future.is_guess || racing_guess) && !rival.laps && rival.gap < -0.6 * length;
                 // Compare against this way at the rival's station, not our own offset far back around a bend.
                 let own_at_rival = way.offsets[circuit.station(own.distance + rival.gap)];
                 let same_lane =
@@ -949,6 +1024,8 @@ pub(super) struct Prices {
     guarded: Option<usize>,
     /// Of any change.
     price: f64,
+    /// Lower price when returning to `way 0` right after clearing a rival.
+    return_price: f64,
     before: Option<(usize, u64)>,
 }
 
@@ -966,7 +1043,11 @@ impl Prices {
         // may leave that lane again: with a high price they kept a much quicker car behind them for a whole lap.
         let is_usual = own.rivals.is_empty() || blue > 0.0 || way.guard.is_some() || is_blocked(circuit, own);
         let price = if is_usual { change } else { CHANGE_NEAR * change };
-        Prices { guarded: way.guard.map(|(lane, _)| lane), price, before: way.before }
+        let cleared_rival = way.target != 0
+            && blue == 0.0
+            && own.rivals.iter().any(|rival| rival.is_racing_guess() && rival.gap < -1.0 && rival.gap > -10.0);
+        let return_price = if cleared_rival { 0.5 * circuit.form.vigour * CHANGE } else { price };
+        Prices { guarded: way.guard.map(|(lane, _)| lane), price, return_price, before: way.before }
     }
 
     fn worth(&self, circuit: &Circuit, own: &Situation, target: usize) -> f64 {
@@ -982,10 +1063,13 @@ impl Prices {
     pub(super) fn change(&self, circuit: &Circuit, own: &Situation, target: usize) -> f64 {
         let since = |tick: u64| own.tick.saturating_sub(tick) as f64 * DT / SWERVE_TIME;
         let back = match self.before {
-            Some((before, tick)) if before == target => SWERVE * circuit.form.vigour * (1.0 - since(tick)).max(0.0),
+            Some((before, tick)) if before == target && !(target == 0 && self.return_price < self.price) => {
+                SWERVE * circuit.form.vigour * (1.0 - since(tick)).max(0.0)
+            }
             _ => 0.0,
         };
-        self.price + back
+        let base = if target == 0 { self.return_price } else { self.price };
+        base + back
     }
 }
 

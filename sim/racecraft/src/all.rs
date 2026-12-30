@@ -163,11 +163,11 @@ impl Form {
     fn follow_racing(&self, own: f64, lost: (f64, f64), _brakes_hard: bool, after: impl Fn(f64) -> (f64, f64)) -> f64 {
         let fast = (own / FAST).min(1.0);
         let full = self.brakes + (self.hardest - self.brakes) * fast * fast;
-        let brakes = (0.76 * (1.0 - lost.0) * full - lost.1).max(LEAST_BRAKES);
-        let usual = self.length + TOLD_GAP + 0.17 * own;
+        let brakes = (TOLD_BRAKES * (1.0 - lost.0) * full - lost.1).max(LEAST_BRAKES);
+        let usual = self.length + TOLD_GAP + TOLD_TIME * own;
         let (gap, its) = after(0.0);
         let mut most = if gap < usual { (its + FOLLOW_TOLD.1 * (gap - usual)).max(0.0) } else { f64::MAX };
-        let keeps = usual.min(gap.max(self.length + 0.5));
+        let keeps = usual.min(gap.max(self.length + 0.3));
         for step in 1..TOLD_STEPS.0 + 1 {
             let time = step as f64 * TOLD_STEPS.1;
             let (gap, its) = after(time);

@@ -689,18 +689,22 @@ class Boats:
             for end in (-1.15, 1.15):
                 b.block((beam[0] + end - 0.04, beam[0] + end + 0.04), (beam[1] - 0.13, beam[1] + 0.13), (beam[2] - 0.17, beam[2] + 0.06), ("rust", "rust_dark"))
                 b.rope(beam + (end, 0, 0), head - (0, 0, 0.7), 0.011)
-            u = np.linspace(0, 1, b.pick(17, 9, 6))
-            q = np.linspace(0, 2 * np.pi, b.pick(15, 9, 6))
-            # Wide at the beam and tied together above
-            end = head - (0.05, 0, 0.75)
-            middle = beam + (end - beam) * u[:, None]
-            wide = 0.80 * (1 - u) ** 8 + 0.20 - 0.08 * u + 0.05 * np.sin(u * 23)
-            deep = 0.09 + 0.08 * np.sin(np.pi * u**0.6)
-            folds = 1 + 0.16 * np.sin(q * 7 + 3 * u[:, None]) * (level < 2)
-            p = middle[:, None] + np.stack([wide[:, None] * np.cos(q) * folds, deep[:, None] * np.sin(q) * folds, 0.10 * np.sin(q * 3) * (1 - u[:, None])], -1)
-            b.grid(p, ("rope_net", net), 0.55, inner=middle[:, None], sees=0.75)
+            # Drawn up below the arm and tied to it, in bunches of which none is like the next.
+            ties = np.array([0.30, 0.41, 0.56, 0.65, 0.80, 0.90])
+            thick = np.array([0.15, 0.23, 0.13, 0.20, 0.11]) * (1 + 0.12 * np.sin(np.arange(5) * 2.4 + seed + sign))
+            u = np.concatenate([np.linspace(a, c, b.pick(6, 3, 2), endpoint=False) for a, c in zip(ties, ties[1:])] + [ties[-1:]])
+            which = np.clip(np.searchsorted(ties, u, "right") - 1, 0, 4)
+            within = (u - ties[which]) / (ties[which + 1] - ties[which])
+            fat = 0.055 + (thick[which] * np.sin(np.pi * within) ** 0.7 if level < 2 else 0.6 * thick[which])
+            q = np.linspace(0, 2 * np.pi, b.pick(13, 8, 5))
+            middle = foot + (head - foot) * u[:, None] - UP * (0.05 + 0.9 * fat[:, None])
+            folds = 1 + 0.13 * np.sin(q * 5 + 9 * u[:, None]) * (level < 2)
+            p = middle[:, None] + np.stack([0.85 * fat[:, None] * np.cos(q) * folds, 0 * folds, 1.25 * fat[:, None] * np.sin(q) * folds], -1)
+            b.grid(p, ("rope_net", net), 0.9, inner=middle[:, None], sees=0.8)
             if level == 0:
-                b.tube(middle[:5] + (0, 0, -0.12), (0.03, 0.05, 0.04, 0.05, 0.03), ("cloth", "net_orange"), sides=5)
+                for one in ties[1:-1]:
+                    at, ring = foot + (head - foot) * one, np.linspace(0, 2 * np.pi, 9)
+                    b.tube(at - UP * 0.05 + np.column_stack([0.10 * np.cos(ring), 0 * ring, 0.13 * np.sin(ring)]), 0.012, ("cloth", "net_orange"), sides=4, ends=False)
         b.rope((0.25, 0, high), (4.75, 0, 2.05), 0.013)
         b.rope((0.25, 0, high - 0.1), (-1.8, 0, roof + 1.2), 0.011)
         # Winch, sorting table, crates, floats, spare net
@@ -1051,8 +1055,11 @@ class Boats:
     def line(self, level, long, rise, sag):
         """A mooring line, `long` m along x from a bollard, that rises by `rise` m to the boat."""
         b = Boat(self, level)
-        s = np.linspace(0, 1, b.pick(13, 8, 5))
-        p = np.column_stack([long * s, 0 * s, rise * s - sag * 4 * s * (1 - s)])
+        # Taut from the bollard over the edge of the quay, and hanging only from there on.
+        taut = 1.8 / long
+        s = np.concatenate([[0], np.linspace(taut, 1, b.pick(12, 7, 5))])
+        t = np.maximum(0, (s - taut) / (1 - taut))
+        p = np.column_stack([long * s, 0 * s, rise * s - sag * 4 * t * (1 - t)])
         b.tube(p, b.pick(0.02, 0.02, 0.026), ("cloth", "rope_nylon"), 0.85, b.pick(6, 4, 3), ends=False)
         if level == 0:
             q = np.linspace(0, 2 * np.pi, 13)
@@ -1086,13 +1093,12 @@ def make(k):
         "schooner_a": three(m.schooner, "wood_blue", "WINDSBRAUT", 0.0), "schooner_b": two(m.schooner, "door_green", "NEBELKRÄHE", 2.0),
         "schooner_c": two(m.schooner, "wood_white", "STURMMÖWE", 4.0, trim="wood_red"),
         "schooner_sails": far(m.schooner, "timber_tarred", "NEBELKRÄHE", 1.0, True),
-        "cutter_a": three(m.cutter, "steel_blue", "DÜNENKIND", "MK 14", 1), "cutter_b": small(m.cutter, "steel_green", "SANDDORN", "MK 27", 2, "tarpaulin"),
+        "cutter_a": three(m.cutter, "steel_blue", "DÜNENKIND", "MK 14", 1, "rope_hemp"), "cutter_b": small(m.cutter, "steel_green", "SANDDORN", "MK 27", 2, "canvas"),
         "cutter_c": small(m.cutter, "steel_oxide", "PLATTFISCH", "MK 31", 3, "rope_hemp"),
         "tug": small(m.tug), "pilot": small(m.pilot),
         "yacht_a": three(m.yacht, "wood_blue", "cloth_blue", "LEICHTSINN"), "yacht_b": small(m.yacht, "wood_red", "canvas", "FLAUTE"),
         "yacht_sails_a": far(m.yacht, "wood_blue", "cloth_blue", None, True, -0.20), "yacht_sails_b": far(m.yacht, "door_green", "canvas", None, True, -0.12, "canvas"),
         "rowing_a": three(m.rowing, "wood_green", "paint_ivory"), "rowing_b": small(m.rowing, "varnish", "varnish", False),
         "inflatable": three(m.inflatable), "jetty": three(m.jetty), "gangway": small(m.gangway),
-        "line_down": small(m.line, 5, -0.7, 0.35), "line_level": small(m.line, 5, 0.0, 0.40), "line_up": small(m.line, 5, 0.7, 0.45),
-        "long_level": small(m.line, 12, 0.0, 0.45), "long_up": small(m.line, 12, 0.9, 0.5),
+        "line_steep": small(m.line, 5, -0.9, 0.20), "line_down": small(m.line, 5, -0.35, 0.35), "line_up": small(m.line, 5, 0.55, 0.45), "long_up": small(m.line, 12, 0.65, 0.5),
     }

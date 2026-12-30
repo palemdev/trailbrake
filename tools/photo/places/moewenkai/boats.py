@@ -22,10 +22,10 @@ SAILS = [(627, 6, 158, "a", 1.15), (595, -127, 150, "b", 1.2), (520, -199, 140, 
 # The quay's own bollards, which lines go to: one each 24 m of x, half a stone behind the edge
 BOLLARD, EACH, EDGE = 12.0, 24.0, -37.55
 # Where a line ends: along the ship, across it, how high. A little inside the hull, so that it goes through the side.
-CLEATS = {"schooner": [(10.4, 0.8, 2.85), (-11.2, 1.6, 2.65)], "tug": [(8.0, 1.3, 2.9), (-8.0, 1.8, 1.6)], "pilot": [(5.2, 0.6, 1.7), (-5.6, 1.4, 1.2)]}
+CLEATS = {"schooner": [(10.4, 0.8, 2.65), (-11.2, 1.6, 2.5)], "tug": [(8.0, 1.3, 2.6), (-8.0, 1.8, 1.35)], "pilot": [(5.2, 0.6, 1.5), (-5.6, 1.4, 1.05)]}
 
 # How long the shapes of lines are, and how much they rise on the way from the bollard.
-LINES = {"line_down": (5, -0.7), "line_level": (5, 0.0), "line_up": (5, 0.7), "long_level": (12, 0.0), "long_up": (12, 0.9)}
+LINES = {"line_steep": (5, -0.9), "line_down": (5, -0.35), "line_up": (5, 0.55), "long_up": (12, 0.65)}
 
 
 def row(land, name, x, y, z=0.0, turn=0.0, size=1.0):
@@ -36,10 +36,8 @@ def line(land, a, b):
     """From a bollard to a ship, with the shape that needs the least stretching."""
     way = np.subtract(b, a)
     long = np.hypot(*way[:2])
-    name, (own, rise) = min(LINES.items(), key=lambda one: abs(np.log(long / one[1][0])) + 0.5 * abs(one[1][1] * long / one[1][0] - way[2]))
-    # What the shape doesn't rise is shared between both ends.
-    off = (way[2] - rise * long / own) / 2
-    return row(land, name, a[0], a[1], a[2] + off, np.degrees(np.arctan2(way[1], way[0])), long / own)
+    name, (own, rise) = min(LINES.items(), key=lambda one: abs(np.log(long / one[1][0])) + abs(one[1][1] * long / one[1][0] - way[2]))
+    return row(land, name, a[0], a[1], a[2], np.degrees(np.arctan2(way[1], way[0])), long / own)
 
 
 def moored(land, name, x, y, turn, size):
@@ -54,7 +52,8 @@ def moored(land, name, x, y, turn, size):
         posts = BOLLARD + EACH * np.arange(-20, 20)
         # The nearest, and rather ahead of the bow or behind the stern than beside the ship.
         there = posts[np.abs(posts - at[0] - way * 2).argmin()]
-        top = land.height([[there, EDGE - 0.6]])[0] + 0.16 + 0.20
+        # The coping lies as high as the land on its two sides, and beyond the quay there is none.
+        top = land.height([[there, EDGE - 0.43], [there, EDGE + 0.45]]).max() + 0.16 + 0.27
         out.append(line(land, (there, EDGE, top), at))
     return out
 

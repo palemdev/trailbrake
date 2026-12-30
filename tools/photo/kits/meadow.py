@@ -17,7 +17,7 @@ TUFTS = 8.0
 BLADES_TIMES = 1.7
 WEEDS = 3.5
 # How high above the middle of a plane the highest corner may be: TOP m, and REST times its slope and its width.
-TOP = 1.45
+TOP = 1.6
 REST = 0.78
 CELLS = ("dry_a", "dry_b", "green_a", "green_b", "poppies", "daisies", "mown", "thistles")
 WIDE, TALL = 2.0, 1.0  # of a cell of the sheet, in m
@@ -198,7 +198,7 @@ class Meadow:
         """Spread evenly, and not all by chance, which would leave holes."""
         i = np.arange(count) + 0.5
         r, q = radius * np.sqrt(i / count), i * 2.399963 + self.k.rng.uniform(0, 6.28)
-        near = 0.35 * radius / np.sqrt(count)
+        near = 0.6 * radius / np.sqrt(count)
         return np.column_stack([r * np.cos(q), r * np.sin(q), np.zeros(count)]) + self.k.rng.normal(0, near, (count, 3)) * (1, 1, 0)
 
     # ---- Shapes
@@ -213,7 +213,7 @@ class Meadow:
             count = max(4, round((0.62 * wide) ** 2 * np.pi / each))
             parts = []
             for number, foot in enumerate(self.on_disc(0.60 * wide, count)):
-                size = np.array([larger, 1.0 + 0.3 * min(larger - 1, 0) + 0.16 * max(larger - 1, 0)]) * rng.uniform(0.75, 1.15)
+                size = np.array([larger, 1.0 + 0.3 * min(larger - 1, 0) + 0.16 * max(larger - 1, 0)]) * rng.uniform(0.6, 1.3)
                 if is_mown:
                     # Its cell shows it larger.
                     size = size * (0.62, 0.26)
@@ -253,21 +253,22 @@ class Meadow:
         """A mole's way across the meadow: heaps of fresh earth."""
         rng, out = self.k.rng, []
         spots = [(np.array([i * 0.95 - 2.8, 0.5 * np.sin(i * 1.3), 0]) + rng.normal(0, 0.22, 3) * (1, 1, 0), rng.uniform(0.17, 0.3)) for i in range(7)]
-        for around, rings in ((11, (1.0, 0.72, 0.36)), (6, (1.0, 0.5))):
+        for around, rings in ((13, (1.0, 0.8, 0.55, 0.27)), (7, (1.0, 0.5))):
             parts = []
             for foot, r in spots:
-                p = [foot + (0, 0, r * 0.62)]
+                p = [foot + (0, 0, r * 0.46)]
                 for level in rings:
                     for q in np.arange(around) * 2 * np.pi / around:
-                        far = r * level * rng.uniform(0.86, 1.16)
-                        p.append(foot + (far * np.cos(q), far * np.sin(q), r * 0.62 * (1 - level**1.6) * rng.uniform(0.85, 1.1) - 0.05 * (level == 1)))
+                        far = r * level * rng.uniform(0.74, 1.28)
+                        p.append(foot + (far * np.cos(q), far * np.sin(q), r * 0.46 * (1 - level**1.6) * rng.uniform(0.65, 1.3) - 0.12 * (level == 1)))
                 p, last = np.array(p), len(rings) - 1
                 # The innermost ring is the last one.
                 t = [[0, 1 + last * around + i, 1 + last * around + (i + 1) % around] for i in range(around)]
                 for ring in range(last):
                     a, b = 1 + ring * around, 1 + (ring + 1) * around
                     t += [q for i in range(around) for q in ([a + i, a + (i + 1) % around, b + (i + 1) % around], [a + i, b + (i + 1) % around, b + i])]
-                parts.append(shape(p, p[:, :2] / 0.9 + 4, unit(p - foot + (0, 0, 0.12)), 0.85, np.array(self.k.colour("earth_wet")) * 1.25, self.k.surface("plaster_rough"), 1, t))
+                parts.append(shape(p, p[:, :2] / 0.9 + 4, unit(unit(p - foot + (0, 0, 0.12)) + rng.normal(0, 0.38, p.shape)), rng.uniform(0.55, 0.95, (len(p), 1)),
+                                   np.array(self.k.colour("earth_wet")) * (0.88, 1.0, 1.1) * rng.uniform(0.75, 1.2, (len(p), 1)), self.k.surface("plaster_rough"), 1, t))
             out.append(together(parts))
         return [*out, None]
 

@@ -709,6 +709,87 @@ vec3 water(vec3 at, vec3 direction, vec3 colour, vec3 right, vec3 below) {
     return mix(inside, above, share) + frame.sunlight.rgb * glint;
 }
 
+#ifdef PHOTO
+// Waves on the sea from the longest to the shortest: how fast each turns in rad per m to the east and to the north, how fast in
+// rad per s, and where it begins. The clock starts again after 1024 s, and by then each has turned whole turns. No two lengths are a multiple of each other, so nothing repeats in sight.
+const int WAVES = 16;
+const vec4 WAVE[WAVES] = vec4[](
+    vec4(-0.2747, -0.1033, 1.699651, 4.99),
+    vec4(-0.1797, -0.3227, 1.902136, 5.79),
+    vec4(-0.4119, -0.3872, 2.356194, 5.92),
+    vec4(-0.1122, -0.6654, 2.570952, 0.71),
+    vec4(-0.3541, -0.8465, 3.000466, 3.41),
+    vec4(-1.1477, 0.3246, 3.417709, 1.36),
+    vec4(-1.6254, 0.3034, 4.025166, 4.81),
+    vec4(-0.4584, -2.1821, 4.675573, 0.87),
+    vec4(0.0228, -2.7350, 5.178719, 0.01),
+    vec4(-3.4755, 0.0779, 5.841399, 1.35),
+    vec4(-4.3552, 1.2059, 6.657477, 1.82),
+    vec4(-4.1536, -4.3182, 7.663768, 4.26),
+    vec4(-7.5893, 4.6974, 9.357283, 4.34),
+    vec4(3.0189, -10.0137, 10.130409, 1.88),
+    vec4(2.3634, -15.0081, 12.210487, 0.92),
+    vec4(-21.0621, -1.3177, 14.388740, 3.79));
+
+// The sea. `at` is the place in the world in m, `out_at_sea` how far that is from the quay, and `right` and `below` how far apart the
+// places of neighbouring pixels are. What is finer than a pixel counts as roughness, so nothing flickers.
+vec3 sea(vec3 at, float out_at_sea, vec3 direction, vec3 colour, vec3 right, vec3 below) {
+    float pixel = max(length(right), length(below)), out_there = max(out_at_sea, 0.0);
+    // Gusts ruffle some of it, and in the lee of the quay it is calm.
+    vec2 on = at.xy + 9000.0;
+    float gust = billows(on / vec2(210.0, 130.0), 3) / 0.875, group = billows(on.yx / 37.0 + 5.0, 2) / 0.75;
+    float open_sea = smoothstep(0.0, 260.0, out_there);
+    float strength = mix(0.55, 1.0, open_sea) * mix(0.55, 1.45, smoothstep(0.25, 0.75, gust));
+    // Straight waves that cross would look woven, so their ways bend from place to place.
+    vec2 bent = at.xy + 5.0 * slopes(on / 41.0) + 1.1 * slopes(on.yx / 8.3) + 0.22 * slopes(on / 1.9);
+    vec2 lean = vec2(0.0);
+    float lost = 0.0006, time = abs(frame.rain.x);
+    for (int i = 0; i < WAVES; i++) {
+        vec4 wave = WAVE[i];
+        // Long waves come from the open sea, and they come in groups.
+        float share = float(i) / float(WAVES - 1), other = (i & 1) == 0 ? group : 1.0 - group;
+        float steep = 0.080 * strength * mix(mix(0.30, 1.0, open_sea), 1.0, share) * mix(0.35, 1.65, other);
+        float turns = abs(dot(wave.xy, right.xy)) + abs(dot(wave.xy, below.xy));
+        float seen = 1.0 - smoothstep(0.9, 2.6, turns);
+        if (seen > 0.0) {
+            // Each rides on those before it, and no crest is long.
+            float phase = dot(wave.xy, bent) + 1.3 * dot(normalize(wave.xy), lean) - wave.z * time + wave.w;
+            steep *= 1.0 + 0.75 * sin(0.31 * dot(vec2(-wave.y, wave.x), bent) + 0.13 * phase + 2.4 * wave.w);
+            // Sharper at the top than in the dale.
+            lean += seen * steep * 1.6 * cos(phase) * exp(sin(phase) - 1.0) * normalize(wave.xy);
+        }
+        lost += (1.0 - seen * seen) * 0.36 * steep * steep;
+    }
+    vec3 normal = normalize(vec3(-lean, 1.0));
+    float ruffled = sqrt(lost);
+    // From a flat angle one sees mostly the sides of waves that lean this way: they mirror less, and the sky further up.
+    float to_view = clamp(dot(normal, -direction), 0.0, 1.0);
+    float share = 0.02 + 0.98 * pow(1.0 - to_view, 5.0 * exp(-2.69 * ruffled)) / (1.0 + 22.7 * pow(ruffled, 1.5));
+    vec3 mirrored = reflect(direction, normal);
+    mirrored = normalize(vec3(mirrored.xy, abs(mirrored.z) + 1.2 * ruffled + 0.01));
+    float rough = min(1.15 * sqrt(ruffled), 1.0);
+    vec3 above = has_photo() ? photographed(mirrored, rough) : clouded(sky(mirrored), mirrored, 3);
+    // Green and murky at the quay, and a little different from place to place.
+    vec3 own = mix(vec3(0.030, 0.050, 0.030), colour * vec3(0.80, 0.78, 0.86), 1.0 - exp(-out_there / 45.0)) * mix(0.8, 1.2, gust);
+    vec3 lit = frame.from_above.rgb + 0.6 * frame.sunlight.rgb * max(frame.sun.z, 0.0);
+    // Thin wave tops let some light through.
+    vec3 inside = own * lit * (1.0 + 1.6 * max(dot(lean, direction.xy), 0.0));
+    vec3 middle = normalize(frame.sun.xyz - direction);
+    float a2 = 0.002 + lost;
+    float d = square(max(dot(normal, middle), 0.0)) * (a2 - 1.0) + 1.0;
+    float glint = min(a2 / max(d * d, 1e-7), 60.0) * 0.25 * (0.02 + 0.98 * pow(1.0 - max(dot(middle, -direction), 0.0), 5.0));
+    vec3 light = mix(inside, above, share) + frame.sunlight.rgb * glint;
+    // Foam where the water laps at the wall, and what drifts there.
+    if (out_there < 9.0 && pixel < 1.5) {
+        float lace = abs(billows(at.xy * 2.3 + 0.10 * time, 3) - 0.44) * 9.0, lap = 0.12 + 0.5 * billows(at.xy * 0.45 + 300.0 - 0.06 * time, 2);
+        float line = (1.0 - smoothstep(0.5 * lap, lap, out_there)) * (1.0 - 0.6 * smoothstep(0.3, 1.0, lace));
+        float drift = (1.0 - smoothstep(0.1, 0.45, lace)) * smoothstep(0.50, 0.68, billows(at.xy * 0.21 + 80.0 + 0.02 * time, 2)) * (1.0 - smoothstep(2.0, 9.0, out_there));
+        light = mix(light, 0.42 * lit, clamp(0.75 * line + 0.35 * drift, 0.0, 1.0) * (1.0 - smoothstep(0.3, 1.5, pixel)));
+    }
+    return light;
+}
+#endif
+
 // ---- What goes along with a surface -----------------------------------------------------------
 //
 // `on` is the vertices' `place`, and `pixel` how much of each part of it a pixel covers. All of it is an even surface where

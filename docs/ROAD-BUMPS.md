@@ -1,6 +1,6 @@
 # Bumps in the road
 
-Status on 2026-12-28: the owner agreed to section 7 and to begin. Steps 1 to 3 are built, and step 2 needed no change. The owner drove it on 2026-12-29 and wanted it in `main` before the opponents were looked at, so step 5 is still to be done by the racecraft thread: only the practised lines are new. A tester with a direct drive wheel has yet to compare the roads of an earlier prototype, whose measurements are below.
+Status on 2026-12-28: the owner agreed to section 7 and to begin. Steps 1 to 3 are built, and step 2 needed no change. The owner drove it on 2026-12-29 and wanted it in `main` before the opponents were looked at, so step 5 belongs to the racecraft thread. In `main` only the practised lines are new. The next opponents had their quick check on the bumps on 2026-12-29: see "What step 3 built" in [RACECRAFT.md](RACECRAFT.md). A tester with a direct drive wheel has yet to compare the roads of an earlier prototype, whose measurements are below.
 
 ## Overview
 

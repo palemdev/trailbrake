@@ -56,7 +56,7 @@ vec3 as_photo(vec3 light) {
     vec3 x2 = x * x, x4 = x2 * x2;
     x = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
     x = pow(max(x, vec3(0.0)), vec3(1.35));
-    x = max(mix(vec3(dot(x, vec3(0.2126, 0.7152, 0.0722))), x, 1.4), vec3(0.0));
+    x = max(mix(vec3(dot(x, vec3(0.2126, 0.7152, 0.0722))), x, 1.12), vec3(0.0));
     return pow(clamp(BACK * x, 0.0, 1.0), vec3(2.2));
 }
 

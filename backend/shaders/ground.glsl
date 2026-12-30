@@ -34,7 +34,9 @@ void wear_road(vec2 on, vec2 right, vec2 below, vec3 at, float pixel, float rubb
 // Dry and lush spots, and earth and old leaves where trees keep the light away.
 void grow(vec3 at, vec3 to_right, vec3 to_below, float pixel, float open, inout vec3 colour) {
     float dry = 0.5 + 1.1 * grain(at.xy, 16.0, pixel) + 0.6 * grain(at.yx, 4.0, pixel);
-    colour *= vec3(0.62, 0.40, 0.80) * mix(vec3(0.80, 0.86, 0.60), vec3(1.10, 0.92, 0.66), clamp(dry, 0.0, 1.0));
+    colour *= vec3(0.485, 0.310, 0.60) * mix(vec3(0.80, 0.86, 0.60), vec3(1.10, 0.92, 0.66), clamp(dry, 0.0, 1.0));
+    // Tufts, and the dark between them.
+    colour *= 1.0 + 0.45 * grain(at.xy, 1.0 / 2.0, pixel) + 0.55 * grain(at.yx, 1.0 / 4.0, pixel);
     float shade = smoothstep(0.88, 0.62, open + 0.25 * grain(at.xy, 2.0, pixel));
     if (shade > 0.0) {
         vec3 floor_there = textureGrad(plants, vec3(at.xy / 2.3, FLOOR_SHEET), to_right.xy / 2.3, to_below.xy / 2.3).rgb / AS_IT_IS;

@@ -31,7 +31,7 @@ rng = np.random.default_rng(7)
 begun = time.time()
 
 # So that they have the colours of the target pictures.
-TINTS = {"fir": (0.64, 0.58, 0.72), "pine": (0.62, 0.72, 0.72), "tuft": (0.95, 0.98, 1.05), "blade": (0.95, 1.05, 0.95), "bark": (1.0, 1.0, 1.0),
+TINTS = {"fir": (0.64, 0.58, 0.72), "pine": (0.62, 0.72, 0.72), "tuft": (1.24, 1.20, 1.32), "blade": (1.18, 1.18, 1.18), "bark": (1.0, 1.0, 1.0),
          "broad": (0.80, 0.60, 0.58), "shrub": (0.62, 0.56, 0.60), "fern": (0.62, 0.70, 0.55), "nettle": (0.62, 0.72, 0.60)}
 
 
@@ -547,14 +547,11 @@ def cards(count, rects, sheet, tint, height, wide, rows, dark, half=(1.0, 1.0)):
     return out
 
 
-def square(tuft_sheet, blade_sheet, earth_sheet):
-    """Of a lawn, 2 m wide."""
-    # What one sees between the blades is dark, and not the lawn that is painted on the ground.
-    corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * 1.04
-    mat = [shape(np.column_stack([corners, np.full(4, 0.035)]), corners + 1.5, (0, 0, 1), 0.75, (0.42, 0.62, 0.30), earth_sheet, 1, [[0, 1, 2], [0, 2, 3]])]
+def square(tuft_sheet, blade_sheet):
+    """Of a lawn, 2 m wide. It stands on the lawn that is painted on the ground, which goes on where this ends."""
     near = cards(540, TUFTS, tuft_sheet, TINTS["tuft"], 0.095, 0.95, 2, 0.25) + cards(200, BLADES[-4:], blade_sheet, TINTS["blade"], 0.12, 0.55, 2, 0.3)
     middle = cards(210, TUFTS, tuft_sheet, TINTS["tuft"], 0.11, 1.75, 1, 0.35)
-    return [together(near + mat), together(middle + mat), None]
+    return [together(near), together(middle), None]
 
 
 def long_grass(tuft_sheet, blade_sheet):
@@ -641,7 +638,7 @@ kinds.update({"flat_" + name: [one[2]] * 3 for name, one in list(kinds.items())}
 for letter in "ab":
     kinds["wall_" + letter] = wall("wall_" + letter)
 for letter in "abcd":
-    kinds["lawn_" + letter] = square(tuft, blade, fir_bark)
+    kinds["lawn_" + letter] = square(tuft, blade)
 for letter in "ab":
     kinds["long_" + letter] = long_grass(tuft, blade)
 shrub, fern, nettle = (scan(name, name, "jpg") for name in ("shrub_01", "fern_02", "nettle_plant"))

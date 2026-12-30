@@ -131,6 +131,12 @@ const LAWN: f64 = 1.0;
 /// hide it.
 const ABOVE: [f64; 2] = [14.0, 19.0];
 
+/// In `Quality::Photo`, low plants change and end as if they were at least so many m high. By its own height, a lawn would end a few m
+/// from the car, and its edge would go along with the driver.
+const LEAST_LOW: f64 = 1.0;
+/// There a lawn gets thinner from this share of the distance on at which it ends, so that nobody sees where that is.
+const THIN: f64 = 0.35;
+
 /// A new plant takes the place of the trees within so many metres.
 const TAKEN: f64 = 4.0;
 
@@ -176,17 +182,18 @@ struct Detail {
     has_undergrowth: bool,
     /// Those of `Draw::MAPS` that are there and too fine for the shadow of a flat shape.
     fine_maps: u32,
+    is_photo: bool,
 }
 
 impl Detail {
     fn of(quality: Quality) -> Detail {
         match quality {
-            Quality::Low => Detail { further: 2.0, nearest: [0.6, 0.6], has_undergrowth: false, fine_maps: Draw::MAPS[0] },
+            Quality::Low => Detail { further: 2.0, nearest: [0.6, 0.6], has_undergrowth: false, fine_maps: Draw::MAPS[0], is_photo: false },
             Quality::Medium | Quality::High | Quality::Photo => {
                 let fine_maps = Draw::MAPS[0] | Draw::MAPS[1];
                 // Those from scans have ten times as many triangles.
                 let further = if quality == Quality::Photo { 2.0 } else { 1.0 };
-                Detail { further, nearest: [0.25, 0.45], has_undergrowth: true, fine_maps }
+                Detail { further, nearest: [0.25, 0.45], has_undergrowth: true, fine_maps, is_photo: quality == Quality::Photo }
             },
         }
     }
@@ -207,7 +214,9 @@ fn shape_at(kind: &Kind, distance: f64, zoom: f64, detail: &Detail) -> Option<(u
         }
         let change = if kind.is_low() { LOW_CHANGES[i] } else { CHANGES[i] / TALL };
         let seen_from = distance * detail.further * zoom.max(detail.nearest[i]);
-        let past = clamp((seen_from / change - (1.0 - FADE)) / (2.0 * FADE), 0.0, 1.0);
+        let is_last = kind.meshes.get(i + 1).is_some_and(Option::is_none);
+        let begin = if detail.is_photo && is_last && kind.height <= LAWN { THIN } else { 1.0 - FADE };
+        let past = clamp((seen_from / change - begin) / (1.0 + FADE - begin), 0.0, 1.0);
         if past < 1.0 {
             return Some((i, past));
         }
@@ -261,7 +270,7 @@ pub(super) fn draws(
         for square in &woods.photo.squares {
             let place = square.middle - views.eye.position;
             let near = (place.length() - square.radius).max(0.0) * detail.further * zoom.max(detail.nearest[DISTANCES - 2]);
-            if square.low > 0.0 && near > square.low * LOW_CHANGES[DISTANCES - 2] * (1.0 + FADE) {
+            if square.low > 0.0 && near > square.low.max(LEAST_LOW) * LOW_CHANGES[DISTANCES - 2] * (1.0 + FADE) {
                 continue;
             }
             if square.is_inside && views.eye.position.z < square.ground + ABOVE[0] {
@@ -306,7 +315,8 @@ pub(super) fn draws(
             }
             continue;
         }
-        let heights = distance / height.max(0.1);
+        let least = if detail.is_photo && kind.is_low() { LEAST_LOW } else { 0.1 };
+        let heights = distance / height.max(least);
         let mut add = |flags: u32, shape: usize, faded: f64| {
             shown.push(Shown { tree, kind, place, distance, flags, shape, faded });
         };

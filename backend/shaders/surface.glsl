@@ -235,6 +235,8 @@ void main() {
                     mow(on_sheet, pixel_on, own);
 #ifdef PHOTO
                     grow(at, to_right, to_below, pixel, colour.a, own);
+                    // Blades stand every way: seen from low down, a lawn doesn't mirror the sky.
+                    look.shine = 0.0;
 #endif
                     break;
                 case TB_MATERIAL_CONCRETE:

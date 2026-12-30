@@ -5,6 +5,7 @@ import numpy as np
 KITS = ("beach",)
 FROM, TO = 2740, 2965
 LONG = 10.0  # of a piece of the slope
+PROMENADE = 3.8  # m behind the wall that are paved, with the benches and bins of places/moewenkai/street.py. The sand begins there.
 CLOTHS = ("blue", "red", "green")
 
 
@@ -29,8 +30,17 @@ class Shore:
 
 
 def huts_of(land):
-    """Where the track's own huts stand: the middle of the platform's front, how it is turned, and how many are on it."""
-    return land.old("beach") if hasattr(land, "old") else []
+    """The fronts of the track's own huts, as the game draws them: the middle, how high their floor is, and how each is turned.
+    They are walls 2.2 m wide and 2.3 m high that look to the track."""
+    f = land.upright
+    middle, long = (f[:, :2] + f[:, 2:4]) / 2, np.hypot(*(f[:, 2:4] - f[:, :2]).T)
+    _, at, is_left = land.past_walls(middle)
+    to_track = ((land.middle[at] - middle) * f[:, 6:8]).sum(1) > 0
+    good = is_left & (at > FROM) & (at < TO) & (np.abs(long - 2.2) < 0.02) & (np.abs(f[:, 5] - f[:, 4] - 2.3) < 0.02) & to_track
+    rows = np.column_stack([middle, f[:, 4], np.arctan2(f[:, 6], -f[:, 7]), at])[good]
+    _, first = np.unique(np.round(rows[:, :2], 1), axis=0, return_index=True)
+    rows = rows[first]
+    return rows[np.argsort((rows[:, :2] - land.middle[FROM]) @ (land.middle[TO] - land.middle[FROM]))]
 
 
 def on_slope(land, shore, name, s, out, z, turn=0.0, size=1.0):
@@ -58,23 +68,36 @@ def place(land):
         rows += [on_slope(land, shore, "groyne", s, -2.0, top - 0.25), on_slope(land, shore, "groyne_wet", s, 3.0, 0.35), on_slope(land, shore, "groyne_wet", s, 8.0, -0.35)]
 
     # Huts where the track has its own.
-    paints = ("blue", "yellow", "red", "green", "white", "rose")
+    paints, last = ("blue", "yellow", "red", "green", "white", "rose"), -1
     taken = []
-    for number, (x, y, turn, many) in enumerate(huts_of(land)):
-        along, away = np.array([np.cos(turn), np.sin(turn)]), np.array([-np.sin(turn), np.cos(turn)])
-        for i in range(int(many)):
-            foot = np.array([x, y]) + along * (i + 0.5 - 0.5 * many) * 2.7
-            paint = paints[(number * 5 + i * 2 + number // 3) % 6]
-            is_open = paint in ("blue", "yellow", "red") and rng.random() < 0.3
-            word = "open" if is_open and f"beach/hut_{paint}_open" in land.names else ("striped", "plain")[int(rng.random() < 0.35)]
-            rows.append(land.rows(land.kind(f"beach/hut_{paint}_{word}"), foot[None], 1.0, 0.0, turn, (0.92, 1.05), 2.2))
-            taken.append(foot + away * 2.4)
+    for x, y, floor, turn, _ in huts_of(land):
+        away = np.array([-np.sin(turn), np.cos(turn)])
+        # Never two of a colour beside each other.
+        last = (last + 1 + rng.integers(5)) % 6
+        paint = paints[last]
+        word = "open" if last < 3 and rng.random() < 0.25 else "plain" if rng.random() < 0.35 else "striped"
+        # The shape begins at the front of its platform, 1.4 m before the hut and 30 cm lower.
+        foot = np.array([x, y]) - away * 1.4
+        row = land.rows(land.kind(f"beach/hut_{paint}_{word}"), foot[None], 1.0, 0.0, turn, (0.92, 1.05))
+        row[:, 3] = floor - 0.3
+        rows.append(row)
+        taken.append(foot + away * 2.4)
 
-    # Boardwalks between the huts to the sea, beside a groyne each.
-    walks = groynes[[0, 2]] + 9.0
+    # Boardwalks from the promenade to the sea, each through the gap between the huts that is nearest to where one is wanted.
+    built = np.array(taken).reshape(-1, 2)
+    along = lambda xy: (xy - shore.point) @ shore.x - shore.first
+    beside_huts = lambda s: np.min(np.abs(along(built) - s)) if len(built) else 99.0
+    gaps = [s for s in np.arange(12.0, shore.long - 12.0, 0.25) if beside_huts(s) > 2.3 and np.min(np.abs(groynes - s)) > 2.5]
+    walks = np.array(sorted({min(gaps, key=lambda s: abs(s - share * shore.long)) for share in (0.25, 0.55, 0.85)}))
     for s in walks:
-        feet = shore.at(np.full(6, s), -15.0 + 2.4 * np.arange(6))
+        feet = shore.at(np.full(9, s), -24.6 + 2.4 * np.arange(9))
         rows.append(land.rows(land.kind("beach/walk"), feet, 1.0, 0.0, shore.turn, (0.95, 1.05)))
+    # A railing between promenade and sand where no hut stands behind it.
+    for d in np.arange(FROM + 6, TO - 6, 3.0):
+        foot = land.beside(d, 1, PROMENADE)[0]
+        s = along(foot)
+        if beside_huts(s) > 3.6 and np.min(np.abs(walks - s)) > 2.6:
+            rows.append(land.rows(land.kind("beach/railing"), foot[None], 1.0, 0.0, shore.turn, (0.95, 1.03)))
     # Hooded chairs in loose rows, turned to the sun and out of the wind, and families between them.
     free = lambda s, away: np.min(np.abs(np.concatenate([walks, groynes]) - s)) > away
     for line, out in enumerate((-13.0, -9.4, -5.6)):
@@ -94,17 +117,16 @@ def place(land):
     for i, s in enumerate(np.array([0.10, 0.31, 0.47, 0.66, 0.90]) * shore.long):
         rows.append(land.rows(land.kind("beach/driftwood_" + "ab"[i % 2]), shore.at([s], [-1.6]), 1.0, 0.02, shore.turn + rng.uniform(-0.5, 0.5)))
 
-    # Low dunes and grass between the wall and the huts, and behind them.
-    built = np.array(taken).reshape(-1, 2)
+    # Low dunes in the gaps between the huts, and grass there, before their platforms and behind them.
     clear = lambda xy, away: not len(built) or np.hypot(*(built - xy).T).min() > away
-    for d in np.arange(FROM + 6, TO - 6, 5.5):
-        foot = land.beside(d + rng.normal(0, 1.0), 1, rng.uniform(2.6, 3.2))[0]
-        if rng.random() < 0.6 and clear(foot, 4.6):
-            rows.append(land.rows(land.kind("beach/dune_" + "ab"[rng.integers(2)]), foot[None], rng.uniform(0.7, 0.9), 0.03, shore.turn, (0.95, 1.03)))
+    for d in np.arange(FROM + 6, TO - 6, 3.5):
+        foot = land.beside(d + rng.normal(0, 0.8), 1, rng.uniform(6.2, 9.5))[0]
+        if rng.random() < 0.7 and clear(foot, 4.3) and free(along(foot), 3.2):
+            rows.append(land.rows(land.kind("beach/dune_" + "ab"[rng.integers(2)]), foot[None], rng.uniform(0.75, 1.0), 0.03, shore.turn, (0.95, 1.03)))
     for _ in range(420):
         d = rng.uniform(FROM + 2, TO - 2)
-        back = 0.7 + abs(rng.normal(0, 1.8)) if rng.random() < 0.7 else rng.uniform(10.8, 14.0)
+        back = rng.uniform(PROMENADE + 0.7, 5.7) if rng.random() < 0.5 else rng.uniform(5.7, 14.0)
         foot = land.beside(d, 1, back)[0]
-        if clear(foot, 3.1) and free((foot - shore.point) @ shore.x - shore.first, 1.6):
+        if (back < 5.7 or clear(foot, 3.3)) and free(along(foot), 1.6):
             rows.append(land.rows(land.kind("beach/marram"), foot[None], rng.uniform(0.6, 1.15), 0.03))
     return np.concatenate(rows)

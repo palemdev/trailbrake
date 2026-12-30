@@ -124,3 +124,11 @@ def place(land):
         if (back < 5.7 or clear(foot, 3.3)) and free(along(foot), 1.6):
             rows.append(land.rows(land.kind("beach/marram"), foot[None], rng.uniform(0.6, 1.15), 0.03))
     return np.concatenate(rows)
+
+
+def ground(paint):
+    """Sand from the promenade to the land's edge, where the slope goes on with it: dry, since the slope is only damp further down."""
+    paint.beside(FROM, TO, 1, PROMENADE, 30, "sand", soft=0.5)
+    # Where many feet go, beside the promenade and between the rows of chairs, it is darker.
+    for near, far in ((PROMENADE + 0.2, 5.6), (17.0, 17.9)):
+        paint.beside(FROM + 4, TO - 4, 1, near, far, "sand", soft=1.5, colour=(0.345, 0.272, 0.182), much=0.6)

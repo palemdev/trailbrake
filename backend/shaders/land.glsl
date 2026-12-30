@@ -15,8 +15,10 @@ uint noted(int layer, int number) {
 void lay_land(float much, vec3 seen_at, vec3 at, vec3 to_right, vec3 to_below, float pixel, inout vec3 colour, inout vec3 normal, inout Look look) {
     int first = map_of_land();
     vec2 world = seen_at.xy + frame.place.xy;
-    float wide = float(noted(first, 2));
-    int tiles = int(noted(first, 3));
+    // Damaged numbers may give a wrong picture, but no layer that isn't there and no division by 0. The game has checked that there
+    // are two layers or eight.
+    float wide = max(float(noted(first, 2)), 1.0);
+    int tiles = clamp(int(noted(first, 3)), 1, textureSize(scans, 0).z - first >= 8 ? 2 : 1);
     vec2 low = vec2(noted(first, 0), noted(first, 1)) * 0.25 - 131072.0;
     // Beyond the map it is there once more, mirrored.
     vec2 on = mod((world - low) / wide, 2.0);
@@ -46,12 +48,12 @@ void lay_land(float much, vec3 seen_at, vec3 at, vec3 to_right, vec3 to_below, f
             continue;
         }
         uint sizes = noted(first, 4 + 2 * kind), more = noted(first, 5 + 2 * kind);
-        uint sheet = more >> 5 & 255u;
+        uint sheet = min(more >> 5 & 255u, uint(first));
         vec3 structure = vec3(1.0);
         float high = 0.5;
         vec2 rise = vec2(0.0);
         if (sheet > 0u) {
-            float size = 0.01 * float(sizes >> 10), relief = 1e-4 * float(sizes & 1023u);
+            float size = max(0.01 * float(sizes >> 10), 0.01), relief = 1e-4 * float(sizes & 1023u);
             vec2 there = turned / size;
             vec4 seen = textureGrad(scans, vec3(there, sheet), right / size, below / size);
             high = seen.a;

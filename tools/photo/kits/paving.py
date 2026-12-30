@@ -11,7 +11,7 @@ from lib.shapes import coded, shape, together
 LONG = 3.0  # of a piece of kerb or gutter in m
 SLOPES = tuple(range(-9, 10, 1))  # in cm for each m
 GUTTER, STONE = 0.375, 0.14  # how wide they are
-STEEP = 31  # gutters down lanes go on to here, in the same way
+STEEP = 24  # gutters down lanes go on to here, in the same way
 HIGH = 0.035  # the kerb, above the ground
 FLAT = 0.014  # what lies on the ground, above it
 # Colours of colours.txt, in light: these sheets are painted, so nothing multiplies them.

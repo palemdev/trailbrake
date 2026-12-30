@@ -19,8 +19,8 @@ GAPS = [(113, 122, -1), (137, 143, -1), (970, 981, -1), (971, 979, 1), (3007, 30
 OPEN = [(1030, 1112, -1, 9.0), (3112, 3486, -1, 5.6), (2, 100, -1, 5.6),
         # On the quay, over the start line
         (3296, 3592, 1, 8.0), (3380, 3592, 1, 15.0)]
-# At, side, m behind the wall, and how long: gutters straight down the steep square. Before 1325 m houses stand in their way.
-DOWN = [(1328, -1, 3.2, 38), (1342, -1, 3.2, 38), (1356, -1, 3.2, 38)]
+# At, side, m behind the wall, and how long: gutters straight down the steep square, to the street below it.
+DOWN = [(1298, -1, 3.0, 15.1), (1312, -1, 3.0, 15.1)]
 # What the ground is, for the map of the land: from, to, side, m behind the wall from and to, kind. Later rows lie over earlier ones. The first
 # ones reach through to the end of the paving, 63 m from the middle of the road.
 FAR = 62

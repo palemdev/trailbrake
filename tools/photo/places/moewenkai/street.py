@@ -31,9 +31,10 @@ FREE = [
     # Two lanes of the city, and one of the old town
     (302.8, -1, 5.0, 90, "bicycle_cream"), (537.0, 1, 5.5, -90, "bicycle_green"), (1337.6, 1, 5.0, 80, "bicycle_cream"),
     # At the kerb between houses and wall
-    (262, 1, 2.6, SEA, "hydrant"), (556, -1, 2.5, 0, "hydrant"), (1168, 1, 2.6, 0, "hydrant"), (1392, -1, 2.5, 0, "hydrant"), (1584, 1, 2.6, 0, "hydrant"), (1987, -1, 2.6, 0, "hydrant"), (2118, 1, 2.6, 0, "hydrant"), (2908, -1, 2.7, 0, "hydrant"),
+    (262, 1, 2.6, SEA, "hydrant"), (559.5, -1, 2.5, 0, "hydrant"), (1168, 1, 2.6, 0, "hydrant"), (1392, -1, 2.5, 0, "hydrant"), (1584, 1, 2.6, 0, "hydrant"), (1987, -1, 2.6, 0, "hydrant"), (2118, 1, 2.6, 0, "hydrant"), (2908, -1, 2.7, 0, "hydrant"),
 ]
-# At the fronts of houses: along the track, side, and what. The build finds the wall.
+# At the fronts of houses: along the track, side, and what. The build finds the wall, and moves a thing up to 6 m along it if it
+# would stand before a door, or a bicycle would lean on a pane.
 AT_HOUSES = [
     # Sailors' pubs
     (246, 1, "tub_red"), (251.5, 1, "bicycle_wall_plum"), (259, 1, "bench_brown"), (272, 1, "bicycle_wall_grey"), (278, 1, "trough_yellow"), (290, 1, "bench_green"), (292.6, 1, "bin_wood"), (304, 1, "trough_pink"), (316, 1, "bicycle_wall_plum"),
@@ -55,6 +56,8 @@ AT_HOUSES = [
 ]
 # How far the middle of a thing is from the wall that it stands at. A bicycle that leans touches it with its handlebar.
 FROM_WALL = {"bicycle_wall": 0.50, "bench_quay": 0.75, "bench": 0.55, "rack": 1.25, "tub": 0.68, "trough": 0.42, "bin": 0.40, "letter_box": 0.24}
+# Half of what each takes along the wall
+HALF = {"bicycle_wall": 0.95, "bench_quay": 1.2, "bench": 0.9, "rack": 1.75, "tub": 0.52, "trough": 0.8, "bin": 0.27, "letter_box": 0.22}
 
 
 def at(land, d, side, back):
@@ -64,8 +67,8 @@ def at(land, d, side, back):
     return row[:2] + away * (row[4 if side > 0 else 5] + back), np.array([away[1], -away[0]]), away
 
 
-def front_of_house(land, d, side):
-    """How far behind the track's wall the nearest house has its front there, on the way that goes away from the track."""
+def front_of_house(land, d, side, half):
+    """How far behind the track's wall a house has its front, `half` m to both sides, or None at a corner or a gap."""
     foot, along, away = at(land, d, side, 0.0)
     walls = land.buildings
     walls = walls[np.hypot(*(walls[:, :2] - foot).T) < 60]
@@ -73,15 +76,49 @@ def front_of_house(land, d, side):
     walls = walls[(walls[:, 4] < ground + 0.8) & (walls[:, 5] > ground + 1.6)]
     far = lambda p: ((p - foot) @ along, (p - foot) @ away)
     (a, b), (c, e) = far(walls[:, :2]), far(walls[:, 2:4])
-    # Over half a metre to both sides, since a house may have a step in its front.
+    across = np.where(np.abs(c - a) < 1e-6, 1e-6, c - a)
     found = []
-    for x in (-0.5, 0.0, 0.5):
-        across = np.where(np.abs(c - a) < 1e-6, 1e-6, c - a)
+    for x in (-half, 0.0, half):
         share = (x - a) / across
         back = (b + share * (e - b))[(share >= 0) & (share <= 1)]
         back = back[back > 1.5]
         found.append(back.min() if len(back) else 99.0)
-    return min(found)
+    return min(found) if max(found) < 9 and max(found) - min(found) < 0.4 else None
+
+
+class Fronts:
+    """What is in the fronts of houses: doors, which stay free, and panes, on which no bicycle leans."""
+
+    def __init__(self, land):
+        self.land, self.taken = land, []
+        every = [land.old(name) for name in ("windows", "shops")]
+        some = lambda test: np.concatenate([np.column_stack([one.foot[:, :2], one.out, one["size"][:, 0]])[[test(kind) for kind in one.kind]] for one in every])
+        self.doors = some(lambda kind: kind in ("door", "goods door", "gate"))
+        self.panes = some(lambda kind: kind == "pane")
+
+    @staticmethod
+    def is_before(place, half, what):
+        way = place - what[:, :2]
+        out = (way * what[:, 2:4]).sum(1)
+        aside = np.abs(way[:, 0] * what[:, 3] - way[:, 1] * what[:, 2])
+        return ((out > -0.5) & (out < 2) & (aside < half + what[:, 4] / 2)).any()
+
+    def find(self, d, side, name):
+        """The nearest good place along the wall: along the track, and how far behind its wall. Or None."""
+        begin = next(begin for begin in FROM_WALL if name.startswith(begin))
+        half = HALF[begin]
+        for by in sorted(np.arange(-20, 21) * 0.3, key=abs):
+            if any(side == other and abs(d + by - there) < half + wide + 0.25 for there, other, wide in self.taken):
+                continue
+            front = front_of_house(self.land, d + by, side, half)
+            if front is None:
+                continue
+            place = at(self.land, d + by, side, front - FROM_WALL[begin])[0]
+            if self.is_before(place, half + 0.2, self.doors) or begin == "bicycle_wall" and self.is_before(place, half, self.panes):
+                continue
+            self.taken.append((d + by, side, half))
+            return d + by, front - FROM_WALL[begin]
+        return None
 
 
 def lamps(land):
@@ -95,12 +132,11 @@ def lamps(land):
 def things(land):
     """All but the lamps, as in FREE."""
     out = list(FREE)
+    fronts = Fronts(land)
     for d, side, name in AT_HOUSES:
-        front = front_of_house(land, d, side)
-        if front > 9:
-            continue  # There is a gap between two houses.
-        gap = next(far for begin, far in FROM_WALL.items() if name.startswith(begin))
-        out.append((d, side, front - gap, 0, name))
+        found = fronts.find(d, side, name)
+        if found:
+            out.append((found[0], side, found[1], 0, name))
     return out
 
 

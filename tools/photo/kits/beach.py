@@ -450,12 +450,12 @@ def marram(k, sheet, tufts_of, reach, cards, dune=None):
 def make(k):
     s = Beach(k)
     kinds = {}
+    # Few kinds, since all groups of the track share 512: each paint with stripes, and two huts that differ.
     for number, paint in enumerate(PAINTS):
-        for word, is_striped, is_open in (("striped", True, False), ("plain", False, False), ("open", number % 2 == 0, True)):
-            if word == "open" and number > 2:
-                continue
-            k.dice(10 + number)
-            kinds[f"hut_{paint}_{word}"] = whole(s.hut, paint, is_striped, is_open)
+        for word, is_striped, is_open in (("striped", True, False), ("plain", False, False), ("open", True, True)):
+            if word == "striped" or f"{paint}_{word}" in ("yellow_plain", "blue_open"):
+                k.dice(10 + number)
+                kinds[f"hut_{paint}_{word}"] = whole(s.hut, paint, is_striped, is_open)
     for cloth in ("blue", "red", "green"):
         for word, is_shut in (("open", False), ("shut", True)):
             kinds[f"chair_{cloth}_{word}"] = whole(s.chair, f"cloth_{cloth}", is_shut)
@@ -463,25 +463,20 @@ def make(k):
     kinds["walk"] = whole(s.walk)
     kinds["groyne"], kinds["groyne_wet"] = whole(s.groyne, False), whole(s.groyne, True)
     kinds["railing"] = whole(s.railing)
+    kinds["driftwood"], kinds["wrack"] = whole(s.driftwood, 0), [s.wrack(0)] * 2 + [None]
     for number, letter in enumerate("ab"):
-        kinds["driftwood_" + letter] = whole(s.driftwood, number)
-        kinds["wrack_" + letter] = [s.wrack(number)] * 2 + [None]
-    for number, letter in enumerate("abc"):
         kinds["spot_" + letter] = whole(s.spot, number)
     k.dice(84)
     blade = tufts(k)
-    for number, (letter, size) in enumerate({"a": (5.0, 3.0, 0.45), "b": (3.4, 2.4, 0.30)}.items()):
-        sand, half = s.dune(*size, number), (size[0] * 0.36, size[1] * 0.36)
-        grown = []
-        for cards in (4, 3, 2):
-            k.dice(82 + number)
-            grown.append(marram(k, blade, (14, 8)[number], half, cards, size))
-        kinds["dune_" + letter] = [together(sand + one) for one in grown]
-    for number, letter in enumerate("abc"):
+    size = (5.0, 3.0, 0.45)
+    sand, kinds["dune"] = s.dune(*size, 0), []
+    for cards in (4, 3, 2):
+        k.dice(82)
+        kinds["dune"].append(together(sand + marram(k, blade, 14, (size[0] * 0.36, size[1] * 0.36), cards, size)))
+    for number, letter in enumerate("ab"):
         kinds["slope_" + letter] = whole(lambda fine: together(s.slope(fine, number)))
     kinds["slope_left"], kinds["slope_right"] = (whole(lambda fine: together(s.slope(fine, 5, end))) for end in (-1, 1))
-    for number, letter in enumerate("ab"):
-        kinds["rocks_" + letter] = whole(s.rocks, number)
+    kinds["rocks"] = whole(s.rocks, 0)
     kinds["marram"] = []
     for cards in (4, 3, 2):
         k.dice(85)

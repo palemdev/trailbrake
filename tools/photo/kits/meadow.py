@@ -1,7 +1,7 @@
 """Meadows on hills: tufts in patches, blades for near the road, poppies, daisies, thistles and molehills.
 
-A patch lies on a plane that rises to its +x, so that it fits a hillside once it is turned: SLOPES has how much for each m. And it is
-made a certain number of times too small, with its top at 1 m: the game lets what is so low get thinner from about 13 m to 42 m on,
+A patch lies on a plane that rises to its +x, so that it fits a hillside once it is turned: SLOPES has how much for each m, by kind. The smaller a patch, the coarser its steps, since its rim is less
+far off then. And it is made a certain number of times too small, with its top at 1 m: the game lets what is so low get thinner from about 13 m to 42 m on,
 times its size, and draws no shadow of it. So a patch placed at 8 times its size gets thinner from 105 m to 336 m, which nobody can
 see as an edge. places/rabenkamm/meadow.py says how to place them.
 """
@@ -11,7 +11,23 @@ from lib.growing import BLADES, Growing
 from lib.kit import SIDE
 from lib.shapes import shape, together, unit
 
-SLOPES = (0.0, 0.07, 0.14, 0.22, 0.31, 0.42, 0.55)
+# The game has room for 512 shapes on a track, so there are only as many as one would miss. What is steeper than the last step of a
+# large patch gets small ones.
+SLOPES = {
+    "tall_12": (0.0, 0.07, 0.14, 0.22, 0.32),
+    "dry_12": (0.0, 0.07, 0.14, 0.24),
+    "flowers_12": (0.0, 0.07, 0.14),
+    "mown_12": (0.0, 0.07),
+    "tall_6": (0.0, 0.09, 0.21, 0.37),
+    "dry_6": (0.0, 0.09, 0.21, 0.37),
+    "flowers_6": (0.0, 0.09, 0.21),
+    "mown_6": (0.0, 0.07, 0.15, 0.27),
+    # For strips between a wall and the vines.
+    "edge": (0.0, 0.10, 0.26, 0.48),
+    "near_tall": (0.0, 0.07, 0.17),
+    "near_dry": (0.0, 0.07, 0.17),
+    "near_flowers": (0.0, 0.09),
+}
 # How many times too small.
 TUFTS = 8.0
 BLADES_TIMES = 1.7
@@ -20,6 +36,8 @@ WEEDS = 3.5
 TOP = 1.6
 REST = 0.78
 CELLS = ("dry_a", "dry_b", "green_a", "green_b", "poppies", "daisies", "mown", "thistles")
+# What makes cut grass as dark and as olive as the lawn below it, so that from above it isn't light streaks.
+CUT_TINT = (1.0, 0.93, 0.82)
 WIDE, TALL = 2.0, 1.0  # of a cell of the sheet, in m
 
 
@@ -217,7 +235,7 @@ class Meadow:
                 if is_mown:
                     # Its cell shows it larger.
                     size = size * (0.62, 0.26)
-                parts.append(self.tuft(mixed[number % len(mixed)], foot, slope, size, np.array([1.0, 1.0, 1.0]) * rng.uniform(0.86, 1.14) * (1.25 if is_mown else 1),
+                parts.append(self.tuft(mixed[number % len(mixed)], foot, slope, size, np.array(CUT_TINT) * rng.uniform(0.92, 1.08) if is_mown else np.ones(3) * rng.uniform(0.86, 1.14),
                                        # Cut grass lies, and from above one would see upright cards as dark lines.
                                        lies=1.6 if is_mown else 0.24, dark=0.9 if is_mown else 0.62))
             out.append(small(parts, TUFTS, slope, wide))
@@ -276,14 +294,15 @@ class Meadow:
 def make(k):
     m, kinds = Meadow(k), {}
     m.draw()
-    for i, slope in enumerate(SLOPES):
-        for sort in ("tall", "dry", "flowers", "mown"):
-            for wide in (12, 6):
-                kinds[f"{sort}_{wide}_{i}"] = m.patch(sort, slope, wide)
-        # For strips between a wall and the vines.
-        kinds[f"edge_{i}"] = m.patch("dry", slope, 2.5)
-        for sort in ("tall", "dry", "flowers"):
-            kinds[f"near_{sort}_{i}"] = m.near(sort, slope, 4)
+    for name, slopes in SLOPES.items():
+        for i, slope in enumerate(slopes):
+            if name == "edge":
+                kinds[f"{name}_{i}"] = m.patch("dry", slope, 2.5)
+            elif name.startswith("near_"):
+                kinds[f"{name}_{i}"] = m.near(name[5:], slope, 4)
+            else:
+                sort, wide = name.split("_")
+                kinds[f"{name}_{i}"] = m.patch(sort, slope, int(wide))
     for letter in "ab":
         kinds["thistles_" + letter], kinds["molehills_" + letter] = m.thistles(), m.molehills()
     return kinds

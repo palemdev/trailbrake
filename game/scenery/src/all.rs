@@ -19,6 +19,7 @@ mod plots;
 mod pools;
 mod posts;
 mod ribbed;
+mod scans;
 mod scene;
 mod sea;
 mod shapes;

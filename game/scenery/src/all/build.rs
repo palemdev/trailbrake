@@ -237,34 +237,43 @@ impl Builder {
         self.finish_as(false, Draw::GLASS, pieces);
     }
 
-    fn finish_as(mut self, casts: bool, flags: u32, pieces: &mut Vec<Piece>) {
-        if self.indices.is_empty() {
-            return;
-        }
-        let (mut low, mut high) = (self.points[0], self.points[0]);
-        for point in &self.points {
-            low = vec3(low.x.min(point.x), low.y.min(point.y), low.z.min(point.z));
-            high = vec3(high.x.max(point.x), high.y.max(point.y), high.z.max(point.z));
-        }
-        let origin = (low + high) * 0.5;
-        let mut radius: f64 = 0.0;
-        for i in 0..self.points.len() {
-            let from = self.points[i] - origin;
+    fn finish_as(self, casts: bool, flags: u32, pieces: &mut Vec<Piece>) {
+        finish_together(vec![(self, 0)], casts, flags, pieces);
+    }
+}
+
+/// Adds a piece for each of these that isn't empty, with its `Piece::part`. All have the centre and the size of the whole, so that
+/// the graphics card rounds and picks them as if they were one: the picture is the same to the last pixel however they are parted.
+pub(super) fn finish_together(mut all: Vec<(Builder, u8)>, casts: bool, flags: u32, pieces: &mut Vec<Piece>) {
+    all.retain(|(builder, _)| !builder.indices.is_empty());
+    let mut points = all.iter().flat_map(|(builder, _)| builder.points.iter());
+    let Some(&first) = points.next() else { return };
+    let (mut low, mut high) = (first, first);
+    for point in points {
+        low = vec3(low.x.min(point.x), low.y.min(point.y), low.z.min(point.z));
+        high = vec3(high.x.max(point.x), high.y.max(point.y), high.z.max(point.z));
+    }
+    let origin = (low + high) * 0.5;
+    let (mut radius, mut level): (f64, f64) = (0.0, 1.0);
+    for (builder, _) in &mut all {
+        for i in 0..builder.points.len() {
+            let from = builder.points[i] - origin;
             radius = radius.max(from.length());
-            self.vertices[i].position = [from.x as f32, from.y as f32, from.z as f32];
+            builder.vertices[i].position = [from.x as f32, from.y as f32, from.z as f32];
         }
-        // For the rounding to `f32`.
-        let radius = radius * (1.0 + 1e-6);
-        let mut level: f64 = 1.0;
-        for corners in self.indices.chunks_exact(3) {
-            let [a, b, c] = [0, 1, 2].map(|i| self.points[corners[i] as usize]);
+        for corners in builder.indices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| builder.points[corners[i] as usize]);
             let across = (b - a).cross(c - a);
             // A triangle without an area hides nothing.
             if across.length() > 0.0 {
                 level = level.min(across.z.abs() / across.length());
             }
         }
-        pieces.push(Piece { origin, radius, level, casts, flags, part: 0, shape: Shape { vertices: self.vertices, indices: self.indices } });
+    }
+    // For the rounding to `f32`.
+    let radius = radius * (1.0 + 1e-6);
+    for (builder, part) in all {
+        pieces.push(Piece { origin, radius, level, casts, flags, part, shape: Shape { vertices: builder.vertices, indices: builder.indices } });
     }
 }
 

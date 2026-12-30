@@ -1,7 +1,7 @@
 //! Grandstands with people in them, and the pit building.
 
-use super::Piece;
-use super::build::{Builder, chance};
+use super::{Part, Piece};
+use super::build::{Builder, chance, finish_together};
 use super::furniture::{BAND, CONCRETE, DARK, FOOT, STEEL, WHITE, axes};
 use super::ground::on_ground;
 use super::names;
@@ -10,7 +10,7 @@ use super::scene::{Scene, value_at};
 use super::sheet;
 use super::terraces::Slab;
 use math::{UP, Vec3, blend, vec3};
-use tb_types::{Finish, Material};
+use tb_types::{Draw, Finish, Material};
 use track::parts::{Parts, SIGNS, Stand};
 
 /// Rows that meet are one stand, as when it goes on past the start line.
@@ -309,10 +309,7 @@ fn pits(site: &Site, stand: &Stand, floors: usize, name: &str, pieces: &mut Vec<
             }
         }
         builder.finish(pieces);
-        let from = pieces.len();
-        sign.finish_sheet(pieces);
-        super::mark(pieces, from, super::Part::STANDS, false);
-        people.finish_sheet(pieces);
+        finish_together(vec![(people, Part::PEOPLE), (sign, Part::STANDS)], false, Draw::LEAVES, pieces);
     }
     // Race control, on the roof of the first two garages.
     let mut builder = Builder::new();

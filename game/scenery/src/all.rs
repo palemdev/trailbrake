@@ -131,9 +131,7 @@ pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> V
     sea::sea(track, scene, &mut pieces);
     let mut free = [0.0; 2];
     for chunk in stations.chunks() {
-        let from = pieces.len();
         barriers::walls(track, scene, &stations, chunk, &mut free, &mut pieces);
-        mark(&mut pieces, from, Part::BARRIERS, false);
     }
     tell(0.7);
     furniture::start(track, scene, &mut pieces);

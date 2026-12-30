@@ -1,12 +1,12 @@
 //! The walls beside the track, in what they are made of, and the fences on them. Their faces are where a car touches them.
 
 use super::{Part as Kind, Piece};
-use super::build::{Builder, SHADE, chance};
+use super::build::{Builder, SHADE, chance, finish_together};
 use super::furniture::{BAND, CONCRETE, FOOT, ORANGE, axes};
 use super::ground::{Stations, on_ground};
 use super::scene::{Barrier, Scene, value_at};
 use math::{UP, Vec3, blend, vec3};
-use tb_types::{Finish, Material};
+use tb_types::{Draw, Finish, Material};
 use track::parts::{Parts, SIGNS, Wall};
 
 /// How thick a wall looks from above. What stops a car is thicker, on the far side.
@@ -109,7 +109,6 @@ pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to
     let whole = track.lay.line.length;
     for side in 0..2 {
         let [mut builder, mut tyres, mut posts, mut nets, mut shade] = [(); 5].map(|_| Builder::new());
-        let from_piece = pieces.len();
         for i in from..to {
             let Some(part) = part(track, stations, i, side) else {
                 free[side] = 0.0;
@@ -124,7 +123,8 @@ pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to
                     concrete(&part, BEHIND_TYRES, &mut builder);
                     free[side] = stacks(&part, free[side], room_after(track, scene, stations, i, side), &mut tyres);
                     if tyres.triangles() > MOST_TYRES {
-                        std::mem::replace(&mut tyres, Builder::new()).finish(pieces);
+                        let full = std::mem::replace(&mut tyres, Builder::new());
+                        finish_together(vec![(full, Kind::TYRES)], true, 0, pieces);
                     }
                 }
             }
@@ -157,19 +157,11 @@ pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to
                 fence(&part, behind, height, stations.distance(from), &mut posts, &mut nets);
             }
         }
-        tyres.finish(pieces);
-        super::mark(pieces, from_piece, Kind::TYRES, false);
-        let from_piece = pieces.len();
-        builder.finish(pieces);
-        super::mark(pieces, from_piece, Kind::BARRIERS, false);
-        let from_piece = pieces.len();
-        posts.finish(pieces);
-        nets.finish_net(pieces);
-        super::mark(pieces, from_piece, Kind::FENCES, false);
+        finish_together(vec![(builder, Kind::BARRIERS), (posts, Kind::FENCES)], true, 0, pieces);
+        finish_together(vec![(tyres, Kind::TYRES)], true, 0, pieces);
+        finish_together(vec![(nets, Kind::FENCES)], false, Draw::GLASS, pieces);
         // The shade at the foot of all these is on the wire's mesh, and is needed without it too.
-        let from_piece = pieces.len();
-        shade.finish_net(pieces);
-        super::mark(pieces, from_piece, Kind::FENCES | Kind::INSTEAD, false);
+        finish_together(vec![(shade, Kind::FENCES | Kind::INSTEAD)], false, Draw::GLASS, pieces);
     }
 }
 

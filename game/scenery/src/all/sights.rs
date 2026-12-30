@@ -207,7 +207,10 @@ pub(super) fn customs_house(site: &Site, builder: &mut Builder) {
         let (sine, cosine) = elementary::sin_cos((i as f64 + 0.5) * PI / 6.0);
         middle.bar(builder, [5.5 * cosine, 5.5 * sine, 17.4], [5.5 * cosine, 5.5 * sine, 22.0], 0.3, PALE);
         let (sine, cosine) = elementary::sin_cos(i as f64 * PI / 6.0);
-        middle.bar(builder, [4.85 * cosine, 4.85 * sine, 18.3], [4.85 * cosine, 4.85 * sine, 21.2], 0.5, PANE);
+        let wall = |across: f64, up: f64, out: f64| middle.at((5.2 + out) * cosine - across * sine, (5.2 + out) * sine + across * cosine, up);
+        builder.on_wall((Part::WINDOWS, "window"), &wall, [0.0, 18.3], [1.0, 2.9, 0.05].map(|long| long * site.size), None, |builder| {
+            middle.bar(builder, [4.85 * cosine, 4.85 * sine, 18.3], [4.85 * cosine, 4.85 * sine, 21.2], 0.5, PANE);
+        });
     }
 }
 
@@ -267,7 +270,10 @@ pub(super) fn hotel(site: &Site, builder: &mut Builder, photo: &mut Builder) {
     front.site.round(builder, [-3.0, 0.0], 16, &[(front.high + 0.5, 3.5, SLATE), (front.high + 2.6, 3.0, SLATE), (front.high + 4.2, 1.4, SLATE), (front.high + 5.0, 0.1, SLATE)]);
     let tall = Grid { sill: 5.0, storey: STOREY, floors: FLOORS - 1, gap: 2.2, half: 0.6, high: 2.6, frame: PALE };
     front.windows(FRONT, &tall, builder);
-    front.sheet(FRONT, [-2.4, 0.0, 2.4, 3.4], 0.04, PANE, builder);
+    let wall = |across: f64, up: f64, out: f64| front.on(FRONT, across, up, out);
+    builder.on_wall((Part::WINDOWS, "entrance"), &wall, [0.0, 0.0], [4.8, 3.4, 0.05].map(|long| long * site.size), None, |builder| {
+        front.sheet(FRONT, [-2.4, 0.0, 2.4, 3.4], 0.04, PANE, builder);
+    });
     front.site.slab(builder, [1.4, 0.0, 3.7], 3.0, 7.0, 0.22, DARK);
     for left in [-3.2, 3.2] {
         front.site.bar(builder, [2.6, left, 0.0], [2.6, left, 3.7], 0.09, DARK);
@@ -280,7 +286,12 @@ pub(super) fn hotel(site: &Site, builder: &mut Builder, photo: &mut Builder) {
             for turn in 0..5 {
                 let (sine, cosine) = elementary::sin_cos((turn as f64 - 2.0) * 0.62 + 0.3 * side);
                 let up = 2.0 + STOREY * floor as f64;
-                body.site.bar(builder, [middle[0] + 3.15 * cosine, middle[1] + 3.15 * sine, up], [middle[0] + 3.15 * cosine, middle[1] + 3.15 * sine, up + 2.0], 0.42, PANE);
+                // A kit's window lies on the nearest of the tower's 18 flat faces, which the post of glass sticks out of.
+                let (left, ahead) = elementary::sin_cos((40.0 * (turn as f64 - 2.0) + 30.0 * side) * PI / 180.0);
+                let wall = |across: f64, up: f64, out: f64| body.site.at(middle[0] + (3.35 + out) * ahead - across * left, middle[1] + (3.35 + out) * left + across * ahead, up);
+                builder.on_wall((Part::WINDOWS, "window"), &wall, [0.0, up], [0.84, 2.0, 0.05].map(|long| long * site.size), None, |builder| {
+                    body.site.bar(builder, [middle[0] + 3.15 * cosine, middle[1] + 3.15 * sine, up], [middle[0] + 3.15 * cosine, middle[1] + 3.15 * sine, up + 2.0], 0.42, PANE);
+                });
             }
         }
     }

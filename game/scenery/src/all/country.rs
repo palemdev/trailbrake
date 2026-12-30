@@ -1,8 +1,8 @@
 //! What makes the land beside a track a place of its own: rows of vines, steep banks and a chapel. All of it stands behind
 //! the walls, where no car gets.
 
-use super::{Part, Piece};
-use super::build::{Builder, Coat, chance, noise};
+use super::{CHURCHES, Part, Piece};
+use super::build::{Builder, Coat, Here, chance, noise};
 use super::furniture::axes;
 use super::plots::{self, Plot};
 use super::scans::{GLASS, PLANKS_PAINTED, PLASTER_ROUGH, STONE_BLOCKS, TILES_CLAY, TILES_SLATE};
@@ -446,8 +446,9 @@ pub(super) fn chapel_trees(track: &Parts, scene: &Scene, terraces: &Terraces, pl
 }
 
 pub(super) fn chapels(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
-    for site in sites(track, scene) {
+    for (number, site) in sites(track, scene).into_iter().enumerate() {
         let mut builder = Builder::new();
+        builder.at_house(Some(Here::alone(CHURCHES + number, "church", site.front, site.left)));
         builder.as_part(Part::CHAPEL, |builder| {
             // From its door to the end of its nave.
             builder.note((Part::CHAPEL, "chapel"), site.at(3.3, 0.0, 0.0), site.front, [6.6, 18.3, 14.3].map(|long| long * site.size), None);
@@ -493,7 +494,7 @@ fn chapel(site: &Site, builder: &mut Builder) {
     for side in [-1.0, 1.0] {
         for i in 0..3 {
             let middle = -2.4 - 3.1 * i as f64;
-            arch(builder, |across, up, out| site.at(middle - across * side, side * (3.3 + out), up), 1.7, 0.42, 2.1);
+            arch(builder, site.size, |across, up, out| site.at(middle - across * side, side * (3.3 + out), up), 1.7, 0.42, 2.1);
         }
     }
     // The tower, with a pointed roof.
@@ -520,7 +521,7 @@ fn chapel(site: &Site, builder: &mut Builder) {
             let far = 1.8 + out;
             site.at(1.5 + ahead * far - wide * across, wide * far + ahead * across, up)
         };
-        arch(builder, sound, 7.6, 0.45, 1.5);
+        arch(builder, site.size, sound, 7.6, 0.45, 1.5);
     }
     // The door, two steps before it, and a cross on top.
     let door = |across: f64, up: f64, out: f64| site.at(3.3 + out, across, up);
@@ -533,10 +534,12 @@ fn chapel(site: &Site, builder: &mut Builder) {
     builder.bar(top + up * 0.85 - left * 0.35, top + up * 0.85 + left * 0.35, 0.045 * site.size, GOLD);
 }
 
-/// A window in a frame of stone. `place` takes how far to the side, up and out of the wall.
-fn arch(builder: &mut Builder, place: impl Fn(f64, f64, f64) -> Vec3, low: f64, half: f64, high: f64) {
-    shape(builder, &place, low - 0.12, half + 0.14, high + 0.02, 0.03, STONE);
-    shape(builder, &place, low, half, high - 0.1, 0.05, PANE);
+/// A window in a frame of stone. `place` takes how far to the side, up and out of the wall, in m of a church of the size 1.
+fn arch(builder: &mut Builder, size: f64, place: impl Fn(f64, f64, f64) -> Vec3, low: f64, half: f64, high: f64) {
+    builder.window_within("arch", &place, [0.0, low], [2.0 * half, high - 0.1, 0.05].map(|long| long * size), |builder| {
+        shape(builder, &place, low - 0.12, half + 0.14, high + 0.02, 0.03, STONE);
+        shape(builder, &place, low, half, high - 0.1, 0.05, PANE);
+    });
 }
 
 /// A flat shape with a round head: `half` wide to each side, and `high` up to where the head begins.

@@ -18,7 +18,8 @@ impl Part {
     /// Their wire and posts.
     pub const FENCES: u16 = 16;
     /// With doors, frames, sills, shutters and window boxes. Only those of houses in rows, but not of
-    /// modern ones, and only on walls that look towards a road near them.
+    /// modern ones, and only on walls that look towards a road near them. And those of the large buildings, on all sides. A church's
+    /// are of `CHAPEL` too.
     pub const WINDOWS: u16 = 32;
     /// Their fronts, awnings and signs, and the door of a town house that has one.
     pub const SHOPS: u16 = 64;
@@ -55,8 +56,15 @@ pub struct Old {
     /// Of a window's shutters, or of the thing itself, if it has one that differs.
     pub colour: Option<[f64; 3]>,
     /// The number of its house, and on which side of it: 0 the front, 1 the right, 2 the back, 3 the left, as seen from the street.
+    /// A landmark's number is `LANDMARKS` and its place in the track's list, and a church's `CHURCHES` and its place there.
     pub house: Option<(usize, u8)>,
+    /// What that house is, such as "timbered" or "hotel", or nothing.
+    pub building: &'static str,
 }
+
+/// From here on, `Old::house` is no house in a row.
+pub const LANDMARKS: usize = 10_000;
+pub const CHURCHES: usize = 20_000;
 
 /// While which scenery a piece is there.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -162,7 +162,7 @@ That is 2.1 ms on the Rabenkamm, where 2.1 are left at its worst place, and 2.15
 
 **In:** both tracks all the way round, at 15:00 in the dry, at the wheel and from the cameras beside the track.
 
-**Out:** other hours and rain, which show the look of High as on the first track. VR. Walls, road, bumps and houses' places, which stay as they are. People who walk. Houses that one can enter.
+**Out:** other hours and rain, which nobody has tuned: the new things and surfaces show then too, in the light of High. VR. Walls, road, bumps and houses' places, which stay as they are. People who walk. Houses that one can enter.
 
 ## 7. Checks
 

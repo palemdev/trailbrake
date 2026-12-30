@@ -107,7 +107,7 @@ impl Stage {
         let mut scenery = Vec::new();
         while let Some(piece) = pieces.pop() {
             let mesh = upload(&mut self.backend, &piece.shape)?;
-            scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, level: piece.level, casts: piece.casts, flags: piece.flags });
+            scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, level: piece.level, casts: piece.casts, flags: piece.flags, part: piece.part });
         }
         let pools = upload_pools(&mut self.backend, pools)?;
         let outline = files::outline_of(&self.set.track);

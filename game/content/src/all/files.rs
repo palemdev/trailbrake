@@ -289,6 +289,8 @@ pub struct NewPhoto {
     pub are_all: bool,
     /// `Images::SCANS` are surfaces.
     pub has_scans: bool,
+    /// See `photo::Plants::left_out`.
+    pub left_out: u8,
     /// Of the track, in m.
     pub length: f64,
 }
@@ -397,9 +399,13 @@ fn read_images(folder: &str) -> Vec<ImageFile> {
     images
 }
 
+/// The surfaces that all tracks share: those of `Images::SCANS`, which come between the ground and the kits.
+const SURFACES: &str = "surfaces.images";
+
 /// From the folder `photo/TRACK`, where `file` is the name of the track's file and `length` its length in m. All of it or nothing.
 fn read_photo(folder: &str, file: &str, length: f64) -> Option<NewPhoto> {
-    let folder = format!("{folder}/../photo/{}", stem(file));
+    let photo = format!("{folder}/../photo");
+    let folder = format!("{photo}/{}", stem(file));
     if !std::path::Path::new(&folder).is_dir() {
         return None;
     }
@@ -409,15 +415,25 @@ fn read_photo(folder: &str, file: &str, length: f64) -> Option<NewPhoto> {
         let shapes = scenery::read_trees(&read("plants.shapes")?).map_err(|error| format!("plants.shapes: {error}"))?;
         let plants = photo::read_plants(&read("plants.places")?, shapes.len()).map_err(|error| format!("plants.places: {error}"))?;
         // Else the numbers in the shapes and on the walls would stand for other sheets.
-        let least = if plants.has_scans { Images::SCANS.end } else { Images::SCANS.start } as u32;
-        if sheets.kind != Images::Plants || sheets.layers < least {
-            return Err(format!("plants.images: it has {} sheets of the kind {:?}, and plants.places wants at least {least} of plants", sheets.layers, sheets.kind));
+        let ground = Images::SCANS.start as u32;
+        if sheets.kind != Images::Plants || sheets.layers < ground {
+            return Err(format!("plants.images: it has {} sheets of the kind {:?}, and not at least {ground} of plants", sheets.layers, sheets.kind));
         }
+        let sheets = if plants.has_scans {
+            let shared = std::fs::read(format!("{photo}/{SURFACES}")).map_err(|error| format!("../{SURFACES}: {error}"))?;
+            let shared = ImageFile::read(shared).map_err(|error| format!("../{SURFACES}: {error}"))?;
+            if shared.layers != Images::SCANS.len() as u32 {
+                return Err(format!("../{SURFACES}: it has {} sheets and not {}", shared.layers, Images::SCANS.len()));
+            }
+            sheets.with_between(ground, &shared).map_err(|error| format!("../{SURFACES} and plants.images: {error}"))?
+        } else {
+            sheets
+        };
         if (plants.length - length).abs() >= 0.5 {
             return Err(format!("plants.places: it is for a track of {:.1} m, and this one has {length:.1}", plants.length));
         }
         let tree = |&photo::Plant { kind, foot, turn, size, brightness }: &photo::Plant| view::Tree { kind, foot, turn, size, tint: [brightness; 3] };
-        Ok(NewPhoto { sheets, shapes, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, has_scans: plants.has_scans, length })
+        Ok(NewPhoto { sheets, shapes, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, has_scans: plants.has_scans, left_out: plants.left_out, length })
     };
     all().map_err(|error: String| complain(&format!("nothing for the best quality from {folder}/{error}"))).ok()
 }
@@ -467,15 +483,25 @@ mod tests {
         std::fs::create_dir_all(&images).unwrap();
         let row = |length: f32, has_scans: f32| [-1.0, length, 1.0, has_scans, 0.0, 0.0, 0.0, 0.0];
         write(&format!("{content}/photo/one"), 12, row(1000.0, 0.0));
-        write(&format!("{content}/photo/two"), 60, row(2000.0, 1.0));
-        write(&format!("{content}/photo/damaged"), 59, row(3000.0, 1.0));
+        write(&format!("{content}/photo/two"), 13, row(2000.0, 1.0));
+        write(&format!("{content}/photo/damaged"), 11, row(3000.0, 1.0));
+        write(&format!("{content}/photo/full"), 81, row(4000.0, 1.0));
+        assert!(read_photo(&images, "two.track", 2000.0).is_none());
+        let surfaces = |layers: usize| std::fs::write(format!("{content}/photo/{SURFACES}"), scenery::write_images(Images::Plants, 4, layers as u32, &vec![9; layers * 48])).unwrap();
+        surfaces(47);
+        assert!(read_photo(&images, "two.track", 2000.0).is_none());
+        surfaces(48);
         let one = read_photo(&images, "one.track", 1000.2).unwrap();
         assert!(one.sheets.layers == 12 && !one.has_scans && one.trees.len() == 1 && one.trees[0].foot.x == 1000.0);
         let two = read_photo(&images, "two.track", 2000.0).unwrap();
-        assert!(two.sheets.layers == 60 && two.has_scans && two.trees[0].foot.x == 2000.0);
+        assert!(two.sheets.layers == 61 && two.has_scans && two.trees[0].foot.x == 2000.0);
+        // The shared ones are in the middle.
+        for (sheet, expected) in [(0, 7), (11, 7), (12, 9), (59, 9), (60, 7)] {
+            assert!(two.sheets.blocks()[sheet * 48..(sheet + 1) * 48].iter().all(|byte| *byte == expected));
+        }
         // A track without a folder has nothing of another one, and neither has one of the same name.
         assert!(read_photo(&images, "three.track", 1000.0).is_none() && read_photo(&images, "one.track", 2000.0).is_none());
-        assert!(read_photo(&images, "damaged.track", 3000.0).is_none());
+        assert!(read_photo(&images, "damaged.track", 3000.0).is_none() && read_photo(&images, "full.track", 4000.0).is_none());
         let _ = std::fs::remove_dir_all(&content);
     }
 }

@@ -34,5 +34,12 @@ fn a_file_of_plants_is_read_or_refused() {
         row[at] = bad;
         assert!(read_plants(&bytes(&[track, row].concat()), 3).is_err());
     }
+    let mut other = track;
+    other[4] = 6.0;
+    assert!(read_plants(&bytes(&other), 3).unwrap().left_out == 6 && read.left_out == 0);
+    for bad in [8.0, -1.0, 0.5, f32::NAN] {
+        other[4] = bad;
+        assert!(read_plants(&bytes(&other), 3).is_err());
+    }
     assert!(read_plants(&[], 3).is_err() && read_plants(&[0; 33], 3).is_err());
 }

@@ -50,4 +50,4 @@ pub const TILES_FLAT: u8 = 55;
 pub const TILES_MOSSY: u8 = 56;
 pub const TILES_GLAZED: u8 = 57;
 pub const ROOF_THATCH: u8 = 58;
-pub const ROOF_FELT: u8 = 59;
+pub const GLASS: u8 = 59;

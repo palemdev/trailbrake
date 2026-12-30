@@ -57,6 +57,7 @@ pub struct Photo {
     trees: Vec<view::Tree>,
     are_all: bool,
     has_scans: bool,
+    left_out: u8,
     /// See `photo::wear`. 0 without any sheets.
     wear: f32,
 }
@@ -685,7 +686,7 @@ pub fn upload_looks(backend: &mut Backend, looks: NewLooks) -> Result<(Looks, us
 /// What the track has for the quality "photo". Where the graphics card can't take it, it goes on without: whoever plays with
 /// another quality doesn't need it, so that it is missing is no reason to end.
 pub fn upload_photo(backend: &mut Backend, new: Option<NewPhoto>) -> Result<Photo, String> {
-    let Some(NewPhoto { sheets, shapes, trees, are_all, has_scans, length }) = new else { return Ok(Photo::default()) };
+    let Some(NewPhoto { sheets, shapes, trees, are_all, has_scans, left_out, length }) = new else { return Ok(Photo::default()) };
     match backend.set_images(sheets.kind, sheets.side, sheets.layers, sheets.blocks()) {
         Ok(()) => {}
         Err(error @ (Error::Limit | Error::Graphics)) => {
@@ -695,13 +696,28 @@ pub fn upload_photo(backend: &mut Backend, new: Option<NewPhoto>) -> Result<Phot
         Err(error) => return Err(graphics(error)),
     }
     match upload_kinds(backend, &shapes) {
-        Ok((kinds, _)) => Ok(Photo { kinds, trees, are_all, has_scans, wear: photo::wear(length) as f32 }),
+        Ok((mut kinds, _)) => {
+            // The first track goes without, whose look is done.
+            for (kind, TreeShape { shapes: [near, ..], .. }) in kinds.iter_mut().zip(&shapes).filter(|_| has_scans) {
+                kind.least = if is_solid(near) { SOLID } else { 0.0 };
+            }
+            Ok(Photo { kinds, trees, are_all, has_scans, left_out, wear: photo::wear(length) as f32 })
+        }
         Err(message) => {
             complain(&format!("the track has nothing of its own for the quality photo: {message}"));
             backend.set_images(Images::Plants, 0, 0, &[]).map_err(graphics)?;
             Ok(Photo::default())
         }
     }
+}
+
+/// `Kind::least` of what people have made, in m.
+const SOLID: f64 = 5.0;
+
+/// Whether most of it isn't leaves.
+fn is_solid(shape: &Shape) -> bool {
+    let leaves = shape.vertices.iter().filter(|vertex| vertex.surface & 0xff == Material::Leaves as u32).count();
+    2 * leaves < shape.vertices.len()
 }
 
 /// The light of the lamps beside the track, in place of the last one's. Where the graphics card can't take it, they light nothing.
@@ -733,7 +749,7 @@ pub fn plant(looks: &Looks, photo: &Photo, track: &NewTrack, trees: Vec<Tree>, p
         let Tree { kind, foot, turn, size, tint } = tree;
         view::Tree { kind, foot, turn, size, tint }
     });
-    let mut woods = Woods { kinds: looks.kinds.clone(), trees: trees.collect(), photo: Default::default() };
+    let mut woods = Woods { kinds: looks.kinds.clone(), trees: trees.collect(), photo: Default::default(), left_out: photo.left_out };
     if !photo.kinds.is_empty() {
         woods.add_photo(&photo.kinds, &photo.trees, photo.are_all);
     }
@@ -786,7 +802,7 @@ fn upload_kinds(backend: &mut Backend, shapes: &[TreeShape]) -> Result<(Vec<Kind
                 vertices += shape.vertices.len();
             }
         }
-        kinds.push(Kind { meshes, height: kind.height, reach: kind.reach });
+        kinds.push(Kind { meshes, height: kind.height, reach: kind.reach, least: 0.0 });
     }
     Ok((kinds, vertices))
 }

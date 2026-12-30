@@ -64,7 +64,30 @@ pub struct Piece {
     pub casts: bool,
     /// `Draw::LEAVES` if it needs a sheet, `Draw::GLASS` if one sees through it, or 0.
     pub flags: u32,
+    /// What the quality "photo" may leave out, since a track's own files have it better: one of the `Part` numbers, or 0.
+    pub part: u8,
     pub shape: Shape,
+}
+
+/// What `Piece::part` says. `plants.places` of the quality "photo" has a sum of the first three.
+pub struct Part;
+
+impl Part {
+    pub const PEOPLE: u8 = 1;
+    /// Walls, rails, tyres and fences beside the track.
+    pub const BARRIERS: u8 = 2;
+    /// Stands, the pits, the gantry, bridges, marshals' posts and boards of brands. Not the braking boards, by which one drives,
+    /// nor the masts, whose light lies on the road at night.
+    pub const STANDS: u8 = 4;
+    /// Besides one of the others: only there while that is left out.
+    pub const INSTEAD: u8 = 128;
+}
+
+/// Says of the pieces from this one on what they are. Where `has_people`, they are on the sheets.
+fn mark(pieces: &mut [Piece], from: usize, part: u8, has_people: bool) {
+    for piece in pieces.iter_mut().skip(from).filter(|piece| piece.part == 0) {
+        piece.part = if has_people && piece.flags & Draw::LEAVES != 0 { Part::PEOPLE } else { part };
+    }
 }
 
 /// About how much of the track is in one piece, in m.
@@ -105,16 +128,26 @@ pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> V
     sea::sea(track, scene, &mut pieces);
     let mut free = [0.0; 2];
     for chunk in stations.chunks() {
+        let from = pieces.len();
         barriers::walls(track, scene, &stations, chunk, &mut free, &mut pieces);
+        mark(&mut pieces, from, Part::BARRIERS, false);
     }
     tell(0.7);
     furniture::start(track, scene, &mut pieces);
     furniture::boards(track, &stations.pace, &mut pieces);
+    let from = pieces.len();
     stands::stands(track, scene, &mut pieces);
+    mark(&mut pieces, from, Part::STANDS, true);
+    let from = pieces.len();
     signs::boards(track, scene, &mut pieces);
+    mark(&mut pieces, from, Part::STANDS, false);
+    let from = pieces.len();
     signs::marshals(track, scene, &mut pieces);
+    mark(&mut pieces, from, Part::STANDS, true);
     signs::masts(track, scene, &mut pieces);
+    let from = pieces.len();
     signs::bridges(track, scene, &mut pieces);
+    mark(&mut pieces, from, Part::STANDS, false);
     signs::gates(track, scene, &mut pieces);
     tell(0.75);
     country::vines(track, scene, &terraces, &mut pieces);

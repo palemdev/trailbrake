@@ -264,7 +264,7 @@ impl Builder {
                 level = level.min(across.z.abs() / across.length());
             }
         }
-        pieces.push(Piece { origin, radius, level, casts, flags, shape: Shape { vertices: self.vertices, indices: self.indices } });
+        pieces.push(Piece { origin, radius, level, casts, flags, part: 0, shape: Shape { vertices: self.vertices, indices: self.indices } });
     }
 }
 

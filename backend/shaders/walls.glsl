@@ -19,6 +19,40 @@ bool has_scan(uint material, uint sheet, float over) {
     }
 }
 
+// How a solid thing of a kit looks whose sheet, at `on`, is one of the shared surfaces. Its colour is there already. The thing may
+// be turned any way, so the relief goes by how the sheet lies in the picture.
+Look lay_surface(uint sheet, vec2 on, vec3 to_right, vec3 to_below, vec2 right, vec2 below, float pixel, inout vec3 normal) {
+    Scan scan = scan_of(sheet);
+    // What is rough mirrors hardly at all, and paint has the varnish of a car's.
+    Look look = Look(scan.rough, 0.0, clamp(1.7 * (1.0 - scan.rough), 0.0, 1.0), scan.rough <= 0.4 ? 1.0 : 0.0);
+    float clear = 1.0 - smoothstep(0.008, 0.03, pixel);
+    if (clear > 0.0 && scan.relief >= 0.002) {
+        float step = max(1.0 / float(textureSize(scans, 0).x), 0.5 * max(length(right), length(below)));
+        float here = textureGrad(scans, vec3(on, sheet), right, below).a;
+        vec2 rise = vec2(textureGrad(scans, vec3(on.x + step, on.y, sheet), right, below).a, textureGrad(scans, vec3(on.x, on.y + step, sheet), right, below).a) - here;
+        rise = clamp(rise * scan.relief / (step * scan.size), -1.5, 1.5) * scan.size * clear;
+        vec3 one = cross(to_below, normal), two = cross(normal, to_right);
+        float area = dot(to_right, one);
+        normal = normalize(abs(area) * normal - sign(area) * (dot(rise, right) * one + dot(rise, below) * two));
+    }
+    return look;
+}
+
+// A window of a car or a house, which nobody looks into: `colour` is the dark behind it. Both sides of the pane mirror the sky. What
+// stands across the street isn't in it, so low down it shows something dim.
+vec3 pane(Surface s) {
+    float to_view = max(abs(dot(s.normal, s.view)), 1e-3), once = 0.08 + 0.92 * pow(1.0 - to_view, 5.0); // two panes, one behind the other
+    float mirrored = 2.0 * once / (1.0 + once);
+    vec3 way = reflect(-s.view, s.normal);
+    float roofs = smoothstep(-0.04, 0.14, way.z);
+    vec3 seen = mix(0.4 * around(normalize(vec3(way.xy, 0.3))), reflected(way, s.look.rough), roofs) * s.open;
+    float to_sun = max(dot(s.normal, frame.sun.xyz), 0.0);
+    vec3 inside = s.colour * (0.5 * frame.sunlight.rgb * s.sunny * to_sun + around(s.normal) * s.open);
+    vec3 light = inside * (1.0 - mirrored) + mirrored * seen + frame.sunlight.rgb * s.sunny * highlight(s, vec3(0.04), s.look.rough, to_sun, to_view);
+    of_sky = 0.0;
+    return light;
+}
+
 // The scan gives structure, relief and dirt, and the vertex the colour. `facet` is the triangle's own normal: a smooth one would
 // bend the scan. `seen_at` is from the camera, `at` as for `grain`, and `open` how much of the sky the surface sees.
 void lay_scan(uint sheet, vec3 seen_at, vec3 at, vec3 to_right, vec3 to_below, vec3 facet, float pixel, float open,

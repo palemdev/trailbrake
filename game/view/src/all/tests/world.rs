@@ -47,7 +47,7 @@ fn standing_on(slope: &Slope, heading: f64) -> Snapshot {
 
 pub(super) fn on_scenery() -> Viewer {
     let mut viewer = viewer_of(&car());
-    viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: vec3(10.0, 0.0, 7.0), radius: 30.0, level: 0.0, casts: false, flags: 0 }]);
+    viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: vec3(10.0, 0.0, 7.0), radius: 30.0, level: 0.0, casts: false, flags: 0, part: 0 }]);
     viewer
 }
 
@@ -93,7 +93,7 @@ fn draws_only_pieces_that_can_be_seen() {
     let mut pieces = Vec::new();
     let mut add = |x: f64, y: f64, radius: f64| {
         let mesh = Mesh(100 + pieces.len() as i32);
-        pieces.push(Placed { mesh, origin: vec3(x, y, 0.0), radius, level: 0.0, casts: false, flags: 0 });
+        pieces.push(Placed { mesh, origin: vec3(x, y, 0.0), radius, level: 0.0, casts: false, flags: 0, part: 0 });
     };
     add(100.0, 0.0, 10.0);
     add(-30.0, 0.0, 10.0);
@@ -121,7 +121,7 @@ fn draws_only_pieces_that_can_be_seen() {
 fn what_hides_the_most_comes_first() {
     let mut viewer = viewer_of(&car());
     let place = |number: i32, ahead: f64, casts: bool, flags: u32| {
-        Placed { mesh: Mesh(number), origin: vec3(ahead, 0.0, 0.0), radius: 5.0, level: 0.0, casts, flags }
+        Placed { mesh: Mesh(number), origin: vec3(ahead, 0.0, 0.0), radius: 5.0, level: 0.0, casts, flags, part: 0 }
     };
     viewer.set_scenery(vec![
         place(100, 90.0, false, 0),
@@ -132,8 +132,8 @@ fn what_hides_the_most_comes_first() {
         place(105, 50.0, true, 0),
         place(106, 95.0, false, Draw::LEAVES),
     ]);
-    let tall = Kind { meshes: [Some(Mesh(110)); 3], height: 12.0, reach: 3.0 };
-    viewer.set_woods(Woods { kinds: vec![tall], trees: vec![Tree { kind: 0, foot: vec3(70.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], photo: Default::default() });
+    let tall = Kind { meshes: [Some(Mesh(110)); 3], height: 12.0, reach: 3.0, least: 0.0 };
+    viewer.set_woods(Woods { kinds: vec![tall], trees: vec![Tree { kind: 0, foot: vec3(70.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], photo: Default::default(), left_out: 0 });
     let picture = look(&mut viewer, &at_rest(), FRAME);
     let mut seen: Vec<i32> = picture.draws.iter().map(|draw| draw.mesh.0).filter(|mesh| *mesh >= 100).collect();
     seen.dedup();
@@ -145,7 +145,7 @@ fn what_hides_the_most_comes_first() {
 fn scenery_with_a_horizon_takes_the_lands_place() {
     for (radius, count) in [(9500.0, 1), (28_000.0, 0)] {
         let mut viewer = viewer_of(&car());
-        viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: ZERO, radius, level: 0.0, casts: false, flags: 0 }]);
+        viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: ZERO, radius, level: 0.0, casts: false, flags: 0, part: 0 }]);
         let picture = look(&mut viewer, &at_rest(), FRAME);
         assert!(picture.draws.iter().filter(|draw| draw.mesh == WORLD.land).count() == count);
     }

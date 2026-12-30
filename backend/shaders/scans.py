@@ -29,9 +29,12 @@ def rows():
 def tables():
     cases = "".join(f"        case {sheet}u: return Scan({size:.3f}, {relief:.4f}, {rough:.3f}); // {name}\n"
                     for sheet, (name, size, relief, rough) in rows())
+    glass = next(sheet for sheet, (name, *_) in rows() if name == "glass")
     names = "".join(f"pub const {name.upper()}: u8 = {sheet};\n" for sheet, (name, *_) in rows())
     return {
         TOP / "backend/shaders/scans.glsl": f"""// Made by scans.py from tools/photo/surfaces.txt: change that, and run it.
+
+#define TB_SCAN_GLASS {glass}u
 
 struct Scan {{
     float size;   // how many m of a wall a sheet covers

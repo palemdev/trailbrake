@@ -1,5 +1,7 @@
 // Made by scans.py from tools/photo/surfaces.txt: change that, and run it.
 
+#define TB_SCAN_GLASS 59u
+
 struct Scan {
     float size;   // how many m of a wall a sheet covers
     float relief; // from its lowest place to its highest, in m
@@ -55,7 +57,7 @@ Scan scan_of(uint sheet) { // a `switch`, see look_of
         case 56u: return Scan(3.000, 0.0500, 0.850); // tiles_mossy
         case 57u: return Scan(2.900, 0.0450, 0.350); // tiles_glazed
         case 58u: return Scan(1.500, 0.0300, 1.000); // roof_thatch
-        case 59u: return Scan(3.000, 0.0050, 0.950); // roof_felt
+        case 59u: return Scan(3.000, 0.0005, 0.050); // glass
         default: return Scan(2.0, 0.01, 0.9);
     }
 }

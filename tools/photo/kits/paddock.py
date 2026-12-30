@@ -157,7 +157,7 @@ class Area:
 RIMS = {"steel": Area(0, 0, 320, 320), "alloy": Area(328, 0, 648, 320), "star": Area(656, 0, 976, 320)}
 LAMPS = {"head": Area(0, 330, 240, 450), "tail": Area(250, 330, 350, 490), "tail_high": Area(360, 330, 430, 550), "fog": Area(440, 330, 560, 390), "grille": Area(580, 330, 920, 410), "mesh": Area(580, 420, 920, 508)}
 PLATES = [Area(4 + 250 * (i % 4), 570 + 64 * (i // 4), 246 + 250 * (i % 4), 624 + 64 * (i // 4)) for i in range(8)]
-PLATE_WORDS = ("KR-UT 274", "WM-LO 58", "HB-RA 913", "TE-NN 406", "LU-GO 77", "PA-DE 182", "SO-MM 630", "RU-FE 45")
+PLATE_WORDS = ("KRUT 274", "WAMLO 58", "HUBRA 913", "TEKKN 406", "LOGU 77", "PADERO 182", "SOMMA 630", "RUFEN 45")  # In no country's form.
 
 
 def paint_vehicles(k):
@@ -353,9 +353,10 @@ def paint_things(k):
 
 # ---- Shapes that aren't flat
 
-def sheet_of(place, uv, colour, sheet, outside, sees=0.8, gloss=0.0, middle=False):
+def sheet_of(place, uv, colour, sheet, outside, sees=0.8, gloss=0.0, middle=False, normal=None):
     """A smooth grid of n by m places. `outside` is a direction for each place, or a point that it looks away from.
-    With `middle` its last column lies in a car's middle, where both halves have to look the same way."""
+    With `middle` its last column lies in a car's middle, where both halves have to look the same way.
+    `normal` is for where the light should see another curve than the pieces have."""
     n, m = place.shape[:2]
     p = place.reshape(-1, 3)
     i = np.arange(n * m).reshape(n, m)
@@ -368,9 +369,11 @@ def sheet_of(place, uv, colour, sheet, outside, sees=0.8, gloss=0.0, middle=Fals
     way = p[t].mean(1) - out if out.ndim == 1 else out.reshape(-1, 3)[t[:, 0]]
     if (flat * way).sum() < 0:
         t, flat = t[:, ::-1], -flat
-    normal = np.zeros_like(p)
-    for k in range(3):
-        np.add.at(normal, t[:, k], flat)
+    if normal is None:
+        normal = np.zeros_like(p)
+        for k in range(3):
+            np.add.at(normal, t[:, k], flat)
+    normal = np.array(normal, float).reshape(-1, 3)
     if middle:
         normal[i[:, -1], 0] = 0
     normal = unit(normal)
@@ -871,10 +874,24 @@ class Body:
         dust = (0.36 * dirt * np.clip(dust, 0, 1))[..., None]
         return colour * (1 - dust) + np.array(self.s.k.colour("farm_track", 0.75)) * dust, np.clip(0.50 + 0.36 * z, 0.45, 0.97)
 
-    def sheet(self, place, outside, colour=None, sheet=None, middle=False, dirt=1.0):
+    def sheet(self, place, outside, colour=None, sheet=None, middle=False, dirt=1.0, normal=None):
         shown, sees = self.metal(place, colour, dirt)
         uv = np.stack([place[..., 1] + self.long / 2 + 0.7 * place[..., 0], 4 - place[..., 2]], -1) / 2.0
-        return sheet_of(place, uv, shown, sheet or self.s.metal, outside, sees, middle=middle)
+        return sheet_of(place, uv, shown, sheet or self.s.metal, outside, sees, middle=middle, normal=normal)
+
+    def pane(self, g, last):
+        """Which way the windscreen and the rear window look at g: one bent pane each, so that the sky in them has no crease.
+        None for the windows at the side."""
+        front = g[-1] <= 2
+        if not front and g[0] < last - 2:
+            return None
+        def flat(a):
+            a = a if front else last - a
+            way = np.cross(self.house(a + 0.45, 0.5) - self.house(a - 0.45, 0.5), self.house(a, 0.9) - self.house(a, 0.1))
+            return unit(way * (1 if way[2] > 0 else -1))
+        ways = np.array([flat(0.5) * [0, 1, 1], flat(0.5) + flat(1.5), flat(1.5)])
+        h = np.abs(g if front else last - g)
+        return unit(np.column_stack([np.interp(h, (0, 1, 2), unit(ways)[:, k]) for k in range(3)]))
 
     def patch(self, on, u, v, area=None, colour=(1, 1, 1), lift=0.0045, steps=(4, 2), sheet=None):
         """Something that lies on a surface: `on(u, v)` is a place of it, for u from u[0] to u[1], and v may depend on u.
@@ -905,14 +922,14 @@ class Body:
             return []
         out = []
         for a, b in zip(points[:-1], points[1:]):
-            n = max(1, min(8, int(np.hypot(*(np.ptp(on(np.array([a[0], b[0]]), np.array([a[1], b[1]])), 0)[[1, 2]])) / 0.09))) if self.level == 0 else 2
+            n = max(1, min(14, int(np.linalg.norm(np.ptp(on(np.array([a[0], b[0]]), np.array([a[1], b[1]])), 0)) / 0.08))) if self.level == 0 else 3
             t = np.linspace(0, 1, n + 1)
             uv = np.array(a)[None] * (1 - t[:, None]) + np.array(b)[None] * t[:, None]
             p, e = on(uv[:, 0], uv[:, 1]), 1e-3
             way = unit(np.cross(on(uv[:, 0] + e, uv[:, 1]) - on(uv[:, 0] - e, uv[:, 1]), on(uv[:, 0], uv[:, 1] + e) - on(uv[:, 0], uv[:, 1] - e)))
             way *= np.where((way * (p - np.array([0, 0, 0.7]))).sum(-1, keepdims=True) < 0, -1, 1)
             side = unit(np.cross(way, np.gradient(p, axis=0))) * wide * (0.5 if self.level == 0 else 0.9)
-            place = np.stack([p - side, p + side], 1) + way[:, None] * 0.0035
+            place = np.stack([p - side, p + side], 1) + way[:, None] * (0.004, 0.009)[self.level]
             out.append(sheet_of(place, np.full((*place.shape[:2], 2), PLAIN[0]), self.s.k.colour("rubber", 0.35), self.s.car, np.repeat(way[:, None], 2, 1), 0.5))
         return out
 
@@ -1015,6 +1032,10 @@ class Body:
             place = self.house(gs[:, None], v[None])
             way = place * [1, 1, 0]
             way[..., 1] = np.where((g < 2) | (g > last - 3), way[..., 1] * 3, 0)
+            normal = self.pane(gs, last)
+            if normal is not None:
+                # It is bent a little from its foot to the roof too, or else the clouds in it are drawn out.
+                normal = unit(normal[:, None] + 0.35 * (v[None, :, None] - 0.5) * np.array([0, 0, 1.0]))
             if what == "paint":
                 half.append(self.sheet(place, way, dirt=0.5))
                 continue
@@ -1022,7 +1043,7 @@ class Body:
                 if what == "black":
                     sheet, colour = s.metal, black if a_ < len(v) - 2 else self.paint
                 part = place[:, a_ : b_ + 1]
-                half.append(self.sheet(part, way[:, a_ : b_ + 1], colour, sheet, dirt=0.3 if sheet == s.glass else 0.0))
+                half.append(self.sheet(part, way[:, a_ : b_ + 1], colour, sheet, dirt=0.3 if sheet == s.glass else 0.0, normal=normal if normal is None else normal[:, a_ : b_ + 1]))
         # The roof.
         ga, gb = 2.0, last - 2.0
         rail = lambda g: self.house(g, 1.0)

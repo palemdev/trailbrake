@@ -47,7 +47,8 @@ def town(house, parts, shop):
     paint, cloth = SHOPS[shop]
     front = parts[parts.kind == "front"][0]
     half = front["size"][0] / 2
-    slots = sorted([(house.across(one), f"bay_{shop}") for one in parts[parts.kind == "pane"]] + [(house.across(one), f"door_{paint}") for one in parts[parts.kind == "door"]])
+    panes = sorted(house.across(one) for one in parts[parts.kind == "pane"])
+    slots = sorted([(x, f"bay_{shop}" + "_mirrored" * (i % 2)) for i, x in enumerate(panes)] + [(house.across(one), f"door_{paint}") for one in parts[parts.kind == "door"]])
     for x, name in slots:
         house.put(name, x)
     for (a, _), (b, _) in zip(slots, slots[1:]):
@@ -56,10 +57,12 @@ def town(house, parts, shop):
         room = half - (side * x + HALF)
         if room > 0.02:
             house.put(f"pier_{paint}_30", side * (half - 0.15))
-    # From both ends, so that they meet behind the name.
-    head, long = ("head", 3.0) if half < 4.3 else ("headlong", 5.4)
+    # From both ends, and on the widest a third one behind the name.
+    head, long = ("head", 3.0) if half < 2.95 else ("headlong", 5.4)
     house.put(f"{head}_{paint}", -half)
     house.put(f"{head}_{paint}", half - long)
+    if half > long:
+        house.put(f"head_{paint}", -1.5)
     awnings = parts[parts.kind == "awning"]
     if len(awnings):
         house.awning(awnings[0], cloth, 3.04)
@@ -83,7 +86,7 @@ def block(house, parts, shops):
         shop, x, wide = shops[i // 2 % len(shops)], house.across(front), front["size"][0]
         paint, cloth = SHOPS[shop]
         is_door = i % 2 == 1
-        house.put(f"door_{paint}" if is_door else f"bay_{shop}", x, size=LARGER)
+        house.put(f"door_{paint}" if is_door else f"bay_{shop}" + "_mirrored" * (i // 2 % 2), x, size=LARGER)
         rest = wide / 2 - HALF * LARGER
         for side in (-1, 1):
             if rest > 0.02:
@@ -121,6 +124,8 @@ def place(land):
             house.put(f"sign_{shops[0]}", house.across(sign), 3.32)
         rows += house.rows
     rows = np.array(rows)
-    # Some houses at the ends of lanes stand partly inside others, where nobody sees their shops.
-    hidden = [number for number, _, why in land.check.wrong(rows) if "inside a building" in why and land.past_walls(rows[number : number + 1, 1:3])[0][0] > 25]
+    # Some houses at the ends of lanes stand partly inside others, where nobody sees their shops, and there isn't room for every menu.
+    loose = [land.kind("shops/menu"), land.kind("shops/cask")]
+    far = land.past_walls(rows[:, 1:3])[0] > 25
+    hidden = [number for number, _, why in land.check.wrong(rows) if "inside a building" in why and (far[number] or rows[number, 0] in loose)]
     return np.delete(rows, hidden, 0)

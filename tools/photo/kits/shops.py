@@ -2,7 +2,7 @@
 
 A front is wood that stands 0.3 m before a house's wall. All its parts have their back on the wall, at y 0, and their foot on the pavement:
 
-- `bay_SHOP` is a window with its goods, 2.1 m wide, and `door_PAINT` a door of the same width.
+- `bay_SHOP` is a window with its goods, 2.1 m wide, `bay_SHOP_mirrored` the same for the next window, and `door_PAINT` a door of the same width.
 - `pier_PAINT_30`, 60 and 90 cm wide, stand 4 cm further back than those and fill what is left between them and at the ends. One may
   reach 15 cm behind a window, which is as wide as its posts are.
 - `head_PAINT` and `headlong_PAINT` are the board above, from their left end on, and `name_SHOP` stands before it.
@@ -22,7 +22,7 @@ from lib.solids import FOOT, Solids
 # Of the front, in m: the middle of a window to the edge of its glass, and from the pavement up to the parts above each other.
 GLASS, HALF, SILL, LIGHT, TOP, HEAD = 0.88, 1.05, 0.68, 2.28, 2.55, 3.14
 OUT, HIGH = 0.30, LIGHT - SILL
-# Paint of the wood, by the names of colours.txt, and what the letters on it have. All names are made up.
+# Paint of the wood, by the names of colours.txt, and the colour of the letters on it. All names are made up.
 PAINTS = {"green": ("door_green", 1.25), "blue": ("door_blue", 1.35), "red": ("door_red", 1.45), "oak": ("door_brown", 1.25)}
 GOLD, BONE = (0.44, 0.31, 0.12), (0.50, 0.46, 0.36)
 SHOPS = {
@@ -182,7 +182,7 @@ class Studio:
         bpy.context.scene.collection.objects.link(thing)
         self.things.append(thing)
 
-    def draw(self, wide, high, pixels, foot=0.0, samples=64, away=None):
+    def draw(self, wide, high, pixels, foot=0.0, samples=32, away=None):
         """`wide` by `high` m around x 0, from `foot` up. With `away` it is seen from there, in m, and else from very far."""
         self.joined()
         scene, data = bpy.context.scene, bpy.data.cameras.new("eye")
@@ -716,7 +716,9 @@ def second_sheet(k):
 class Fronts(Solids):
     def __init__(self, k):
         super().__init__(k)
-        self.wood_, self.steel, self.glass, self.stone = k.surface("planks_painted"), k.surface("steel_painted"), k.surface("glass"), k.surface("stone_granite")
+        # Joiner's work under many coats of paint is as smooth as painted steel, and wrought iron as dull as old rubber.
+        self.wood_, self.oak, self.steel, self.iron = k.surface("steel_painted"), k.surface("planks_painted"), k.surface("steel_painted"), k.surface("rubber_old")
+        self.glass, self.stone = k.surface("glass"), k.surface("stone_granite")
         self.things = {}
         pictures = np.zeros((SIDE, SIDE, 3), np.float32)
         for i, (name, (x, y, wide, high)) in enumerate(PANES.items()):
@@ -757,11 +759,11 @@ class Fronts(Solids):
 
     def panel(self, x, z, y, colour, fine, sees=None):
         """A raised field in the wood, with a line of shade around it."""
-        if not fine:
-            return []
         dark, pale = tuple(0.55 * c for c in colour), tuple(1.12 * c for c in colour)
-        out = [self.face(self.flat(x, z, y - 0.004), self.wood_, dark, sees=sees)]
+        out = [self.face(self.flat(x, z, y - (0.004 if fine else 0.008)), self.wood_, dark, sees=sees)]
         inner_x, inner_z = (x[0] + 0.025, x[1] - 0.025), (z[0] + 0.025, z[1] - 0.025)
+        if not fine:
+            return out + [self.face(self.flat(inner_x, inner_z, y - 0.022), self.wood_, pale, sees=sees)]
         return out + self.box(inner_x, (y - 0.022, y), inner_z, self.wood_, pale, sees=sees)
 
     def plinth(self, x, y, fine):
@@ -775,13 +777,13 @@ class Fronts(Solids):
                 out += self.box((x[0] - more * 0.3, x[1] + more * 0.3), (-OUT - 0.03 - more, -OUT), (z, z + 0.05), self.wood_, colour)
         return out
 
-    def bay(self, level, name):
+    def bay(self, level, name, mirrored=False):
         fine, colour = level == 0, self.k.colour(*PAINTS[SHOPS[name][0]])
         # Lamps shine on the goods. A picture is as bright in the shade as it is painted here.
-        show = 1.55
+        show, part = 1.55, (1, 0, 0, 1) if mirrored else (0, 0, 1, 1)
         if level == 2:
             return together([self.face(self.flat((-HALF, HALF), (FOOT, TOP), -OUT), self.wood_, colour),
-                             self.picture(self.flat((-GLASS, GLASS), (SILL, LIGHT), -OUT - 0.04), self.panes, PANES[name], show),
+                             self.picture(self.flat((-GLASS, GLASS), (SILL, LIGHT), -OUT - 0.04), self.panes, PANES[name], show, part=part),
                              self.face([(-HALF, 0, 0), (-HALF, -OUT, 0), (-HALF, -OUT, TOP), (-HALF, 0, TOP)], self.wood_, colour),
                              self.face([(HALF, -OUT, 0), (HALF, 0, 0), (HALF, 0, TOP), (HALF, -OUT, TOP)], self.wood_, colour)])
         out = self.plinth((-HALF, HALF), -OUT - 0.05, fine)
@@ -793,7 +795,7 @@ class Fronts(Solids):
         out += self.box((-0.9, 0.9), (-OUT - 0.06, 0), (SILL - 0.05, SILL), self.wood_, colour, sees=0.85)
         # The frame, what one sees of the box behind it, and the goods.
         out += self.box((-0.9, 0.9), (-OUT, 0), (LIGHT, TOP), self.wood_, colour, sees=0.7)
-        out.append(self.picture(self.flat((-0.9, 0.9), (SILL, LIGHT), -0.03 if fine else -0.12), self.panes, PANES[name], show))
+        out.append(self.picture(self.flat((-0.9, 0.9), (SILL, LIGHT), -0.03 if fine else -0.12), self.panes, PANES[name], show, part=part))
         bar = 0.035
         for z in (SILL, 1.90, LIGHT - bar):
             out += self.box((-0.9, 0.9), (-OUT + 0.01, -OUT + 0.05), (z, z + bar), self.wood_, colour, sees=0.8)
@@ -806,12 +808,14 @@ class Fronts(Solids):
                 out.append(self.face([(side * 0.9, a, SILL), (side * 0.9, b, SILL), (side * 0.9, b, LIGHT), (side * 0.9, a, LIGHT)], self.wood_, self.k.colour("varnish", 1.6), sees=0.7))
             out.append(self.face([(-0.9, 0, LIGHT), (0.9, 0, LIGHT), (0.9, -OUT, LIGHT), (-0.9, -OUT, LIGHT)], self.wood_, self.k.colour("varnish", 1.2), sees=0.5))
             for body, tint in self.things[name]:
-                p = body[0].copy()
+                p, faces = body[0].copy(), body[1]
+                if mirrored:
+                    p[:, 0], faces = -p[:, 0], [face[::-1] for face in faces]
                 # The box is only as deep as the front, so all that is in it moves together, towards the street.
                 p[:, 1] = -0.165 + np.clip(p[:, 1], -0.25, 0.25) * 0.42
                 p[:, 2] += SILL
                 sheet = self.k.surface("plastic_worn")
-                out.append(self.body((p, body[1]), sheet, tuple(np.array(tint) * 1.35 / 0.2), 0.95, len(body[1]) > 8))
+                out.append(self.body((p, faces), sheet, tuple(np.array(tint) * 1.35 / 0.2), 0.95, len(body[1]) > 8))
         return together(out)
 
     def door(self, level, paint):
@@ -883,7 +887,8 @@ class Fronts(Solids):
         return together([self.picture(self.flat((-1.3, 1.3), (2.59, 3.04), y), self.prints, NAMES[shop], 1.0, 0.9), *out])
 
     def awning(self, level, cloth):
-        """Cloth over a frame. It sags between the arms and has a waved edge. One sees it from below, too."""
+        """Cloth over a frame. It sags between the arms and has a waved edge. The game shows it from below too, as bright as
+        from above: the sun comes through."""
         columns, rows = ((24, 4), (8, 2), (2, 1))[level]
         x, down = np.linspace(-1.2, 1.2, columns + 1), np.linspace(0, 1, rows + 1)
         # From the wall to the bar, and how much it hangs in the middle and at the bar.
@@ -910,9 +915,6 @@ class Fronts(Solids):
                 np.add.at(normal, t[:, i], flat)
             normal = unit(normal)
             out.append(shape(p, uv, normal, 0.95, (1, 1, 1), self.prints, 1, t))
-            # Light comes through it.
-            if level < 2 or n > 2 or grid is place:
-                out.append(shape(p - 0.004 * normal, uv, -normal, 0.55, (0.95, 0.88, 0.78), self.prints, 1, t[:, ::-1]))
         steel = self.k.colour("steel_painted", 0.6)
         if level < 2:
             out += self.beam((-1.2, front[0] + 0.02, front[1] - 0.045), (1.2, front[0] + 0.02, front[1] - 0.045), 0.03, self.steel, steel)
@@ -937,20 +939,20 @@ class Fronts(Solids):
             out.append(shape(p, uv, (side, 0, 0), 0.92, (1, 1, 1), self.prints, 1, t))
         if level < 2:
             hoop = np.column_stack([0 * q, y + r * np.cos(q), z + r * np.sin(q)])
-            out.append(self.body(tube(hoop, 0.022, 4, True), self.steel, iron, 0.85))
+            out.append(self.body(tube(hoop, 0.022, 4, True), self.iron, iron, 0.85))
         rod = 0.028 if level == 2 else 0.024
-        out += self.beam((0, 0.0, 0.76), (0, -1.05, 0.76), rod, self.steel, iron)
+        out += self.beam((0, 0.0, 0.76), (0, -1.05, 0.76), rod, self.iron, iron)
         if level == 2:
-            return together(out + self.beam((0, 0, 0.32), (0, -0.30, 0.74), rod, self.steel, iron))
-        out += self.beam((0, 0.0, 0.18), (0, 0.0, 0.94), 0.034, self.steel, iron)
+            return together(out + self.beam((0, 0, 0.32), (0, -0.30, 0.74), rod, self.iron, iron))
+        out += self.beam((0, 0.0, 0.18), (0, 0.0, 0.94), 0.034, self.iron, iron)
         for at in (-0.42, -0.82):
-            out += self.beam((0, at, 0.76), (0, at, 0.62), 0.012, self.steel, iron)
+            out += self.beam((0, at, 0.76), (0, at, 0.62), 0.012, self.iron, iron)
         # Curls: one below in the corner, one above, and one at the tip.
         steps = 26 if level == 0 else 9
         for (cy, cz), size, start, turns in (((-0.155, 0.56), 0.155, 0.5, -1.55), ((-0.20, 0.875), 0.105, 1.5, 1.35), ((-1.07, 0.815), 0.055, 1.5, -1.3)):
             s = np.linspace(0, 1, steps)
             angle, reach = np.pi * (start + 2 * turns * s), size * (1 - 0.78 * s)
-            out.append(self.body(tube(np.column_stack([0 * s, cy + reach * np.cos(angle), cz + reach * np.sin(angle)]), 0.011, 5 if level == 0 else 3), self.steel, iron, 0.85))
+            out.append(self.body(tube(np.column_stack([0 * s, cy + reach * np.cos(angle), cz + reach * np.sin(angle)]), 0.011, 5 if level == 0 else 3), self.iron, iron, 0.85))
         return together(out)
 
     def lamp(self, level):
@@ -958,7 +960,7 @@ class Fronts(Solids):
         iron, sides = self.k.colour("iron", 1.3), (12, 7, 5)[level]
         q = np.linspace(0, np.pi, (12, 6, 4)[level])
         path = np.concatenate([[(0, -0.36, 0)], np.column_stack([0 * q, -0.52 + 0.16 * np.cos(q), 0.20 + 0.16 * np.sin(q)])])
-        out = [self.body(tube(path, 0.012, (6, 4, 3)[level]), self.steel, iron, 0.9)]
+        out = [self.body(tube(path, 0.012, (6, 4, 3)[level]), self.iron, iron, 0.9)]
         end = path[-1]
         bell = placed(turned([(0.115, -0.13), (0.10, -0.09), (0.045, -0.03), (0.025, 0.02)], sides), end)
         out.append(self.body(bell, self.steel, self.k.colour("door_green", 1.4), 0.9))
@@ -988,11 +990,11 @@ class Fronts(Solids):
         sides = (20, 10, 7)[level]
         oak = tuple(1.5 * c for c in self.k.colour("varnish"))
         line = [(0.27, 0), (0.33, 0.25), (0.345, 0.46), (0.33, 0.68), (0.27, 0.93)] if level < 2 else [(0.28, 0), (0.345, 0.46), (0.28, 0.93)]
-        out = [self.body(turned(line, sides), self.wood_, oak, 0.7)]
+        out = [self.body(turned(line, sides), self.oak, oak, 0.7)]
         if level < 2:
             for r, z in ((0.292, 0.09), (0.332, 0.26), (0.332, 0.65), (0.292, 0.83)):
                 out.append(self.body(turned([(r, z - 0.022), (r + 0.004, z + 0.022)], sides), self.steel, self.k.colour("steel_painted", 0.35), 0.75))
-            out.append(self.body(placed(turned([(0.36, 0), (0.36, 0.03)], sides), (0, 0, 0.93)), self.wood_, oak, 0.9))
+            out.append(self.body(placed(turned([(0.36, 0), (0.36, 0.03)], sides), (0, 0, 0.93)), self.oak, oak, 0.9))
         return together(out)
 
 
@@ -1002,6 +1004,7 @@ def make(k):
     shapes = {}
     for shop in SHOPS:
         shapes[f"bay_{shop}"], shapes[f"name_{shop}"], shapes[f"sign_{shop}"] = levels(f.bay, shop), levels(f.name, shop), levels(f.sign, shop)
+        shapes[f"bay_{shop}_mirrored"] = levels(f.bay, shop, True)
     for paint in PAINTS:
         shapes[f"door_{paint}"] = levels(f.door, paint)
         for wide in (30, 60, 90):

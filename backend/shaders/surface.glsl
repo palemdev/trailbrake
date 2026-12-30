@@ -229,7 +229,9 @@ void main() {
         if (is_pane) {
             look = Look(scan_of(sheet).rough, 0.0, 1.0, 0.0);
         } else if (is_scanned) {
-            lay_scan(sheet, place, at, to_right, to_below, facet, pixel, clamp(colour.a, 0.0, 1.0), own, normal, look);
+            // See EAVES in game/scenery/src/all/facade.rs.
+            float eaves = on_sheet.y < -500.0 ? max(-1000.0 - on_sheet.y, 0.0) : -1.0;
+            lay_scan(sheet, place, at, to_right, to_below, facet, pixel, clamp(colour.a, 0.0, 1.0), eaves, own, normal, look);
         } else
 #else
         const bool is_scanned = false;

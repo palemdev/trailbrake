@@ -37,7 +37,9 @@ SHOPS = {
 }
 # Two colours of each cloth, as they are after years in the sun, and how wide its stripes are.
 CLOTHS = {"blue": ((0.46, 0.45, 0.41), (0.105, 0.155, 0.230), 0.15), "green": ((0.46, 0.44, 0.38), (0.110, 0.180, 0.135), 0.15),
-          "red": ((0.45, 0.42, 0.36), (0.235, 0.085, 0.070), 0.20), "sand": ((0.40, 0.35, 0.26), (0.37, 0.32, 0.235), 0.60)}
+          "red": ((0.45, 0.42, 0.36), (0.235, 0.085, 0.070), 0.20), "sand": ((0.40, 0.35, 0.26), (0.37, 0.32, 0.235), 0.60),
+          # Without stripes, for shops behind braking boards, which are white.
+          "dark": ((0.075, 0.095, 0.080), (0.070, 0.090, 0.075), 0.60)}
 
 # Where things are on the two sheets, in pixels: left, top, wide, high.
 CELL = SIDE // 3
@@ -46,6 +48,9 @@ NAMES = {name: (i % 2 * 512, i // 2 * 92, 512, 88) for i, name in enumerate(SHOP
 STRIPES = {name: (i % 2 * 512, 372 + i // 2 * 148, 512, 144) for i, name in enumerate(CLOTHS)}
 MOTIFS = {name: (i * 128, 672, 128, 128) for i, name in enumerate(SHOPS)}
 MENU = (0, 804, 132, 220)
+STRIPES["dark"] = (512, 804, 512, 144)
+# The windows' pictures are behind glass, which mirrors the sky.
+GLASS_SHEETS = (0,)
 
 
 # ---- Bodies as places and faces, for the pictures and for near by
@@ -265,12 +270,8 @@ class Window(Studio):
         self.lamp((0, -2.2, 1.6), (2.6, 1.8), 52, (0.92, 0.97, 1.0), down=False)
         seen = self.draw(2 * GLASS, HIGH, (CELL, CELL), away=4.5)[..., :3]
         # Stronger colours, since one sees it from a car.
-        # A little of the sky and the street lies on the glass, more at its top.
         light = seen.mean(-1, keepdims=True)
         seen = np.clip(light + 1.15 * (seen - light), 0, None) ** 1.12 * 1.28
-        y, x = np.mgrid[0:CELL, 0:CELL] / CELL
-        sheen = 0.006 + 0.016 * np.clip(1 - 2.2 * y, 0, 1) + 0.016 * (np.abs((x + 0.55 * y) % 0.9 - 0.42) < 0.10)
-        seen = seen * (1 - sheen[..., None]) + sheen[..., None] * np.array([0.75, 0.85, 1.0])
         return coded(np.clip(seen, 0, 1))
 
 
@@ -728,7 +729,7 @@ class Fronts(Solids):
             globals()[name](window)
             pictures[y : y + high, x : x + wide] = window.finish()
             self.things[name] = window.goods
-        self.panes, self.prints = k.add_sheet(pictures), second_sheet(k)
+        self.panes, self.prints = k.add_sheet(pictures, np.full((SIDE, SIDE, 1), 0.75)), second_sheet(k)
 
     def picture(self, corners, sheet, cell, colour=1.0, sees=0.95, part=(0, 0, 1, 1)):
         """Four corners, counterclockwise from the lower left, with `part` of a cell of a sheet: from its left and its top."""

@@ -7,6 +7,9 @@ STANDS_IN = {"shops/*": "shops"}
 # Which paint a shop's wood has, as in the kit, and which cloth goes with it.
 SHOPS = {"bakery": ("oak", "red"), "books": ("green", "green"), "pub": ("red", "sand"), "chandlery": ("blue", "blue"),
          "cheese": ("red", "red"), "tea": ("green", "sand"), "clocks": ("oak", "green"), "flowers": ("blue", "blue")}
+# From the first to the last braking board of a corner, in m along the track, and the side they stand on, 1 for the left. A driver sees
+# the shops up to so many m further on behind them.
+BOARDS, BEHIND = ((24, 126, 1), (528, 627, -1), (732, 831, 1), (1308, 1410, 1), (1558, 1659, -1), (2073, 2172, 1)), 60
 # Half a window with its posts, half the name, and how much larger all is on the blocks of about 1900.
 HALF, NAME, LARGER = 1.05, 1.3, 1.2
 
@@ -19,6 +22,8 @@ class House:
         self.right = np.array([np.cos(front.turn), np.sin(front.turn)])
         self.out = np.array([np.sin(front.turn), -np.cos(front.turn)])
         self.bright = land.rng.uniform(0.92, 1.05)
+        _, d, is_left = land.past_walls(foot[None, :2])
+        self.behind_board = any(first - 10 < d[0] < last + BEHIND and side == (1 if is_left[0] else -1) for first, last, side in BOARDS)
 
     def across(self, thing):
         return float((thing.foot[:2] - self.foot[:2]) @ self.right)
@@ -35,7 +40,7 @@ class House:
 
     def awning(self, thing, cloth, top):
         """As many pieces as fit best, with their upper edge at `top`."""
-        wide = thing["size"][0]
+        wide, cloth = thing["size"][0], "dark" if self.behind_board else cloth
         count = min(range(1, 7), key=lambda n: abs(np.log(wide / n / 2.4)))
         size = float(np.clip(wide / count / 2.4, 0.8, 1.35))
         for i in range(count):

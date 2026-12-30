@@ -4,7 +4,7 @@ lime_a to _c, plane_a to _c     street trees, some 13 and 14 m high, with a clea
 hedge_low, hedge_high           2 m of it along x, 1.10 and 1.35 m high, 0.8 m deep, its middle at y = 0.
 shrub_a to _c, bloom_*          round ones, about 1 m high, and in flower        bed_*   2 m of flowers along x, 0.9 m deep
 rose                            on a wall that is at y = 0, which looks to -y; 2 m wide, up to 3.2 m high
-box_92_*, box_200_*        window boxes so many cm wide, on a wall at y = 0.25. The window's sill is at z = 0.16, and the box hangs below
+box_92_*, box_200_*        window boxes so many cm wide, on a wall at y = 0, the long ones on a rail at y = 0.25. The window's sill is at z = 0.16, and the box hangs below
 railing, picket                 2.2 m of iron on a low wall, and 2.4 m of white wood, along x        pier_stone, pier_white  posts
 grate                           1.7 m wide, of iron, round a trunk
 
@@ -640,8 +640,8 @@ class Green(Solids):
         c, t = together(out)
         c[:, 1] = np.minimum(c[:, 1], 0.0)
         c[:, 0] = np.clip(c[:, 0], -half - 0.08, half + 0.08)
-        # Its place is the foot of the track's own box: 25 cm before the wall, and 16 cm below the sill.
-        c[:, 1:3] += (0.25, 0.16)
+        # Its place is that of the track's own box: 16 cm below the top of the sill, on the wall, or at a balcony 25 cm before the rail.
+        c[:, 1:3] += (0.25 if wide > 1.5 else 0.0, 0.16)
         return c, t
 
     # ---- Iron, wood and stone

@@ -9,6 +9,7 @@ STANDS_IN = {f"green/{word}*": "gardens" for word in ("hedge", "railing", "picke
 HAS_WINDOWS = Path(__file__).with_name("windows.py").exists()
 if HAS_WINDOWS:
     STANDS_IN["green/box_*"] = "windows"
+FLAT_ON_WALLS = ("green/box_92_*", "green/rose")  # nobody sees them from behind, and they need no shadow
 # The three colours of flowers that the track has.
 DYES = {"red": (0.55, 0.035, 0.040), "pink": (0.62, 0.20, 0.28), "yellow": (0.66, 0.42, 0.05)}
 

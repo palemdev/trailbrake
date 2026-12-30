@@ -10,8 +10,10 @@ SHOPS = {"bakery": ("oak", "red"), "books": ("green", "green"), "pub": ("red", "
 # From the first to the last braking board of a corner, in m along the track, and the side they stand on, 1 for the left. A driver sees
 # the shops up to so many m further on behind them.
 BOARDS, BEHIND = ((24, 126, 1), (528, 627, -1), (732, 831, 1), (1308, 1410, 1), (1558, 1659, -1), (2073, 2172, 1)), 60
-# Half a window with its posts, half the name, and how much larger all is on the blocks of about 1900.
-HALF, NAME, LARGER = 1.05, 1.3, 1.2
+# As in the kit: how wide a window or a door is with its wings, how close the middles of two may come, and how wide a gap a pier fills.
+WIDE, CLOSE, GAP = 2.6, 2.2, 0.55
+# How much larger all is on the blocks of about 1900, at most.
+LARGER = 1.2
 
 
 class House:
@@ -32,12 +34,6 @@ class House:
         xy = self.foot[:2] + self.right * x + self.out * out
         self.rows.append([self.land.kind("shops/" + name), *xy, self.foot[2] + up, self.turn + np.radians(turn), size, self.bright, 0])
 
-    def filled(self, paint, middle, wide, size=1.0):
-        """A pier that covers so much, and reaches no more than a post behind the windows beside it."""
-        if wide > 0.02:
-            fits = [cm for cm in (30, 60, 90) if cm / 100 * size <= wide + 0.31 * size]
-            self.put(f"pier_{paint}_{max(fits)}", middle, size=size)
-
     def awning(self, thing, cloth, top):
         """As many pieces as fit best, with their upper edge at `top`."""
         wide, cloth = thing["size"][0], "dark" if self.behind_board else cloth
@@ -47,35 +43,40 @@ class House:
             self.put(f"awning_{cloth}", self.across(thing) + (i - (count - 1) / 2) * 2.4 * size, top - 3.04 * size, size)
 
 
+def fitted(wide, count):
+    """How many windows and doors fill a front, their size, and how wide the gap for a pier is: as near as possible to the old number
+    and to the size 1."""
+    found = []
+    for n in {max(count - 1, 2), max(count, 2), count + 1}:
+        for least, most, cost in ((WIDE + (n - 1) * CLOSE, n * WIDE, 0.0), (n * WIDE + 0.1, n * WIDE + GAP, 0.03)):
+            size = float(np.clip(1, wide / most, wide / least))
+            found.append((abs(np.log(size)) + cost + 0.04 * abs(n - count), n, size, max(wide / size - n * WIDE, 0)))
+    return min(found)[1:]
+
+
 def town(house, parts, shop):
     """One shop along the whole front."""
     paint, cloth = SHOPS[shop]
     front = parts[parts.kind == "front"][0]
-    half = front["size"][0] / 2
-    panes = sorted(house.across(one) for one in parts[parts.kind == "pane"])
-    slots = sorted([(x, f"bay_{shop}" + "_mirrored" * (i % 2)) for i, x in enumerate(panes)] + [(house.across(one), f"door_{paint}") for one in parts[parts.kind == "door"]])
-    for x, name in slots:
-        house.put(name, x)
-    for (a, _), (b, _) in zip(slots, slots[1:]):
-        house.filled(paint, (a + b) / 2, b - a - 2 * HALF)
-    for side, x in ((-1, slots[0][0]), (1, slots[-1][0])):
-        room = half - (side * x + HALF)
-        if room > 0.02:
-            house.put(f"pier_{paint}_30", side * (half - 0.15))
-    # From both ends, and on the widest a third one behind the name.
-    head, long = ("head", 3.0) if half < 2.95 else ("headlong", 5.4)
-    house.put(f"{head}_{paint}", -half)
-    house.put(f"{head}_{paint}", half - long)
-    if half > long:
-        house.put(f"head_{paint}", -1.5)
+    wide = front["size"][0]
+    old = sorted((house.across(one), one.kind) for one in parts if one.kind in ("pane", "door"))
+    count, size, gap = fitted(wide, len(old))
+    # The door stays as far along as it was.
+    door = next((round(i / max(len(old) - 1, 1) * (count - 1)) for i, (_, kind) in enumerate(old) if kind == "door"), None)
+    step, half = WIDE * size if gap else (wide - WIDE * size) / (count - 1), wide / 2
+    split, windows, at = count // 2, 0, []
+    for i in range(count):
+        at.append(-half + WIDE * size / 2 + i * step + (gap * size if gap and i >= split else 0))
+        house.put(f"door_{paint}" if i == door else f"bay_{shop}" + "_mirrored" * (windows % 2), at[-1], size=size)
+        windows += i != door
+    if gap:
+        house.put(f"pier_{paint}", (at[split - 1] + at[split]) / 2, size=size)
     awnings = parts[parts.kind == "awning"]
     if len(awnings):
-        house.awning(awnings[0], cloth, 3.04)
+        house.awning(awnings[0], cloth, 3.04 * size)
     else:
-        house.put(f"name_{shop}", 0)
-        for x in (-0.75, 0.75):
-            house.put("lamp", x, 3.14)
-    door = next((x for x, name in slots if name.startswith("door")), 0)
+        house.put(f"name_{shop}", 0, size=size)
+    door = 0 if door is None else at[door]
     beside = -1.35 if door > 0 else 1.35
     if shop in ("pub", "bakery"):
         house.put("menu", door + beside, out=1.15, turn=house.land.rng.uniform(-25, 25))
@@ -91,16 +92,10 @@ def block(house, parts, shops):
         shop, x, wide = shops[i // 2 % len(shops)], house.across(front), front["size"][0]
         paint, cloth = SHOPS[shop]
         is_door = i % 2 == 1
-        house.put(f"door_{paint}" if is_door else f"bay_{shop}" + "_mirrored" * (i // 2 % 2), x, size=LARGER)
-        rest = wide / 2 - HALF * LARGER
-        for side in (-1, 1):
-            if rest > 0.02:
-                fits = [cm for cm in (30, 60, 90) if cm / 100 * LARGER <= rest + 0.15 * LARGER]
-                cm = max(fits, default=30)
-                house.put(f"pier_{paint}_{cm}", x + side * (HALF * LARGER + rest - cm / 200 * LARGER), size=LARGER)
-        house.put(f"head_{paint}", x - 1.5 * LARGER, size=LARGER)
+        size = float(np.clip((wide + 0.1) / WIDE, 1.05, LARGER))
+        house.put(f"door_{paint}" if is_door else f"bay_{shop}" + "_mirrored" * (i // 2 % 2), x, size=size)
         if not is_door:
-            house.put(f"name_{shop}", x, size=LARGER)
+            house.put(f"name_{shop}", x, size=size)
         for one in parts[parts.kind == "awning"]:
             if abs(house.across(one) - x) < 0.5:
                 house.awning(one, cloth, 3.10)

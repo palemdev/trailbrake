@@ -389,13 +389,14 @@ class Rock(Solids):
                 y = np.array([np.interp(one, z_land, b) for one in z]) - 0.72
                 lines.append(np.column_stack([np.full(steps, x), np.maximum(y, 0.30), z + 0.36]))
             p = np.array(lines)
+            # Counted from the foot at each corner, so that the meshes go on from strip to strip.
+            far = np.cumsum(np.linalg.norm(np.diff(p[:, ::-1], axis=1, prepend=p[:, -1:]), axis=2), axis=1)[:, ::-1]
             parts = []
             for i in range(columns - 1):
                 q = p[i : i + 2].transpose(1, 0, 2).reshape(-1, 3)
-                far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p[i], axis=0), axis=1))]
                 # All of its width is half of the sheet.
                 u = np.array([i, i + 1]) / (columns - 1) / 2
-                uv = np.column_stack([np.tile(np.clip(u, 0.001, 0.499), steps), np.repeat(far / 4.4, 2)])
+                uv = np.column_stack([np.tile(np.clip(u, 0.001, 0.499), steps), far[i : i + 2].T.ravel() / 4.4])
                 t = [f for r in range(steps - 1) for f in ((2 * r, 2 * r + 2, 2 * r + 3), (2 * r, 2 * r + 3, 2 * r + 1))]
                 parts.append(shape(q, uv, unit(np.array((0, -0.8, 0.6))), 0.85, 1.0, self.thin, 1, t))
             steel = self.k.colour("galvanised", 0.75)

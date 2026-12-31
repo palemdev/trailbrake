@@ -236,5 +236,6 @@ body{margin:0}
 .tb .systems-to-get section{padding:0}
 .tb .systems-to-get:has(.mine) section:not(.mine,.questions){display:none}
 .tb .questions p{margin-top:12px}
-@container (min-width:940px){.tb .systems-to-get{grid-template-columns:repeat(3,1fr)}.tb .systems-to-get:has(.mine){grid-template-columns:1fr 1fr}.tb .systems-to-get:not(:has(.mine)) .questions{grid-column:1/-1}}
+.tb .systems-to-get .mine~.questions{border-top:1px solid var(--line);padding-top:40px}
+@container (min-width:940px){.tb .systems-to-get{grid-template-columns:repeat(3,1fr)}.tb .systems-to-get:has(.mine){grid-template-columns:1fr 1fr}.tb .systems-to-get .mine~.questions{border-top:0;border-left:1px solid var(--line);padding:0 0 0 56px}.tb .systems-to-get:not(:has(.mine)) .questions{grid-column:1/-1}}
 @media (hover:none) and (pointer:coarse){.tb .get .phone{display:block}.tb .systems-to-get .questions{order:-3}}

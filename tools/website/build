@@ -344,7 +344,7 @@ def main():
             drive = drive.replace("{demo:%s}" % kind, file["name"]).replace("{demo:%s:bytes}" % kind, str(file["bytes"]))
         bodies["drive"] = drive
     else:
-        for name in ("index", "start", "download"):
+        for name in ("index", "start"):
             bodies[name] = re.sub(r"<!--demo-->.*?<!--/demo-->", "", bodies[name], flags=re.S)
     bodies["index"] = re.sub(r"\{map:([a-z]+)\}", lambda found: track_map(site["release"], found[1]), bodies["index"])
     for name, body in bodies.items():

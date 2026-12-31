@@ -1,0 +1,89 @@
+#!/bin/bash
+# Puts the game's downloads, as they are on itch.io, on GitHub too. The website's buttons lead there, since a link to
+# itch.io can't start a download.
+#
+#   tools/release/github --build VERSION [SYSTEM...]      only makes target/release/github/Trailbrake-SYSTEM.zip
+#   tools/release/github --approved VERSION [SYSTEM...]   the same, and publishes them. It needs the owner's go-ahead for that release.
+#
+# VERSION is that on itch.io, such as "2026-12-30 ea2877f0", and a SYSTEM is windows, mac or linux, all three if left out.
+# tools/publish runs it after its uploads. The files come from itch.io, so both places have the same, and a release from
+# the Linux PC still has the last game for macOS: the website's links lead to the newest release, and each needs its file.
+# If the release is there already, it gets only the named files anew. It takes about a minute, and then the upload of 850 MB.
+set -euo pipefail
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
+page=strikeside/trailbrake
+repository=palemdev/trailbrake
+place=$PWD/target/release/github
+
+stop() { echo "github: $*" >&2; exit 1; }
+usage() { sed -n '2,12s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[ $# -ge 2 ] || usage
+case $1 in --build | --approved) ;; *) usage ;; esac
+what=$1 version=$2
+shift 2
+systems=("$@")
+[ $# -gt 0 ] || systems=(windows mac linux)
+for system in "${systems[@]}"; do
+    case $system in windows | mac | linux) ;; *) usage ;; esac
+done
+[[ $version =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9a-f]{7,40}$ ]] || stop "$version isn't a version"
+commit=$(git rev-parse --verify -q "${version#* }^{commit}") || stop "there is no commit ${version#* } here"
+tag=alpha-${version/ /-}
+
+# itch.io works on an upload for a while before others get it. A game for macOS may be older than the others.
+ready() {
+    butler status "$page" --json | python3 -c '
+import json, sys
+version, *systems = sys.argv[1:]
+for line in sys.stdin:
+    told = json.loads(line)
+    if told.get("type") == "result":
+        heads = {channel["name"]: channel["head"] for channel in told["value"]["channels"]}
+        sys.exit(not all(heads[f"{name}-alpha"]["state"] == "completed" and (name == "mac" or heads[f"{name}-alpha"]["userVersion"] == version)
+                         for name in systems))
+sys.exit(1)' "$version" "${systems[@]}"
+}
+for _ in {1..60}; do
+    ! ready || break
+    sleep 5
+done
+ready || stop "itch.io doesn't have $version ready"
+
+pack() { # SYSTEM
+    local folder=$place/$1
+    mkdir -p "$folder"
+    butler fetch "$page:$1-alpha" "$folder/Trailbrake" > "$folder/log.txt" 2>&1 || { tail -n 5 "$folder/log.txt" >&2; return 1; }
+    # Links stay links, and what may run still may: the signature for macOS needs both.
+    (cd "$folder" && zip -qry "../Trailbrake-$1.zip" Trailbrake -x Trailbrake/.itch.toml)
+}
+rm -rf "$place"
+mkdir -p "$place"
+jobs=()
+for system in "${systems[@]}"; do pack "$system" & jobs+=($!); done
+for job in "${jobs[@]}"; do wait "$job" || stop "a download couldn't be made"; done
+files=()
+for system in "${systems[@]}"; do
+    files+=("$place/Trailbrake-$system.zip")
+    is=$(head -n 1 "$place/$system/Trailbrake/README.txt" | tr -d '\r')
+    [ "$system" = mac ] || [ "$is" = "Trailbrake, alpha $version" ] || stop "the game for $system is \"$is\""
+    echo "github: $system has \"$is\""
+done
+ls -lh "${files[@]}"
+[ "$what" = --approved ] || exit 0
+
+if gh release view "$tag" -R "$repository" > /dev/null 2>&1; then
+    gh release upload "$tag" -R "$repository" --clobber "${files[@]}"
+else
+    [ ${#files[@]} = 3 ] || stop "$tag isn't on GitHub yet, so it needs all three systems"
+    # It becomes public only once all files are there.
+    { git show "$commit:docs/NEWS.md" | awk '/^## /{n++} n==1' | tail -n +2
+      echo
+      echo "How to start it: https://trailbrake.gg/download.html"; } |
+        gh release create "$tag" -R "$repository" --target "$commit" --title "Trailbrake, alpha $version" --notes-file - --latest "${files[@]}"
+fi
+for system in "${systems[@]}"; do
+    link=https://github.com/$repository/releases/latest/download/Trailbrake-$system.zip
+    size=$(curl -sfIL --retry 5 --retry-all-errors --max-time 20 "$link" | tr -d '\r' | awk 'tolower($1) == "content-length:" {size = $2} END {print size}')
+    [ "$size" = "$(($(wc -c < "$place/Trailbrake-$system.zip")))" ] || stop "$link doesn't lead to the new file"
+done
+echo "github: the website's links lead to $version"

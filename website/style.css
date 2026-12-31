@@ -101,7 +101,7 @@ body{margin:0}
 .tb .logo{font:400 1.2em/1 "Trailbrake Logos";margin-right:.5em}
 .tb .systems{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:18px;font-weight:700}
 .tb .hero .systems{font-size:17px}
-.tb .systems span{display:inline-flex;align-items:center}
+.tb .systems>*{display:inline-flex;align-items:center}
 .tb .btn:has(.logo),.tb .follow a{display:inline-flex;align-items:center}
 .tb .follow{gap:10px}
 .tb .follow a{text-decoration:none;border:1.5px solid rgba(255,255,255,.35);border-radius:5px;padding:9px 14px}
@@ -223,3 +223,18 @@ body{margin:0}
 .tb .begin .lap .btn{position:absolute;left:16px;bottom:16px}
 .tb .begin .phone{display:none}
 @media (hover:none) and (pointer:coarse){.tb .begin .lap{display:none!important}.tb .begin .phone{display:block;font-size:17px;margin-top:0}.tb .begin .btn.two{order:-1}}
+
+/* The page with the downloads. The visitor's own system stands first, beside Discord. */
+.tb .get>.wrap{padding-top:44px;padding-bottom:72px}
+.tb .get .lead{margin-top:14px}
+.tb .get h2{font-size:27px;margin:0;max-width:none}
+.tb .get .phone{display:none;font-weight:700}
+.tb .get ol{padding-left:22px;margin:18px 0 0}
+.tb .get li{margin:9px 0}
+.tb .systems-to-get{display:grid;gap:44px 56px;margin-top:40px}
+.tb .systems-to-get section{padding:0}
+.tb .systems-to-get .mine{order:-2}
+.tb .meanwhile p{margin-top:12px}
+.tb .mine~.meanwhile{order:-1}
+@container (min-width:940px){.tb .systems-to-get{grid-template-columns:repeat(3,1fr)}.tb .systems-to-get:has(.mine){grid-template-columns:1fr 1fr}.tb .systems-to-get:not(:has(.mine)) .meanwhile{grid-column:1/-1}}
+@media (hover:none) and (pointer:coarse){.tb .get .phone{display:block}.tb .get .btn.lap{display:none}.tb .systems-to-get .meanwhile{order:-3}}

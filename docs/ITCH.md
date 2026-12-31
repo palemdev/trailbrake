@@ -42,7 +42,7 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
    tools/publish --approved COMMIT
    ```
 
-It runs `ci.sh`, unless that has passed already, builds the downloads of the game and of the server, uploads them, and posts the section to Discord. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if strangers can't download from the page. `tools/publish --local` only makes the zip files in `target/release`.
+It runs `ci.sh`, unless that has passed already, builds the downloads of the game and of the server, uploads them, puts the game's downloads on GitHub too, and posts the section to Discord. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if strangers can't download from the page. `tools/publish --local` only makes the zip files in `target/release`.
 
 **`ci.sh` is skipped** only if all of this holds, and `tools/publish` says in one line that it skips it, or why it runs:
 
@@ -71,6 +71,12 @@ The server goes out with every game, as `server-windows-alpha` and `server-linux
 People with the itch app get the update by themselves. The others download it again.
 
 The check that the page is public looks for the download buttons that itch.io shows to strangers. If itch.io changes them, the script stops before it uploads anything.
+
+## GitHub, for the website's buttons
+
+A link can't start a download from itch.io, and its page has the downloads far below the text. So the buttons of trailbrake.gg lead to GitHub's releases, as the owner decided on 2026-12-31. `tools/release/github` takes the three games from itch.io, so that both places have the same files, and makes a release of them. `tools/publish` runs it. If only that fails, the release is out all the same, but **the website still offers the version before**, whose players can't join servers of the new one: run the command that `tools/publish` names.
+
+GitHub counts the downloads of each file: `gh api repos/palemdev/trailbrake/releases/latest --jq '.assets[] | {name, download_count}'`. The server's downloads are only on itch.io.
 
 ## Discord
 

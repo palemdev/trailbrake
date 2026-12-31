@@ -12,8 +12,9 @@
 #                                     version, so its players can join the same servers. It stops if the game has changed.
 #   tools/publish --local             only makes target/release/Trailbrake{,Server}-{windows,linux}.zip, and contacts nobody
 #
-# It uploads what is on GitHub's main, and nothing if strangers can't download from the page. Then it posts the newest section of
-# docs/NEWS.md to Discord. It runs ci.sh first, unless tools/ci_passed knows that this has passed it. docs/ITCH.md has the details.
+# It uploads what is on GitHub's main, and nothing if strangers can't download from the page. Then it puts the same games on
+# GitHub for the website's buttons, and posts the newest section of docs/NEWS.md to Discord. It runs ci.sh
+# first, unless tools/ci_passed knows that this has passed it. docs/ITCH.md has the details.
 set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
 page=strikeside/trailbrake
@@ -69,6 +70,12 @@ push_mac() {
     butler push --no-fix-permissions "$mac" "$page:mac-alpha" --userversion "${version#alpha }"
 }
 
+# For the website's buttons. The release is out on itch.io by then, so this is no reason to stop.
+on_github() { # [SYSTEM...]
+    tools/release/github --approved "${version#alpha }" "$@" ||
+        echo "publish: THE WEBSITE STILL OFFERS THE VERSION BEFORE: tools/release/github --approved '${version#alpha }' $*" >&2
+}
+
 live_version() {
     butler status "$page:windows-alpha" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9a-f]{7,40}'
 }
@@ -100,6 +107,7 @@ publish_mac_only() { # COMMIT
     [ "alpha $(live_version)" = "$version" ] || stop "another release went out meanwhile"
     push_mac
     butler status "$page"
+    on_github mac
 }
 
 publish_from_mac() {
@@ -120,6 +128,7 @@ publish_from_mac() {
     # After the servers, so that a failure here leaves nobody without one.
     push_mac
     butler status "$page"
+    on_github
     tools/release/announce "${version#alpha }" ||
         echo "publish: the release is out, but Discord doesn't know: tools/release/announce '${version#alpha }'" >&2
 }
@@ -154,7 +163,7 @@ main() {
         0) ;;
         1--local) local_only=1 ;;
         2--approved) approved=$2 ;;
-        *) sed -n '2,17s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+        *) sed -n '2,18s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
     esac
     if [ -z "$local_only" ]; then
         [ -n "$approved" ] || [ -t 0 ] || stop "it needs the owner to confirm, or --approved COMMIT"
@@ -215,6 +224,7 @@ main() {
     butler push target/release/linux/Trailbrake "$page:linux-alpha" --userversion "${version#alpha }"
     push_servers
     butler status "$page"
+    on_github
     # The release is out by now, so this is no reason to fail.
     tools/release/announce "${version#alpha }" ||
         echo "publish: the release is out, but Discord doesn't know: tools/release/announce '${version#alpha }'" >&2

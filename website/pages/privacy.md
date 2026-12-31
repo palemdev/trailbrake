@@ -10,7 +10,7 @@
 
 **On a multiplayer server,** the server gets your name, your internet address and how you drive. The other players see your name and your car. Nothing of that is encrypted on the way. Whoever runs the server is responsible for it, and anybody can run one.
 
-**Behind the links are others.** The download is on itch.io, the code on GitHub, and we are on Discord, YouTube, X, TikTok, Instagram and Bluesky. Their own rules hold there.
+**Behind the links are others.** The game's download and its code are on GitHub, the server's download is on itch.io, and we are on Discord, YouTube, X, TikTok, Instagram and Bluesky. Their own rules hold there.
 
 **If you write to us,** we use your address to answer you, and for nothing else.
 

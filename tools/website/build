@@ -41,6 +41,7 @@ TITLES = {
               "A high-quality racing sim, free and open source, with an engine and physics of its own. For Windows, Mac and Linux."),
     "drive": ("Drive Trailbrake in your browser", "A lap in the real game, without a download: one car, one track, and a ghost to chase."),
     "start": ("Drive Trailbrake now, for free", "A free and open-source racing sim. Drive a lap in your browser, or download it."),
+    "download": ("Download Trailbrake", "Trailbrake for Windows, Mac and Linux, free and without an account."),
     "news": ("What is new in Trailbrake", "What each new version of Trailbrake brings."),
     "server": ("Run a Trailbrake server", "How to run your own Trailbrake server for up to twelve people."),
     "made": ("How Trailbrake is made, with AI", "Who does what, and how we know that it works."),
@@ -193,14 +194,14 @@ def for_search(links):
         {"@type": ["VideoGame", "SoftwareApplication"], "name": "Trailbrake", "url": ADDRESS, "description": TITLES["index"][1],
          "image": f"{ADDRESS}hero.jpg", "genre": "Racing simulation", "applicationCategory": "GameApplication",
          "operatingSystem": "Windows, macOS, Linux", "offers": {"@type": "Offer", "price": 0, "priceCurrency": "USD"},
-         "sameAs": [link for key, link in links.items() if link and key != "discord"]},
+         "sameAs": [link for key, link in links.items() if link and key not in ("discord", "discordads", "files")]},
     ]}
     return f'<script type="application/ld+json">{json.dumps(facts)}</script>\n'
 
 
 def page(name, body, facts=""):
     title, about = TITLES[name]
-    if name not in ("index", "drive", "start"):
+    if name not in ("index", "drive", "start", "download"):
         body = f"""<div class="top solid"><div class="wrap"><a href="./"><img src="logo.png" alt=""><b>Trailbrake</b></a>
  <nav><a href="./#scratch">The game</a><a href="news.html">News</a><a href="./#join">Download</a></nav></div></div>
 <main id="content"><article class="wrap">
@@ -267,6 +268,7 @@ def check(folder):
             if to.startswith(("https://", "mailto:")):
                 continue
             file, _, part = to.partition("#")
+            file = file.partition("?")[0]
             file = {"": name, "./": "index.html"}.get(file, file)
             if file.endswith((".txt", ".mp4")) and (folder / file).is_file():
                 continue
@@ -320,13 +322,14 @@ def main():
     latest = "\n".join(f"    <li>{words(section.splitlines()[0])}</li>" for section in sections[:3])
     # The page says where the folder is, and leaves out the Mac, for which there is no download of the server.
     server = released(site["release"], "docs/SERVER.md")
-    server, folders = re.subn(r"^1\. Unpack the whole folder\.$", "1. Get the server for Windows or Linux from [itch.io]({download}), and unpack the whole folder.", server, flags=re.M)
+    server, folders = re.subn(r"^1\. Unpack the whole folder\.$", "1. Get the server for Windows or Linux from [itch.io]({itch}), and unpack the whole folder.", server, flags=re.M)
     server, macs = re.subn(r"^ *- \*\*macOS:\*\* .*\n", "", server, flags=re.M)
     if (folders, macs) != (1, 1):
         sys.exit("docs/SERVER.md has changed, so look at what the page about servers says")
     bodies = {
         "index": (SITE / "pages/index.html").read_text().replace("{latest}", latest),
         "start": (SITE / "pages/start.html").read_text(),
+        "download": (SITE / "pages/download.html").read_text(),
         "news": markdown("# What is new\n\n" + "".join("## " + section for section in sections)),
         "server": markdown(server),
         "made": markdown((SITE / "pages/made.md").read_text()),
@@ -341,7 +344,7 @@ def main():
             drive = drive.replace("{demo:%s}" % kind, file["name"]).replace("{demo:%s:bytes}" % kind, str(file["bytes"]))
         bodies["drive"] = drive
     else:
-        for name in ("index", "start"):
+        for name in ("index", "start", "download"):
             bodies[name] = re.sub(r"<!--demo-->.*?<!--/demo-->", "", bodies[name], flags=re.S)
     bodies["index"] = re.sub(r"\{map:([a-z]+)\}", lambda found: track_map(site["release"], found[1]), bodies["index"])
     for name, body in bodies.items():
@@ -351,7 +354,7 @@ def main():
     # For search engines: they may read everything, and this is all there is.
     (to / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {ADDRESS}sitemap.xml\n")
     (to / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-                                    + "".join(f"<url><loc>{address(name)}</loc></url>\n" for name in bodies) + "</urlset>\n")
+                                    + "".join(f"<url><loc>{address(name)}</loc></url>\n" for name in bodies if name != "start") + "</urlset>\n")
 
     faults = check(to)
     if faults:

@@ -140,6 +140,16 @@ The domain's public entry shows the owner as "Redacted for privacy".
 
 The A and AAAA records make the server's address public. The records for mail and Bluesky have to stay.
 
+### To be found in Google and Bing
+
+The build writes `robots.txt`, `sitemap.xml` with every page, and on the start page a description of the game for search engines (schema.org). Nothing of it follows visitors.
+
+Once that is online, the owner's accounts tell the search engines of the site:
+
+1. In [Google Search Console](https://search.google.com/search-console), add `trailbrake.gg` as a **domain**. Google shows a TXT record, which goes into the DNS **beside** the others: those for mail and Bluesky stay. It has to stay for good. No file and no tag in the page is needed.
+2. There, submit `https://trailbrake.gg/sitemap.xml`, and ask for the start page to be indexed.
+3. In [Bing Webmaster Tools](https://www.bing.com/webmasters), import the site from Search Console, and look whether the sitemap came along.
+
 ### Later, and not planned
 
 - Best times of all players, a list of servers, a newsletter, other languages, a page for the press.

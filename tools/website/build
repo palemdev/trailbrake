@@ -179,7 +179,23 @@ def letters(source, kept_letters, to, named=True):
     font.unlink()
 
 
-def page(name, body):
+def address(name):
+    return ADDRESS + ("" if name == "index" else f"{name}.html")
+
+
+def for_search(links):
+    """What search engines may read about the site and the game, as schema.org has it. A browser doesn't run it."""
+    facts = {"@context": "https://schema.org", "@graph": [
+        {"@type": "WebSite", "name": "Trailbrake", "url": ADDRESS},
+        {"@type": ["VideoGame", "SoftwareApplication"], "name": "Trailbrake", "url": ADDRESS, "description": TITLES["index"][1],
+         "image": f"{ADDRESS}hero.jpg", "genre": "Racing simulation", "applicationCategory": "GameApplication",
+         "operatingSystem": "Windows, macOS, Linux", "offers": {"@type": "Offer", "price": 0, "priceCurrency": "USD"},
+         "sameAs": [link for key, link in links.items() if link and key != "discord"]},
+    ]}
+    return f'<script type="application/ld+json">{json.dumps(facts)}</script>\n'
+
+
+def page(name, body, facts=""):
     title, about = TITLES[name]
     if name not in ("index", "drive"):
         body = f"""<div class="top solid"><div class="wrap"><a href="./"><img src="logo.png" alt=""><b>Trailbrake</b></a>
@@ -188,7 +204,7 @@ def page(name, body):
 {body}
 </article></main>"""
     links = "".join(f'<a href="{to}">{text}</a>' for to, text in FOOTER)
-    where = ADDRESS + ("" if name == "index" else f"{name}.html")
+    where = address(name)
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -206,7 +222,7 @@ def page(name, body):
 <link rel="icon" href="logo.png">
 <link rel="stylesheet" href="style.css">
 <script {'type="module" src="drive.js"' if name == "drive" else 'src="script.js" defer'}></script>
-</head>
+{facts}</head>
 <body>
 <div class="tb">
 <a class="skip" href="#content">Skip to the content</a>
@@ -326,7 +342,11 @@ def main():
     for name, body in bodies.items():
         for key, link in site["links"].items():
             body = body.replace("{" + key + "}", link or "./#join")
-        (to / f"{name}.html").write_text(page(name, body))
+        (to / f"{name}.html").write_text(page(name, body, for_search(site["links"]) if name == "index" else ""))
+    # For search engines: they may read everything, and this is all there is.
+    (to / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {ADDRESS}sitemap.xml\n")
+    (to / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                                    + "".join(f"<url><loc>{address(name)}</loc></url>\n" for name in bodies) + "</urlset>\n")
 
     faults = check(to)
     if faults:

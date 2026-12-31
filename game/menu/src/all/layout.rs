@@ -48,6 +48,8 @@ const CARD: f64 = 410.0;
 const BESIDE: f64 = 24.0;
 /// Above and below what is on it.
 pub(super) const CARD_PAD: f64 = 14.0;
+/// The width and height of a button with the weight of a banner.
+pub(super) const BANNER: (f64, f64) = (460.0, 148.0);
 /// Text that is still larger than this share of its design is read well in a small window.
 const LEAST_SCALE: f64 = 0.75;
 /// A page that is a bit too long gets smaller, down to this share. A longer one keeps its size, and its list scrolls.
@@ -129,6 +131,8 @@ pub(super) struct Layout {
     pub(super) help_top: Option<f64>,
     pub(super) hints_top: f64,
     pub(super) hints: Vec<Hint>,
+    /// The item that stands beside the page, and where.
+    pub(super) banner: Option<(usize, Grid)>,
 }
 
 /// What is at a place in the window.
@@ -186,6 +190,7 @@ fn largest_scale(window: &Area, width: f64) -> f64 {
 
 pub(super) fn height_of(item: &Item) -> f64 {
     match (&item.kind, item.weight) {
+        (_, Weight::Banner) => 0.0,
         (Kind::Heading(_), _) => HEADING,
         (Kind::Fact(_), _) => FACT,
         (_, Weight::Large) => LARGE_ROW,
@@ -208,8 +213,27 @@ pub(super) fn card_of(window: &Area, page: &Page, top: f64) -> Option<(Grid, f64
     (grid.x >= taken && grid.y >= top).then_some((grid, CARD, height))
 }
 
-/// With what is on the card below the items, if there is no room for the card.
+/// Which item is the page's banner, and where that is in the window. `None` if it has none, or if there is no room for it
+/// beside the page and above the card.
+pub(super) fn banner_of(window: &Area, page: &Page, top: f64) -> Option<(usize, Grid)> {
+    let item = page.items.iter().position(|item| item.weight == Weight::Banner)?;
+    if !matches!(page.place, Place::Side | Place::Wide) {
+        return None;
+    }
+    let scale = largest_scale(window, width_of(page.place));
+    let grid = Grid { x: window.w - scale * (MARGIN + BANNER.0), y: top + scale * MARGIN, scale };
+    let taken = scale * (2.0 * MARGIN + width_of(page.place) + BESIDE);
+    let end = card_of(window, page, top).map_or(window.h, |(card, _, _)| card.y);
+    (grid.x >= taken && grid.y + scale * (BANNER.1 + BESIDE) <= end).then_some((item, grid))
+}
+
+/// With what is on the card below the items, if there is no room for the card, and the same for a banner.
 pub(super) fn folded(mut page: Page, window: &Area, top: f64) -> Page {
+    if banner_of(window, &page, top).is_none() {
+        for item in page.items.iter_mut().filter(|item| item.weight == Weight::Banner) {
+            item.weight = Weight::Large;
+        }
+    }
     if card_of(window, &page, top).is_none() {
         page.items.append(&mut page.card);
     }
@@ -266,6 +290,7 @@ pub(super) fn layout(canvas: &Canvas<'_>, page: &Page, view: &View) -> Layout {
     // A narrow window has no room for the larger distance.
     place.grid = Grid { x: x.min(window.w - w - scale * MARGIN).max(0.0), y: y.max(0.0), scale };
     let item = view.focus.and_then(|focus| page.items.get(focus));
+    place.banner = banner_of(&window, page, top);
     place.hints = hints(canvas, scale, width, page, item, view.device);
     place
 }
@@ -308,6 +333,11 @@ impl Stack {
         // Of the item before that can have the focus, if no heading has come since.
         let mut weight = None;
         for (i, item) in page.items.iter().enumerate() {
+            if item.weight == Weight::Banner {
+                gaps.push(0.0);
+                tops.push(end);
+                continue;
+            }
             if let Kind::Heading(_) = item.kind {
                 weight = None;
             }
@@ -360,6 +390,9 @@ impl Stack {
         let (first, end) = if is_whole { (0, count) } else { self.in_sight(page, view, fixed, room - below) };
         let mut rows = Vec::new();
         for item in (0..fixed).chain(first..end) {
+            if page.items[item].weight == Weight::Banner {
+                continue;
+            }
             let mut lines = Vec::new();
             for (place, its) in &mut self.texts {
                 if *place == item {
@@ -401,6 +434,7 @@ impl Stack {
             help_top,
             hints_top,
             hints: Vec::new(),
+            banner: None,
         }
     }
 
@@ -516,6 +550,13 @@ fn hints(canvas: &Canvas<'_>, scale: f64, width: f64, page: &Page, item: Option<
 impl Layout {
     /// What is at a place in the window's pixels.
     pub(super) fn spot(&self, page: &Page, at: [i32; 2]) -> Option<Spot> {
+        if let Some((item, grid)) = self.banner {
+            let area = grid.area(0.0, 0.0, BANNER.0, BANNER.1);
+            let (x, y) = (at[0] as f64 + 0.5, at[1] as f64 + 0.5);
+            if x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h {
+                return Some(Spot::Item(item, Part::Whole));
+            }
+        }
         // The middle of the pixel.
         let x = divide_or(at[0] as f64 + 0.5 - self.grid.x, self.grid.scale, -1.0);
         let y = divide_or(at[1] as f64 + 0.5 - self.grid.y, self.grid.scale, -1.0);

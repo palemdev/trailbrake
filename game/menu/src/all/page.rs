@@ -66,6 +66,9 @@ pub struct Item {
 /// How much one wants an item. Between two weights, there is a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weight {
+    /// For one button at most, which is news: beside the page at the upper right, with a glow. In a window without room for
+    /// it, it is a large one in the list.
+    Banner,
     /// Only for buttons.
     Large,
     Normal,
@@ -118,6 +121,11 @@ impl Item {
 
     pub fn with_help(self, help: &str) -> Item {
         Item { help: String::from(help), ..self }
+    }
+
+    /// Its state is what a press does, such as "Download".
+    pub fn banner(self) -> Item {
+        Item { weight: Weight::Banner, ..self }
     }
 
     pub fn large(self) -> Item {

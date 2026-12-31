@@ -1,7 +1,7 @@
 //! A page as rectangles.
 
 use super::layout::{
-    bar_left, card_of, column, folded, height_of, layout, word_room, Layout, Row, ARROW, BAR, CARD_PAD, CHIP, GAP, LARGE, LESS, LINE, PAD, REACH, SMALL,
+    bar_left, BANNER, card_of, column, folded, height_of, layout, word_room, Layout, Row, ARROW, BAR, CARD_PAD, CHIP, GAP, LARGE, LESS, LINE, PAD, REACH, SMALL,
     TAB, TEXT, TITLE,
 };
 use super::navigation::Menu;
@@ -20,6 +20,10 @@ const SIGN_ROOM: f64 = 64.0;
 const CARD_TITLE: f64 = 18.0;
 const CARD_EDGE: f64 = 28.0;
 const CARD_COLUMN: f64 = 208.0;
+const BANNER_TITLE: f64 = 24.0;
+/// The glow around a banner: so many panels, each so much larger than the one before.
+const GLOWS: usize = 16;
+const GLOW: f64 = 2.5;
 
 impl Menu {
     /// The page, and what darkens the picture behind it. `size` is the window's, or the middle's of three monitors, and `top`
@@ -69,6 +73,7 @@ impl Menu {
         drawing.help(item);
         drawing.hints();
         drawing.card(&page, top);
+        drawing.banner(&page, focused, self.motion.breath(self.age));
         let (there, way) = self.motion.entrance();
         let way = (drawing.place.grid.scale * way).round() as f32;
         quads.extend(drawing.canvas.into_quads());
@@ -255,7 +260,7 @@ impl Drawing<'_> {
         match &item.kind {
             Kind::Button => {
                 let capital = match item.weight {
-                    Weight::Large => LARGE,
+                    Weight::Large | Weight::Banner => LARGE,
                     Weight::Normal => TEXT,
                     Weight::Quiet => LESS,
                 };
@@ -396,6 +401,26 @@ impl Drawing<'_> {
             }
             top += height;
         }
+    }
+
+    /// News, at the upper right. `breath` is how strongly it glows, from 0 to 1.
+    fn banner(&mut self, page: &Page, focused: Option<usize>, breath: f64) {
+        let Some((place, grid)) = self.place.banner else { return };
+        let (item, (width, height)) = (&page.items[place], BANNER);
+        let has_focus = focused == Some(place);
+        (self.place.grid, self.place.width) = (grid, width);
+        // Each lies over the ones that are larger, so together they are the brightest at the edge.
+        for i in (1..=GLOWS).rev() {
+            let by = GLOW * i as f64;
+            let share = 1.0 - i as f64 / (GLOWS + 1) as f64;
+            self.panel(-by, -by, width + 2.0 * by, height + 2.0 * by, CORNER + by, faded(ORANGE, (0.09 * share * breath) as f32));
+        }
+        self.panel(-2.0, -2.0, width + 4.0, height + 4.0, CORNER + 2.0, if has_focus { CREAM } else { ORANGE });
+        self.panel(0.0, 0.0, width, height, CORNER, DARK);
+        self.write_across(CARD_EDGE, 42.0, Align::Left, BANNER_TITLE, width - 2.0 * CARD_EDGE, &item.label, INK);
+        let (top, high) = (height - 70.0, 48.0);
+        self.panel(CARD_EDGE, top, width - 2.0 * CARD_EDGE, high, 6.0, if has_focus { CREAM } else { ORANGE });
+        self.write_across(0.5 * width, top + 0.5 * high, Align::Centre, CARD_TITLE, width - 3.0 * CARD_EDGE, &item.state, DARK);
     }
 
     /// Which part of a long list is in sight, at its right.

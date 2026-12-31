@@ -9,8 +9,8 @@ printf '%s\n' '#!/bin/sh' "echo \"\$1\" >> '$out/opened'" > "$out/programs/xdg-o
 chmod +x "$out/programs/"*
 printf '%s\n' "2027-01-05 cccccccc windows linux macos" "2026-12-30 aaaaaaaa windows linux macos" > "$out/releases.txt"
 touch "$out/asked" "$out/opened"
-# The button is right above "Drive", which keeps the focus.
-{ taps 3500:key:82 3700:key:40; echo "4500 quit 0 0"; } > "$out/older.hands"
+# The button is at the right of "Drive", which keeps the focus.
+{ taps 3500:key:79 3700:key:40; echo "4500 quit 0 0"; } > "$out/older.hands"
 cp "$out/older.hands" "$out/newest.hands"
 cp "$out/older.hands" "$out/silent.hands"
 cp "$out/older.hands" "$out/tests.hands"

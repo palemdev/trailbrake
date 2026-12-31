@@ -2,7 +2,7 @@
 
 use super::layout::{layout, Layout, Part, Spot, View};
 use super::motion::{Entrance, Motion};
-use super::page::{Answer, Id, Item, Kind, Page};
+use super::page::{Answer, Id, Item, Kind, Page, Weight};
 use canvas::{Area, Canvas, Sheet};
 use math::clamp_finite;
 use tb_types::{Event, PadId, PadKind, Texture, WheelId, WHEEL_HATS};
@@ -170,7 +170,7 @@ pub struct Menu {
     pub(super) dragged: Option<Id>,
     pads: Vec<Pad>,
     /// Seconds since the page opened.
-    age: f64,
+    pub(super) age: f64,
     /// Which cell has the focus, in an item that has some. It stays from row to row.
     pub(super) cell: usize,
     /// The first item in sight.
@@ -637,7 +637,8 @@ impl Menu {
 
     fn is_focus_in_sight(&self, page: &Page) -> bool {
         let Some(focus) = self.focused(page) else { return true };
-        self.seen(page).rows.iter().any(|row| row.item == focus)
+        let seen = self.seen(page);
+        seen.banner.is_some_and(|(item, _)| item == focus) || seen.rows.iter().any(|row| row.item == focus)
     }
 
     fn release(&mut self, from: Origin, page: &Page, answers: &mut Vec<Answer>) {
@@ -696,6 +697,9 @@ impl Menu {
             }
             Press::Left | Press::Right => {
                 self.follows = true;
+                if matches!(item.kind, Kind::Button) {
+                    return self.go_beside(place, press == Press::Right, page);
+                }
                 if let Kind::Cells(cells) = &item.kind {
                     let cell = self.cell.min(cells.len().max(1) - 1);
                     let next = if press == Press::Right { cell + 1 } else { cell.saturating_sub(1) };
@@ -872,6 +876,20 @@ impl Menu {
         // The layout knows where the list ends.
         let by = rows.abs() as usize;
         self.first = if rows > 0.0 { self.first.saturating_add(by) } else { self.first.saturating_sub(by) };
+    }
+
+    /// From a button to the page's banner, which is at the right of all, and back to the first item. True if that is a way.
+    fn go_beside(&mut self, from: usize, is_right: bool, page: &Page) -> bool {
+        let is_banner = |item: &Item| item.weight == Weight::Banner;
+        if is_banner(&page.items[from]) == is_right {
+            return false;
+        }
+        let Some(banner) = page.items.iter().position(is_banner) else { return false };
+        let first = page.items.iter().position(|item| item.is_selectable() && !is_banner(item));
+        let Some(to) = (if is_right { Some(banner) } else { first }) else { return false };
+        self.place = to;
+        self.focus = Some(page.items[to].id);
+        true
     }
 
     /// The ends of the list are joined, but whoever holds the key stops there.

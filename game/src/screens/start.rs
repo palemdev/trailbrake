@@ -164,7 +164,7 @@ fn page(game: &Game) -> Page {
     items.push(Item::button(SETTINGS, "Settings").quiet());
     items.push(Item::button(QUIT, "Quit").quiet());
     if let Some((label, help)) = game.newest.told().filter(|_| game.settings.present().is_on(Setting::NewVersions)) {
-        items.insert(0, Item::button(NEW_VERSION, label).with_state("Download").with_help(help));
+        items.insert(0, Item::button(NEW_VERSION, label).banner().with_state("Download").with_help(help));
     }
     let controls = || settings::controls_in_brief(game.device, &game.names, game.options.demo);
     Page {

@@ -33,6 +33,8 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
 
 ## Each release
 
+**Each release is for Windows, Linux and macOS,** as the owner decided on 2026-12-31. So before step 4, build and check the same commit on a Mac with `tools/release/macos build` and `tools/macos/check`, and publish nothing if that fails. Right after step 4, run `tools/publish --mac-only --approved COMMIT` there, before `main` moves on. If that Mac has no login for itch.io or GitHub, run `tools/release/macos sign --without-apple` there instead, bring `target/release/macos/Trailbrake` to the Linux PC as a zip file with its links and rights, compare the sums of all files, and upload that folder with `butler push --no-fix-permissions` to `mac-alpha` as `push_mac` in `tools/publish` does, then run `tools/release/github --approved VERSION mac`. That is how `7cc32624` went out.
+
 1. The agent writes a section at the top of [NEWS.md](NEWS.md), for the players, and merges it.
 2. The agent runs `game/check.sh --release` on that commit of `main`, since `tools/publish` runs `ci.sh` at most. Then it says which commit it would release, and shows the owner that section.
 3. The owner gives the go-ahead, for the release and the post.

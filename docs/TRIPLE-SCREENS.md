@@ -1,6 +1,6 @@
 # Triple screens: one monitor in front and one on each side
 
-Status: part 1 is in `main` since 2026-12-28, by the owner's yes and without a test version, since there is nobody with three monitors yet. It is an experiment until somebody has driven it on some. Part 2 isn't begun. The plan is of 2026-12-27, and four independent reviewers had checked it. The owner had the work begin on 2026-12-28, before a tester was found. For the other two decisions in section 7, it follows the proposals until the owner says otherwise.
+Status: part 1 is in `main` since 2026-12-28, by the owner's yes and without a test version, since there is nobody with three monitors yet. It was an experiment until the owner said on 2026-12-31 that it has been checked and is fine. Part 2 isn't begun. The plan is of 2026-12-27, and four independent reviewers had checked it. The owner had the work begin on 2026-12-28, before a tester was found. For the other two decisions in section 7, it follows the proposals until the owner says otherwise.
 
 What is in the program now, and what was measured, is in section 8.
 

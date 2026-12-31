@@ -31,7 +31,7 @@ The texts are in `website/pages`, and all addresses in `website/site.json`. News
 
 The game asks for `releases.txt` at its start, which the build makes from `releases` in `website/site.json`: each release's commit with the systems that have it, the newest first. An older game then says that a new version is out, and its button opens `download.html` with the game's own system behind it, so the download starts at once. So **that notice comes only once the website is online with the new release in that list.**
 
-**With a release** that the website should show, prepare the texts on a branch of their own, and merge it only after the release, since the page tells only of what people can download. The last time was the release `ea2877f0` of 2026-12-30. The order:
+**With a release** that the website should show, prepare the texts on a branch of their own, and merge it only after the release, since the page tells only of what people can download. The last time was the release `7cc32624` of 2026-12-31. The order:
 
 1. Film again what looks different, with `tools/photo/files content` in a checkout first, or "Photo" is quietly drawn as "High", and measure the RTX 3080's times again if the drawing has changed.
 2. After the release, merge no change to the game until the website is online, since the demo is built from the website's commit.
@@ -45,7 +45,7 @@ The game asks for `releases.txt` at its start, which the build makes from `relea
 |---|---|
 | An AI agent reads one's laps, makes an exercise, and reads how it went, over MCP | True since the release 0b8aac8. Claude was tried with that download: asked about Köhlerkehre in a scripted lap, it found the early braking and the 32 km/h, set an exercise, compared three attempts and set the next one. The talk on the page is still made up, and says so. |
 | Mark a corner and repeat it | True, and in the download |
-| Triple screens, as an experiment | True, and in the download. Nobody has tried it on three real monitors. |
+| Triple screens | True, and in the download. The owner said on 2026-12-31 that they have been checked and are fine. |
 | VR, in beta, tested on Windows and Linux | True, and in the download ([VR.md](VR.md)): with a Quest 3 on Linux, and on Windows as the owner said on 2026-12-29 |
 | Steering wheels work, and were tested with direct drive | The owner said so on 2026-12-29. More feedback is wanted. |
 | Broadcasting: every camera, graphics, and a place on the server | True, and in the download |

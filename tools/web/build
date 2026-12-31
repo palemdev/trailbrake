@@ -48,7 +48,7 @@ cc() { # SOURCE FLAG...
         -o "$out/work/$(basename "$1" .c).o"
 }
 objects=()
-for source in backend/src/{api,platform,audio,wheel}.c backend/web/gfx_web.c; do
+for source in backend/src/{api,platform,audio,wheel}.c backend/web/{gfx,process}_web.c; do
     cc "$source" &
     jobs+=($!)
     objects+=("$out/work/$(basename "$source" .c).o")

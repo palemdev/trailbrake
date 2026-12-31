@@ -1,5 +1,6 @@
 {
   "releases": {
+    "7cc32624": "windows linux macos",
     "ea2877f0": "windows linux macos"
   },
   "links": {

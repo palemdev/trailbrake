@@ -6,7 +6,8 @@ START
   the archive and open Trailbrake. You can move it to Applications.
   macOS may say that it can't check the app, because Apple hasn't seen it.
   Then open System Settings, "Privacy & Security", scroll down and choose
-  "Open Anyway" beside Trailbrake.
+  "Open Anyway" beside Trailbrake. Before macOS 13 that is in "System
+  Preferences", "Security & Privacy".
 
 YOU NEED
   A Mac with Apple's own processor (M1 or later) and macOS 12 or later.

@@ -69,6 +69,10 @@ push_mac() {
     butler push --no-fix-permissions "$mac" "$page:mac-alpha" --userversion "${version#alpha }"
 }
 
+live_version() {
+    butler status "$page:windows-alpha" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9a-f]{7,40}'
+}
+
 publish_mac_only() { # COMMIT
     local approved=$1 released changed
     [[ $approved =~ ^[0-9a-f]{7,40}$ ]] && [[ $(git rev-parse HEAD) = "$approved"* ]] ||
@@ -78,11 +82,13 @@ publish_mac_only() { # COMMIT
     [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "this isn't the main of GitHub"
     is_public || stop "strangers can't download from https://${page%/*}.itch.io/${page#*/}"
     head=$(git rev-parse HEAD)
-    version=$(butler status "$page:windows-alpha" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9a-f]{7,40}') ||
-        stop "itch.io doesn't say what the last release was"
+    command -v butler > /dev/null || stop "there is no butler"
+    tools/photo/files --check || stop "the files of the quality photo aren't all here"
+    version=$(live_version) || stop "itch.io doesn't say what the last release was"
     released=${version#* }
     version="alpha $version"
-    changed=$(git diff --name-only "$released" HEAD) || stop "$released isn't here"
+    changed=$(git diff --name-only --no-renames "$released" HEAD -- . ":!tools/photo/files.txt") &&
+        git diff --quiet "$released" HEAD -- tools/photo/files.txt || stop "$released isn't here, or its files of the quality photo were others"
     # Only what is no part of the game.
     ! grep -vE '^(docs|website|tools)/|^[^/]*\.md$|^$' <<< "$changed" || stop "the game has changed since $released"
     export TRAILBRAKE_VERSION=$version
@@ -90,6 +96,8 @@ publish_mac_only() { # COMMIT
     tools/macos/check
     sign_mac
     is_unchanged
+    is_public || stop "the page isn't public any more"
+    [ "alpha $(live_version)" = "$version" ] || stop "another release went out meanwhile"
     push_mac
     butler status "$page"
 }

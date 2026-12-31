@@ -38,11 +38,11 @@ On a MacBook Pro with an M1 Pro and macOS 26.7:
 
 ## A download for others
 
-The owner decided on 2026-12-31 to offer one on itch.io, after a no on 2026-12-25. without Apple's check. `tools/publish` uploads it with `--mac-only` or `--from-mac`, as [ITCH.md](ITCH.md) says.
+The owner decided on 2026-12-31 to offer one on itch.io, after a no on 2026-12-25, without Apple's check. `tools/publish` uploads it with `--mac-only` or `--from-mac`, as [ITCH.md](ITCH.md) says.
 
 What `tools/macos/build` makes is signed for that Mac only, and needs its version of macOS or a newer one. `tools/release/macos` makes the app for others:
 
 - `build` takes SDL's own release instead of Homebrew's, and sets macOS 12 as the oldest system. It checks that no part needs a newer one. Then `tools/macos/check` can try the app.
-- `sign` signs it with the owner's "Developer ID Application" certificate, sends it to Apple for its automatic check, attaches the answer, and puts `target/release/macos/Trailbrake` together. `sign --without-apple` leaves Apple out, to try the rest.
+- `sign` signs it with the owner's "Developer ID Application" certificate, sends it to Apple for its automatic check, attaches the answer, and puts `target/release/macos/Trailbrake` together. `sign --without-apple` leaves Apple out, which is how it goes out for now.
 
 It has only run on macOS 26 so far. That it starts on macOS 12 to 15 is what its parts say, and nobody has tried it.

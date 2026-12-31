@@ -4,7 +4,7 @@
 #   tools/release/macos build    builds target/macos/Trailbrake.app for such systems, for tools/macos/check to try
 #   tools/release/macos sign     signs that app, lets Apple check it, and puts the folder together
 #   tools/release/macos sign --without-apple
-#                                the same without Apple's check, to try it. Other Macs refuse to open that app.
+#                                the same without Apple's check. Other Macs warn, and README.txt says how to open it.
 #
 # The signature needs a "Developer ID Application" certificate in the keychain. Apple's check needs a login, which
 # `xcrun notarytool store-credentials trailbrake` keeps in the keychain too.

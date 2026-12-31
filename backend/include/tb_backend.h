@@ -142,7 +142,7 @@ int32_t tb_releases_ask(void);
 // of these the question is over.
 #define TB_MAX_RELEASES 4096u
 int32_t tb_releases_read(uint8_t *out, size_t out_len);
-// Opens the page with the downloads in the player's browser: always that one.
+// Opens the page with the download for this system in the player's browser, which starts it: always that one.
 int32_t tb_open_downloads(void);
 
 // The computer, as its parts name themselves. The names have no terminating zero, and a length of 0 is not known.

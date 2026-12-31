@@ -341,8 +341,17 @@ int32_t tb_platform_answer(uint8_t *out, size_t out_len) {
     return result;
 }
 
+// With a system behind it, the page starts that download by itself and shows nothing of the others.
+#if defined(_WIN32)
+#define DOWNLOADS "https://trailbrake.gg/download.html?windows"
+#elif defined(__APPLE__)
+#define DOWNLOADS "https://trailbrake.gg/download.html?mac"
+#else
+#define DOWNLOADS "https://trailbrake.gg/download.html?linux"
+#endif
+
 bool tb_platform_downloads(void) {
-    return SDL_OpenURL("https://trailbrake.gg/download.html");
+    return SDL_OpenURL(DOWNLOADS);
 }
 
 // Writes the processor's own name for itself, of 48 bytes with zeros at the end, or nothing.

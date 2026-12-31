@@ -34,7 +34,7 @@ for name in older newest silent tests; do
 done
 [ "$(sed -n 's/^new version: //p' "$out/older" | paste -sd ' ')" = "yes opened its page, Ok(())" ] ||
     late "an older release said: $(grep "^new version" "$out/older" | paste -sd ';')"
-[ "$(cat "$out/opened")" = "https://trailbrake.gg/download.html" ] || late "opened: $(paste -sd ' ' "$out/opened")"
+[ "$(cat "$out/opened")" = "https://trailbrake.gg/download.html?linux" ] || late "opened: $(paste -sd ' ' "$out/opened")"
 [ "$(sed -n 's/^new version: //p' "$out/newest")" = no ] || late "the newest release said: $(grep "^new version" "$out/newest")"
 ! grep -q "^new version" "$out/silent" || fail "it looks for new versions though that is off"
 ! grep -q "^new version" "$out/tests" || fail "a test version looks for new ones"

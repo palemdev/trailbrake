@@ -78,7 +78,7 @@ impl Backend {
         Ok(if length == 0 { None } else { Some(text) })
     }
 
-    /// Opens the page with the downloads in the player's browser.
+    /// Opens the page in the player's browser that starts the download for this system.
     pub fn open_downloads(&mut self) -> Result<(), Error> {
         done(ffi::tb_open_downloads())
     }

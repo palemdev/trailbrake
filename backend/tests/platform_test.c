@@ -1097,7 +1097,7 @@ static void test_releases(void) {
     FILE *opened = NULL;
     for (int i = 0; i < 500 && (opened = fopen(path, "r")) == NULL; i++) sleep_ms(10);
     CHECK(opened != NULL && fgets((char *)out, sizeof out, opened) != NULL && fclose(opened) == 0);
-    CHECK(strcmp((char *)out, "https://trailbrake.gg/download.html\n") == 0);
+    CHECK(strcmp((char *)out, "https://trailbrake.gg/download.html?linux\n") == 0);
     CHECK(unlink(path) == 0);
     snprintf(path, sizeof path, "%s/xdg-open", programs);
     CHECK(unlink(path) == 0);

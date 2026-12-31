@@ -27,8 +27,8 @@ impl Newest {
     /// What the start screen says of it, if anything: the button, and the line for it.
     pub fn told(self) -> Option<(&'static str, &'static str)> {
         let help = match self {
-            Newest::Out => "Opens the page with the download in your browser. Your settings and laps stay.",
-            Newest::Opened => "The page should be open in your browser. If not, the download is on trailbrake.gg.",
+            Newest::Out => "Your browser opens and downloads it. Your settings and laps stay.",
+            Newest::Opened => "Your browser should be downloading it. If not, it is on trailbrake.gg.",
             Newest::NoBrowser => "No browser opened. The download is on trailbrake.gg.",
             Newest::Never | Newest::NotAsked | Newest::Asked | Newest::No => return None,
         };

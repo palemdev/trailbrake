@@ -1,5 +1,5 @@
 // A page can't start other programs, and Emscripten's SDL leaves out the functions for it. So none ever starts here, and the
-// demo doesn't ask which versions are out: tb_platform_ask says TB_ERR_PLATFORM, as on a computer without curl.
+// demo doesn't ask which versions are out: tb_platform_ask says TB_ERR_PLATFORM, as on a computer without curl and wget.
 #include <SDL3/SDL.h>
 
 SDL_Process *SDL_CreateProcessWithProperties(SDL_PropertiesID how) {

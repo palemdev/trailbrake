@@ -152,7 +152,7 @@ First version with all that the trial uses, from [Mozilla's compatibility data](
 - **Tried:** Chromium 159 and Firefox 162 on Linux, Chrome and Edge 159 on Windows, all with NVIDIA cards, and Chrome 159 on a Mac. In Safari 27.2 only pictures and measurements.
 - **Not tried:** AMD and Intel graphics, Firefox on Windows, and driving in Safari.
 - **A browser that lacks something** gets the film and a sentence, not an error.
-- **On a Mac it runs in Chrome,** though the site offers no download for it. The page says "for Windows and Linux" beside the download.
+- **On a Mac it runs in Chrome,** and the page offers the download for the Mac too.
 
 ## 4. What it takes
 

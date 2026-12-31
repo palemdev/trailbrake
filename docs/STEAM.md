@@ -100,7 +100,7 @@ The page says "free" and doesn't promise it for good: the owner decided that. Va
 | Field | Value |
 |---|---|
 | Genre, tags | Racing, Simulation. Tags: Racing, Automobile Sim, Driving, Realistic, Physics, Singleplayer, Multiplayer, Controller, Free to Play, Early Access |
-| Systems | Windows and Linux. No Mac, as on itch.io. |
+| Systems | Windows and Linux. No Mac on Steam for now, though itch.io has it. |
 | Windows needs | 64-bit Windows 10 or 11, and a graphics card with Vulkan 1.3 |
 | Linux needs | glibc 2.34, a processor with AVX2, and a graphics card with Vulkan 1.3 |
 | Slowest card for the page | To measure. We know the RTX 2070 and the RTX 3080. The GTX 1650 is an aim that nobody has tried ([M2-LOOKS.md](M2-LOOKS.md)). |

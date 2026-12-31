@@ -4,15 +4,18 @@
 #   check_races PROGRAM --few [CAR]...   four races, for ci.sh and tools/macos/check
 #   check_races PROGRAM --rules [CAR]... all of it with the rules of docs/RACE-RULES.md on, and whether slow ones let a leader by
 #   check_races --hash                   deterministic SHA-256 of all simulation/car/track inputs that affect races
-#   check_races --check-stamp [--rules]  exit 0 if full check_races already passed for the current input hash, else 1
-#   check_races --write-stamp [--rules]  record that full check_races passed for the current input hash
-#   check_races --test                   run fast self-tests for hashing, stamps and parallel sub-check handling
+#   check_races --check-stamp [--rules]  exit 0 if all car/track combos passed for the current input hash, else 1
+#   check_races --status [--rules]       show per-combo status (passed / misses / missing); exit 0 iff all passed, else 1
+#   check_races --write-stamp [--rules]  record that all car/track combos passed for the current input hash
+#   check_races --record-combo [--rules] [--source NAME] [--hash HASH] COMBO passed|misses [SUMMARY]
+#                                        record one measured combo result (e.g. from Office One; --hash required unless local)
+#   check_races --test                   run fast self-tests for hashing, per-combo stamps and parallel sub-check handling
 # PROGRAM is simlab/race: bazel-bin/simlab/race/races, or sim/target/races from stock Rust. CAR is a file's name in
 # content/cars without its ending, on the Falkenbruchring, or CAR@TRACK with a file's name in content/tracks. Without one, it
 # takes every car on every track that has a line with it, and --few only the roadster on the Falkenbruchring. The seeds are
 # fixed, so equal programs give equal races.
 set -euo pipefail
-[ $# -ge 1 ] || { sed -n '2,13s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[ $# -ge 1 ] || { sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p;}' "$0" >&2; exit 2; }
 script_path=$(realpath "$0")
 top=$(dirname "$(dirname "$script_path")")
 
@@ -31,10 +34,14 @@ except ImportError:  # Windows
 
 
 def compute_hash(top):
-    res = subprocess.run(
-        ["git", "-C", str(top), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *INPUT_PATHS],
-        check=True, stdout=subprocess.PIPE,
-    )
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(top), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *INPUT_PATHS],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+    except subprocess.CalledProcessError:
+        print(f"check_races: {top} is not a git checkout", file=sys.stderr)
+        sys.exit(2)
     digest = hashlib.sha256()
     files = sorted({os.fsdecode(p) for p in res.stdout.split(b"\0") if p})
     for rel in files:
@@ -47,6 +54,34 @@ def compute_hash(top):
                 digest.update(chunk)
         digest.update(b"\0")
     return digest.hexdigest()
+
+
+def file_sha256(path_s):
+    if not path_s:
+        return None
+    p = Path(path_s)
+    if not p.is_file():
+        return None
+    d = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            d.update(chunk)
+    return d.hexdigest()
+
+
+def normalize_combo(combo):
+    return combo[:-12] if combo.endswith("@falkenbruch") else combo
+
+
+def expected_combos(top):
+    combos = []
+    for p in sorted((top / "content/tracks").glob("*.line")):
+        stem = p.stem  # <track>.<car>
+        if "." not in stem:
+            continue
+        track, car = stem.rsplit(".", 1)
+        combos.append(car if track == "falkenbruch" else f"{car}@{track}")
+    return sorted(dict.fromkeys(combos))
 
 
 def stamp_path():
@@ -62,9 +97,7 @@ def load_stamps(path):
         return {}
 
 
-def save_stamp(top, mode):
-    h = compute_hash(top)
-    commit = subprocess.run(["git", "-C", str(top), "rev-parse", "--short", "HEAD"], stdout=subprocess.PIPE, text=True).stdout.strip()
+def update_stamps(mutate):
     path = stamp_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     lock_file = None
@@ -74,11 +107,12 @@ def save_stamp(top, mode):
             lock_file = open(path.with_suffix(".lock"), "a+")
             fcntl.flock(lock_file, fcntl.LOCK_EX)
         data = load_stamps(path)
-        data[f"{mode}:{h}"] = {"hash": h, "mode": mode, "commit": commit, "when": time.strftime("%Y-%m-%d %H:%M:%S")}
+        result = mutate(data)
         tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
         os.replace(tmp, path)
         tmp = None
+        return result
     except BaseException:
         if tmp is not None:
             tmp.unlink(missing_ok=True)
@@ -86,28 +120,179 @@ def save_stamp(top, mode):
     finally:
         if lock_file is not None:
             lock_file.close()
+
+
+def git_commit(top):
+    return subprocess.run(["git", "-C", str(top), "rev-parse", "--short", "HEAD"], stdout=subprocess.PIPE, text=True).stdout.strip()
+
+
+def save_stamp(top, mode):
+    h = compute_hash(top)
+    commit = git_commit(top)
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    expected = expected_combos(top)
+    blocked = []
+
+    def mutate(data):
+        existing = data.get(f"{mode}:{h}")
+        if isinstance(existing, dict) and isinstance(existing.get("combos"), dict):
+            misses = [c for c in expected if existing["combos"].get(c, {}).get("status") == "misses"]
+            if misses:
+                blocked.extend(misses)
+                return False
+        combos = {c: {"status": "passed", "commit": commit, "when": now, "source": "local"} for c in expected}
+        data[f"{mode}:{h}"] = {"hash": h, "mode": mode, "commit": commit, "when": now, "all_passed": True, "combos": combos}
+        return True
+
+    ok = update_stamps(mutate)
+    if not ok:
+        print(
+            f"check_races: refusing --write-stamp for {mode} ({h[:12]}): recorded misses exist for {', '.join(blocked)}",
+            file=sys.stderr,
+        )
+        return 1
     print(f"check_races: stamped {mode} pass for {commit} ({h[:12]})")
+    return 0
+
+
+def record_combo(top, mode, combo, status, summary, source, expect_hash=None, strict_hash=False, program_path=None):
+    if status not in ("passed", "misses"):
+        print(f"check_races: combo status must be 'passed' or 'misses', got {status!r}", file=sys.stderr)
+        return 2
+    expected = expected_combos(top)
+    norm = normalize_combo(combo)
+    if norm not in expected:
+        print(f"check_races: unknown combo {combo!r} (expected one of: {', '.join(expected)})", file=sys.stderr)
+        return 2
+    h = compute_hash(top)
+    if expect_hash:
+        eh = expect_hash.lower()
+        if len(eh) < 12 or any(c not in "0123456789abcdef" for c in eh):
+            print(f"check_races: --hash expects at least 12 hex characters, got {expect_hash!r}", file=sys.stderr)
+            return 2
+        if not h.startswith(eh):
+            if strict_hash:
+                print(f"check_races: hash mismatch (expected {eh[:12]}, checkout has {h[:12]})", file=sys.stderr)
+                return 1
+            print(f"check_races: inputs changed during run ({eh[:12]} -> {h[:12]}); skipping record for {norm}", file=sys.stderr)
+            return 0
+    commit = git_commit(top)
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    prog_hash = file_sha256(program_path)
+
+    def mutate(data):
+        key = f"{mode}:{h}"
+        entry = data.get(key)
+        if not isinstance(entry, dict):
+            entry = {"hash": h, "mode": mode, "commit": commit, "when": now, "combos": {}}
+        combos = entry.get("combos")
+        if not isinstance(combos, dict):
+            combos = {}
+            if entry.get("all_passed") or ("combos" not in entry and entry.get("hash") == h):
+                for c in expected:
+                    combos[c] = {"status": "passed", "commit": entry.get("commit", commit), "when": entry.get("when", now), "source": "local"}
+        rec = {"status": status, "commit": commit, "when": now, "source": source}
+        if summary:
+            rec["summary"] = summary
+        if prog_hash:
+            rec["program_sha256"] = prog_hash
+        combos[norm] = rec
+        entry["combos"] = combos
+        entry["commit"] = commit
+        entry["when"] = now
+        entry["all_passed"] = bool(expected) and all(combos.get(c, {}).get("status") == "passed" for c in expected)
+        data[key] = entry
+
+    update_stamps(mutate)
+    extra = f" ({summary})" if summary else ""
+    print(f"check_races: recorded {mode} {norm}={status} [{source}] for {commit} ({h[:12]}){extra}")
+    return 0
+
+
+def evaluate_entry(top, mode):
+    h = compute_hash(top)
+    expected = expected_combos(top)
+    entry = load_stamps(stamp_path()).get(f"{mode}:{h}")
+    if not isinstance(entry, dict):
+        return h, expected, {}, None
+    combos = entry.get("combos")
+    if isinstance(combos, dict):
+        return h, expected, combos, entry
+    # Legacy full-pass entry written before per-combo tracking.
+    legacy = {c: {"status": "passed", "commit": entry.get("commit", "?"), "when": entry.get("when", "?"), "source": "local"} for c in expected}
+    return h, expected, legacy, entry
 
 
 def check_stamp(top, mode):
-    h = compute_hash(top)
-    entry = load_stamps(stamp_path()).get(f"{mode}:{h}")
-    if entry:
+    h, expected, combos, entry = evaluate_entry(top, mode)
+    if entry is None:
+        print(f"check_races: no passing {mode} stamp for {h[:12]}")
+        return 1
+    passed = [c for c in expected if combos.get(c, {}).get("status") == "passed"]
+    misses = [c for c in expected if combos.get(c, {}).get("status") == "misses"]
+    missing = [c for c in expected if c not in passed and c not in misses]
+    if expected and not misses and not missing:
         print(f"check_races: {mode} inputs unchanged since passing run on {entry.get('commit', '?')} ({h[:12]}, {entry.get('when', '?')})")
         return 0
-    print(f"check_races: no passing {mode} stamp for {h[:12]}")
+    print(
+        f"check_races: {mode} not all passed for {h[:12]} "
+        f"({len(passed)}/{len(expected)} passed, {len(misses)} with misses, {len(missing)} missing; run --status)"
+    )
     return 1
 
 
+def show_status(top, mode):
+    h, expected, combos, entry = evaluate_entry(top, mode)
+    if entry:
+        header_ref = f"last recorded on {entry.get('commit', '?')}"
+    else:
+        header_ref = f"head {git_commit(top)}"
+    print(f"check_races: {mode} status for {h[:12]} ({header_ref})")
+    passed = misses = missing = 0
+    for c in expected:
+        rec = combos.get(c)
+        if isinstance(rec, dict) and rec.get("status") in ("passed", "misses"):
+            st = rec["status"]
+            if st == "passed":
+                passed += 1
+            else:
+                misses += 1
+            src = rec.get("source", "?")
+            when = rec.get("when", "?")
+            rec_commit = rec.get("commit", "?")
+            summary = f"  {rec['summary']}" if rec.get("summary") else ""
+            print(f"  {c:20s} {st:7s} [{src}] {rec_commit} {when}{summary}")
+        else:
+            missing += 1
+            print(f"  {c:20s} missing")
+    print(f"measured: {passed + misses}/{len(expected)} ({passed} passed, {misses} with misses, {missing} missing)")
+    return 0 if (expected and misses == 0 and missing == 0) else 1
+
+
 cmd, top_s = sys.argv[1], sys.argv[2]
-mode = sys.argv[3] if len(sys.argv) > 3 else "plain"
 top = Path(top_s)
 if cmd == "hash":
     print(compute_hash(top))
 elif cmd == "write":
-    save_stamp(top, mode)
+    mode = sys.argv[3] if len(sys.argv) > 3 else "plain"
+    sys.exit(save_stamp(top, mode))
 elif cmd == "check":
+    mode = sys.argv[3] if len(sys.argv) > 3 else "plain"
     sys.exit(check_stamp(top, mode))
+elif cmd == "status":
+    mode = sys.argv[3] if len(sys.argv) > 3 else "plain"
+    sys.exit(show_status(top, mode))
+elif cmd == "record":
+    mode, combo, status, source, expect_hash, strict_s, prog_s = (
+        sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7], sys.argv[8], sys.argv[9]
+    )
+    summary = sys.argv[10] if len(sys.argv) > 10 else ""
+    sys.exit(record_combo(
+        top, mode, combo, status, summary, source,
+        expect_hash=expect_hash or None,
+        strict_hash=(strict_s == "1"),
+        program_path=prog_s or None,
+    ))
 else:
     sys.exit(2)
 PY
@@ -135,7 +320,10 @@ with tempfile.TemporaryDirectory(prefix="check-races-test-") as tmp:
     (repo / "sim/driver/a.rs").write_text("v1\n")
     (repo / "simlab/garage/g.rs").write_text("g1\n")
     (repo / "content/cars/roadster.car").write_text("c1\n")
+    (repo / "content/cars/gt3.car").write_text("c2\n")
     (repo / "content/tracks/falkenbruch.roadster.line").write_text("l1\n")
+    (repo / "content/tracks/rabenkamm.gt3.line").write_text("l2\n")
+    (repo / "content/tracks/moewenkai.gt3.line").write_text("l3\n")
     (repo / "game/hud/h.rs").write_text("h1\n")
 
     def run(cmd, check=True):
@@ -171,25 +359,166 @@ with tempfile.TemporaryDirectory(prefix="check-races-test-") as tmp:
     assert run([cr, "--check-stamp"], check=False).returncode == 1
     (repo / "sim/driver/a.rs").write_text("v1\n")
 
-    # 3. Full run with mock races auto-stamps on pass and catches background limits-1-20-301 failure.
+    # 3. Split run + per-combo recording: 1 combo locally + 2 via --record-combo (e.g. Office One) -> full pass.
+    import json
     stamp.unlink(missing_ok=True)
     mock = root / "mock-races"
     mock.write_text(
         "#!/bin/bash\n"
         "echo \"MOCK: $*\"\n"
-        "if [ \"${FAIL_LONG:-0}\" = 1 ] && [[ \"$*\" == *\"limits 1 20 301\"* ]]; then echo 'long race failed'; exit 1; fi\n"
+        "sub=\"\"\n"
+        "case \"$*\" in\n"
+        "  *\"limits 1 20 301\"*) sub=limits-20 ;;\n"
+        "  *\"limits 50\"*) sub=limits ;;\n"
+        "  *\"starts 100\"*) sub=starts ;;\n"
+        "  *\" rude\"*) sub=rude ;;\n"
+        "  *\" strangers\"*) sub=strangers ;;\n"
+        "  *\" pileup\"*) sub=pileup ;;\n"
+        "  *\" chase \"*) sub=chase ;;\n"
+        "  *\" lapping\"*) sub=lapping ;;\n"
+        "esac\n"
+        "if [ -n \"${CRASH_SUB:-}\" ] && [ \"$sub\" = \"$CRASH_SUB\" ]; then exit \"${CRASH_CODE:-137}\"; fi\n"
+        "if [ -n \"${FAIL_SUB:-}\" ] && [ \"$sub\" = \"$FAIL_SUB\" ]; then echo \"$sub failed\"; exit 1; fi\n"
     )
     mock.chmod(0o755)
-    out = run([cr, str(mock)]).stdout
-    assert "MOCK: car roadster limits 1 20 301" in out, out
-    assert run([cr, "--check-stamp"], check=False).returncode == 0, "full pass did not write stamp"
+    out = run([cr, str(mock), "gt3@moewenkai"]).stdout
+    assert "MOCK: car gt3@moewenkai limits 1 20 301" in out, out
+    assert "MOCK: car gt3@moewenkai pileup" in out, "pileup was not run for moewenkai"
+    # Verify program_sha256 was recorded for local run.
+    raw_data = json.loads(stamp.read_text())
+    assert raw_data[f"plain:{h1}"]["combos"]["gt3@moewenkai"].get("program_sha256"), raw_data
+    # Only 1 of 3 combos passed -> --check-stamp and --status must still exit 1.
+    assert run([cr, "--check-stamp"], check=False).returncode == 1
+    st1 = run([cr, "--status"], check=False)
+    assert st1.returncode == 1 and "gt3@moewenkai" in st1.stdout and "passed" in st1.stdout and "missing" in st1.stdout, st1.stdout
 
-    # Failing background limits 1 20 301 must fail check_races and NOT write a stamp.
+    # --record-combo with non-local --source MUST require --hash and reject hash mismatch.
+    assert run([cr, "--record-combo", "--source", "office-one", "gt3@rabenkamm", "passed"], check=False).returncode == 2
+    assert run([cr, "--record-combo", "--source", "office-one", "--hash", "000000000000", "gt3@rabenkamm", "passed"], check=False).returncode == 1
+    assert run([cr, "--record-combo", "--source", "office-one", "--hash", "short", "gt3@rabenkamm", "passed"], check=False).returncode == 2
+
+    # Record remaining two combos with matching --hash -> 3/3 passed -> both --check-stamp and --status exit 0.
+    rec = run([cr, "--record-combo", "--source", "office-one", "--hash", h1, "gt3@rabenkamm", "passed"])
+    assert "gt3@rabenkamm=passed [office-one]" in rec.stdout, rec.stdout
+    assert run([cr, "--record-combo", "--hash", h1, "roadster@falkenbruch", "passed"]).returncode == 0
+    assert run([cr, "--check-stamp"], check=False).returncode == 0, "split 3/3 pass did not satisfy --check-stamp"
+    assert run([cr, "--status"], check=False).returncode == 0
+
+    # Argument validation: unknown combo, bad status, misplaced --rules, flag-like --source / --hash, dirty checkout.
+    assert run([cr, "--record-combo", "unknown@track", "passed"], check=False).returncode == 2
+    assert run([cr, "--record-combo", "roadster", "bogus"], check=False).returncode == 2
+    assert run([cr, "--record-combo", "roadster", "passed", "--rules"], check=False).returncode == 2
+    assert run([cr, "--record-combo", "--source", "--rules", "roadster", "passed"], check=False).returncode == 2
+    assert run([cr, "--record-combo", "--source=", "roadster", "passed"], check=False).returncode == 2
+    assert run([cr, "--record-combo", "--hash", "--rules", "roadster", "passed"], check=False).returncode == 2
+    (repo / "game/hud/h.rs").write_text("dirty\n")
+    assert run([cr, "--record-combo", "roadster", "passed"], check=False).returncode == 2
+    (repo / "game/hud/h.rs").write_text("h1\n")
+
+    # 4. Foreground check failure (starts) AND background failure (limits-20) both fail check_races and record `misses`.
+    for fail_sub in ("starts", "limits-20"):
+        stamp.unlink(missing_ok=True)
+        env["FAIL_SUB"] = fail_sub
+        bad = run([cr, str(mock), "roadster"], check=False)
+        assert bad.returncode != 0 and f"{fail_sub} failed" in bad.stdout, bad.stdout
+        assert run([cr, "--check-stamp"], check=False).returncode == 1
+        st_miss = run([cr, "--status"], check=False)
+        assert st_miss.returncode == 1 and "misses" in st_miss.stdout and fail_sub in st_miss.stdout, st_miss.stdout
+        del env["FAIL_SUB"]
+    # Even when ALL 3/3 combos are measured (2 passed + 1 misses), BOTH --check-stamp and --status must exit 1,
+    # and --write-stamp must refuse to overwrite recorded misses.
+    run([cr, "--record-combo", "gt3@rabenkamm", "passed"])
+    run([cr, "--record-combo", "gt3@moewenkai", "passed"])
+    assert run([cr, "--check-stamp"], check=False).returncode == 1, "run with misses satisfied --check-stamp"
+    assert run([cr, "--status"], check=False).returncode == 1, "status with misses exited 0"
+    assert run([cr, "--write-stamp"], check=False).returncode == 1, "--write-stamp overwrote recorded misses"
+
+    # 5. Crash/panic of ONLY foreground check (rc=101, rc=137) or ONLY background limits-20 must NOT record `misses`.
+    for crash_sub, crash_code in (("starts", "101"), ("starts", "137"), ("limits-20", "137")):
+        stamp.unlink(missing_ok=True)
+        env["CRASH_SUB"] = crash_sub
+        env["CRASH_CODE"] = crash_code
+        crash = run([cr, str(mock), "roadster"], check=False)
+        assert crash.returncode != 0
+        st_crash = run([cr, "--status"], check=False)
+        assert "measured: 0/3 (0 passed, 0 with misses, 3 missing)" in st_crash.stdout, (crash_sub, crash_code, st_crash.stdout)
+        del env["CRASH_SUB"]
+        del env["CRASH_CODE"]
+
+    # 6. Full default run auto-records all 3 combos as passed.
     stamp.unlink(missing_ok=True)
-    env["FAIL_LONG"] = "1"
-    bad = run([cr, str(mock)], check=False)
-    assert bad.returncode != 0 and "long race failed" in bad.stdout, bad.stdout
-    assert run([cr, "--check-stamp"], check=False).returncode == 1, "failed run wrote stamp"
+    assert run([cr, str(mock)]).returncode == 0
+    assert run([cr, "--check-stamp"], check=False).returncode == 0
+    assert run([cr, "--status"], check=False).returncode == 0
+
+    # 7. Real --rules run: lapping failure fails check_races, records under --rules (NOT plain), includes lapping.
+    stamp.unlink(missing_ok=True)
+    env["FAIL_SUB"] = "lapping"
+    r_bad = run([cr, str(mock), "--rules", "roadster"], check=False)
+    assert r_bad.returncode != 0 and "lapping failed" in r_bad.stdout, r_bad.stdout
+    assert "measured: 0/3" in run([cr, "--status"], check=False).stdout, "--rules run leaked into plain"
+    st_r = run([cr, "--status", "--rules"], check=False)
+    assert st_r.returncode == 1 and "misses" in st_r.stdout and "lapping" in st_r.stdout, st_r.stdout
+    del env["FAIL_SUB"]
+
+    # 8. Dirty at start OR becoming dirty mid-run must not auto-record combos.
+    stamp.unlink(missing_ok=True)
+    (repo / "game/hud/h.rs").write_text("dirty\n")
+    assert run([cr, str(mock), "roadster"]).returncode == 0
+    assert "measured: 0/3" in run([cr, "--status"], check=False).stdout
+    (repo / "game/hud/h.rs").write_text("h1\n")
+
+    dirty_mid = root / "dirty-mid-mock"
+    dirty_mid.write_text(f"#!/bin/bash\nif [[ \"$*\" == *\"starts 100\"* ]]; then echo dirty > {repo}/game/hud/h.rs; fi\n")
+    dirty_mid.chmod(0o755)
+    assert run([cr, str(dirty_mid), "roadster"]).returncode == 0
+    assert "measured: 0/3" in run([cr, "--status"], check=False).stdout, "became dirty mid-run yet recorded"
+    (repo / "game/hud/h.rs").write_text("h1\n")
+
+    # Dirty at start, cleaned before end -> still must not record.
+    (repo / "game/hud/h.rs").write_text("dirty\n")
+    clean_mid = root / "clean-mid-mock"
+    clean_mid.write_text(f"#!/bin/bash\nif [[ \"$*\" == *\"starts 100\"* ]]; then echo h1 > {repo}/game/hud/h.rs; fi\n")
+    clean_mid.chmod(0o755)
+    assert run([cr, str(clean_mid), "roadster"]).returncode == 0
+    assert "measured: 0/3" in run([cr, "--status"], check=False).stdout, "started dirty, cleaned mid-run yet recorded"
+
+    # 9. Legacy full-pass entry stays readable, and recording one combo on top preserves the other combos as passed.
+    h_cur = run([cr, "--hash"]).stdout.strip()
+    stamp.write_text(json.dumps({f"plain:{h_cur}": {"hash": h_cur, "mode": "plain", "commit": "abc1234", "when": "2026-12-30 00:00:00"}}))
+    assert run([cr, "--check-stamp"], check=False).returncode == 0
+    assert run([cr, "--status"], check=False).returncode == 0
+    assert run([cr, "--record-combo", "roadster", "passed"]).returncode == 0
+    assert run([cr, "--check-stamp"], check=False).returncode == 0, "recording on legacy entry dropped other combos"
+
+    # 10. --few never records; mid-run committed hash change skips recording; concurrent --record-combo loses nothing.
+    stamp.unlink(missing_ok=True)
+    assert run([cr, str(mock), "--few", "roadster"]).returncode == 0
+    assert "measured: 0/3" in run([cr, "--status"], check=False).stdout, "--few unexpectedly recorded combo"
+
+    procs = [
+        subprocess.Popen([cr, "--record-combo", c, "passed"], cwd=repo, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        for c in ("roadster", "gt3@rabenkamm", "gt3@moewenkai")
+    ]
+    for p in procs:
+        out_p, _ = p.communicate(timeout=10)
+        assert p.returncode == 0, out_p
+    assert run([cr, "--check-stamp"], check=False).returncode == 0, "concurrent --record-combo lost a combo"
+
+    stamp.unlink(missing_ok=True)
+    mut_mock = root / "mut-mock"
+    mut_mock.write_text(
+        "#!/bin/bash\n"
+        f"if [[ \"$*\" == *\"starts 100\"* ]]; then echo v2 > {repo}/sim/driver/a.rs && git -C {repo} commit -qam mid; fi\n"
+    )
+    mut_mock.chmod(0o755)
+    assert run([cr, str(mut_mock), "roadster"]).returncode == 0
+    assert "measured: 0/3" in run([cr, "--status"], check=False).stdout, "mid-run commit was recorded under stale hash"
+    (repo / "sim/driver/a.rs").write_text("v1\n")
+    run(["git", "commit", "-qam", "restore"])
+
+    # 11. Help text prints cleanly (portable BSD/GNU sed syntax).
+    assert "check_races --record-combo" in run([cr, "--help"]).stdout
 
 print("check_races --test: all assertions passed")
 PY
@@ -212,6 +541,17 @@ case "${1:-}" in
         race_stamp_py check "$top" "$mode"
         exit
         ;;
+    --status)
+        mode=plain
+        if [ "${2:-}" = --rules ]; then
+            mode=rules
+            [ $# = 2 ] || { echo "check_races: usage: check_races --status [--rules]" >&2; exit 2; }
+        else
+            [ $# = 1 ] || { echo "check_races: usage: check_races --status [--rules]" >&2; exit 2; }
+        fi
+        race_stamp_py status "$top" "$mode"
+        exit
+        ;;
     --write-stamp)
         mode=plain
         if [ "${2:-}" = --rules ]; then
@@ -223,13 +563,61 @@ case "${1:-}" in
         race_stamp_py write "$top" "$mode"
         exit
         ;;
+    --record-combo)
+        shift
+        mode=plain
+        source_name=local
+        expect_hash=
+        saw_end_opts=0
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --) saw_end_opts=1; shift; break ;;
+                --rules) mode=rules; shift ;;
+                --source)
+                    [ $# -ge 2 ] && [ -n "$2" ] && [[ "$2" != -* ]] || { echo "check_races: --source expects a non-flag value" >&2; exit 2; }
+                    source_name=$2; shift 2 ;;
+                --source=*)
+                    source_name=${1#*=}
+                    [ -n "$source_name" ] && [[ "$source_name" != -* ]] || { echo "check_races: --source expects a non-flag value" >&2; exit 2; }
+                    shift ;;
+                --hash)
+                    [ $# -ge 2 ] && [ -n "$2" ] && [[ "$2" != -* ]] || { echo "check_races: --hash expects a hash value" >&2; exit 2; }
+                    expect_hash=$2; shift 2 ;;
+                --hash=*)
+                    expect_hash=${1#*=}
+                    [ -n "$expect_hash" ] && [[ "$expect_hash" != -* ]] || { echo "check_races: --hash expects a hash value" >&2; exit 2; }
+                    shift ;;
+                -*) echo "check_races: unknown option $1 for --record-combo" >&2; exit 2 ;;
+                *) break ;;
+            esac
+        done
+        [ $# -ge 2 ] && [ $# -le 3 ] || {
+            echo "check_races: usage: check_races --record-combo [--rules] [--source NAME] [--hash HASH] COMBO passed|misses [SUMMARY]" >&2
+            exit 2
+        }
+        if [ "$saw_end_opts" = 0 ] && [ $# -eq 3 ] && [[ "$3" == --* ]]; then
+            echo "check_races: misplaced option $3 (put options before COMBO, or pass -- before SUMMARY)" >&2
+            exit 2
+        fi
+        if [ "$source_name" != local ] && [ -z "$expect_hash" ]; then
+            echo "check_races: --record-combo with --source $source_name requires --hash HASH" >&2
+            exit 2
+        fi
+        if ! status=$(git -C "$top" status --porcelain 2> /dev/null); then
+            echo "check_races: --record-combo requires a git checkout" >&2
+            exit 2
+        fi
+        [ -z "$status" ] || { echo "check_races: refusing --record-combo on a dirty checkout" >&2; exit 2; }
+        race_stamp_py record "$top" "$mode" "$1" "$2" "$source_name" "$expect_hash" 1 "" "${3:-}"
+        exit
+        ;;
     --test)
         [ $# = 1 ] || { echo "check_races: --test takes no extra arguments" >&2; exit 2; }
         self_test
         exit
         ;;
     -h | --help)
-        sed -n '2,13s/^# \{0,1\}//p' "$0"
+        sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p;}' "$0"
         exit 0
         ;;
 esac
@@ -253,9 +641,7 @@ if [ "${1:-}" = --rules ]; then
     mode=rules
     [ "${1:-}" != --few ] || { echo "check_races: --few is without --rules" >&2; exit 2; }
 fi
-is_full_default=0
 if [ $# = 0 ]; then
-    is_full_default=1
     lines=(content/tracks/*.line)
     set -- $(printf '%s\n' "${lines[@]}" | sed 's/.*\/\(.*\)\.\(.*\)\.line/\2@\1/; s/@falkenbruch$//')
 fi
@@ -270,34 +656,71 @@ trap cleanup_bg EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+start_clean=0
+start_hash=
+if command -v python3 > /dev/null 2>&1 && status=$(git -C "$top" status --porcelain 2> /dev/null) && [ -z "$status" ]; then
+    if start_hash=$(race_stamp_py hash "$top" 2> /dev/null); then
+        start_clean=1
+    fi
+fi
+
+run_sub() { # NAME COMMAND...
+    local name=$1 rc=0
+    shift
+    "$@" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        car_failed=1
+        if [ "$rc" -eq 1 ]; then
+            failed_checks+=("$name")
+        else
+            car_crashed=1
+        fi
+    fi
+}
+
 failed=
 for car in "$@"; do
     echo "== $car"
     car_failed=0
+    car_crashed=0
+    failed_checks=()
     # `limits 1 20 301` simulates a single 20-lap race on one CPU thread; overlap it with the multi-threaded checks.
     long_log=$(mktemp)
     "$program" car "$car" $rules limits 1 20 301 > "$long_log" 2>&1 &
     long_pid=$!
 
-    "$program" car "$car" $rules starts 100 || car_failed=1
+    run_sub starts "$program" car "$car" $rules starts 100
     # With the rules on, the others drive through most of the cars of `rude` and `pileup`, so they would find nothing.
-    [ -n "$rules" ] || "$program" car "$car" rude || car_failed=1
-    [ -n "$rules" ] || "$program" car "$car" strangers || car_failed=1
+    [ -n "$rules" ] || run_sub rude "$program" car "$car" rude
+    [ -n "$rules" ] || run_sub strangers "$program" car "$car" strangers
     # Only in a street can cars across the road let nobody past.
-    [ -n "$rules" ] || [ "${car#*@}" != moewenkai ] || "$program" car "$car" pileup || car_failed=1
-    "$program" car "$car" $rules chase 50 || car_failed=1
+    [ -n "$rules" ] || [ "${car#*@}" != moewenkai ] || run_sub pileup "$program" car "$car" pileup
+    run_sub chase "$program" car "$car" $rules chase 50
     # What happens once in hundreds of races would break a limit by chance with one seed and not with another one.
-    "$program" car "$car" $rules limits 50 5 101 201 501 || car_failed=1
-    wait "$long_pid" || car_failed=1
+    run_sub limits "$program" car "$car" $rules limits 50 5 101 201 501
+    long_rc=0
+    wait "$long_pid" || long_rc=$?
     long_pid=
+    if [ "$long_rc" -ne 0 ]; then
+        car_failed=1
+        if [ "$long_rc" -eq 1 ]; then
+            failed_checks+=("limits-20")
+        else
+            car_crashed=1
+        fi
+    fi
     cat "$long_log"
     rm -f "$long_log"
     long_log=
-    [ -z "$rules" ] || "$program" car "$car" $rules lapping || car_failed=1
+    [ -z "$rules" ] || run_sub lapping "$program" car "$car" $rules lapping
+    if [ "$start_clean" = 1 ] && [ "$car_crashed" = 0 ] && status=$(git -C "$top" status --porcelain 2> /dev/null) && [ -z "$status" ]; then
+        if [ "$car_failed" = 0 ]; then
+            race_stamp_py record "$top" "$mode" "$car" passed local "$start_hash" 0 "$program" "" || true
+        else
+            race_stamp_py record "$top" "$mode" "$car" misses local "$start_hash" 0 "$program" "failed: ${failed_checks[*]:-}" || true
+        fi
+    fi
     [ "$car_failed" = 0 ] || failed+=" $car"
 done
 [ -z "$failed" ] || { echo "the opponents broke a limit with:$failed" >&2; exit 1; }
 echo "the opponents keep all limits with: $*"
-if [ "$is_full_default" = 1 ] && status=$(git -C "$top" status --porcelain 2> /dev/null) && [ -z "$status" ]; then
-    race_stamp_py write "$top" "$mode"
-fi

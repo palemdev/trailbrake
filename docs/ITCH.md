@@ -14,7 +14,7 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
    |---|---|
    | Title | Trailbrake |
    | Project URL | `strikeside.itch.io/trailbrake` |
-   | Short description | An early sim racing game: three cars, three tracks, honest physics |
+   | Short description | A sim racing game in beta: three cars, three tracks, honest physics |
    | Classification, kind | Game, downloadable |
    | Release status | In development |
    | Pricing | No payments |
@@ -88,11 +88,11 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 
 ## The description
 
-This is the text for the release `ea2877f0` of 2026-12-30, and it is on the page. With the next release, its sentence "The game sends nothing by itself." becomes "The game sends nothing about you by itself. At its start it only asks trailbrake.gg which versions are out, and a setting turns that off." Its first sentence becomes "**Trailbrake is a sim racing game, now in beta.**", and the short description "A sim racing game in beta: three cars, three tracks, honest physics".
+This is the text for the release `7cc32624` of 2026-12-31, and it is on the page.
 
 The owner decided on 2026-12-31 that the game is in beta from that release on, so its versions are called "beta DATE COMMIT". The uploads keep their names with "alpha", such as `windows-alpha`: under a new name they would be other uploads, and the itch app and the links of players would stay with the old ones.
 
-> **Trailbrake is an early test version of a sim racing game.** Three cars, from an open roadster to a GT3, and three tracks: the fast Falkenbruchring, with its forest and its stadium, the hilly Rabenkamm, and the Möwenkai, a street circuit through a harbour town. A physics engine of its own calculates each car a thousand times a second.
+> **Trailbrake is a sim racing game, now in beta.** Three cars, from an open roadster to a GT3, and three tracks: the fast Falkenbruchring, with its forest and its stadium, the hilly Rabenkamm, and the Möwenkai, a street circuit through a harbour town. A physics engine of its own calculates each car a thousand times a second.
 >
 > Drive alone against your own ghost, in the dry or in the rain, or race up to 11 computer opponents, also as a race weekend with practice and qualifying. Choose the time of day, from morning to night. Or, as an experiment, drive with others on a server that anybody can run. What I'd like to know is how the cars feel, and whether the game runs on your computer.
 >
@@ -117,10 +117,10 @@ The owner decided on 2026-12-31 that the game is in beta from that release on, s
 >
 > **Too slow?** Choose the low quality in the settings, under "Display". It has simpler trees and shadows, and draws the world at 70% of the resolution, unless you have set that yourself.
 >
-> **Something wrong?** Tell me what happened, with the version from the window's title or `README.txt`. If you can, send the newest file from the recordings folder too: it holds your whole drive, so I see just what you saw. `README.txt` says where it is. The game sends nothing by itself.
+> **Something wrong?** Tell me what happened, with the version from the window's title or `README.txt`. If you can, send the newest file from the recordings folder too: it holds your whole drive, so I see just what you saw. `README.txt` says where it is. The game sends nothing about you by itself. At its start it only asks trailbrake.gg which versions are out, and a setting turns that off.
 >
 > The code was written, and the car's model made, with the help of AI.
 
-The short description is "An early sim racing game: three cars, three tracks, honest physics". The tag `low-poly` is gone, since it isn't true any more.
+The short description is "A sim racing game in beta: three cars, three tracks, honest physics". The tag `low-poly` is gone, since it isn't true any more.
 
 Cover and screenshots: those in [assets/itch](../assets/itch). They are on the page since the release `6b46037` of 2026-12-27, and show the display in the car and the paint schemes. The owner chose them. They are real pictures of the game at high quality: screenshots 1, 2 and 5 are single images from races, and for the cover and screenshots 3 and 4 the cars were put in place, as for `--looks`. Only the logo, the name and the darker top of the cover were added.

@@ -6,9 +6,9 @@
 #   tools/release/github --approved VERSION [SYSTEM...]   the same, and publishes them. It needs the owner's go-ahead for that release.
 #
 # VERSION is that on itch.io, such as "2026-12-30 ea2877f0", and a SYSTEM is windows, mac or linux, all three if left out.
-# tools/publish runs it after its uploads. The files come from itch.io, so both places have the same, and a release from
-# the Linux PC still has the last game for macOS: the website's links lead to the newest release, and each needs its file.
-# If the release is there already, it gets only the named files anew. It takes about a minute, and then the upload of 850 MB.
+# A SYSTEM that is named must have that very VERSION. Without names, the game for macOS may be older, as after a release from
+# the Linux PC: the website's links lead to the newest release, and each needs its file. tools/publish runs this after its
+# uploads, and the files come from itch.io, so both places have the same. A release that is there gets only the named files anew. It takes about a minute, and then the upload of 850 MB.
 set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
 page=strikeside/trailbrake
@@ -16,12 +16,12 @@ repository=palemdev/trailbrake
 place=$PWD/target/release/github
 
 stop() { echo "github: $*" >&2; exit 1; }
-usage() { sed -n '2,12s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+usage() { sed -n '2,13s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 case $1 in --build | --approved) ;; *) usage ;; esac
 what=$1 version=$2
 shift 2
-systems=("$@")
+systems=("$@") exact=" windows linux $* "
 [ $# -gt 0 ] || systems=(windows mac linux)
 for system in "${systems[@]}"; do
     case $system in windows | mac | linux) ;; *) usage ;; esac
@@ -30,18 +30,30 @@ done
 commit=$(git rev-parse --verify -q "${version#* }^{commit}") || stop "there is no commit ${version#* } here"
 tag=alpha-${version/ /-}
 
-# itch.io works on an upload for a while before others get it. A game for macOS may be older than the others.
+# "false" if it is public, and "true" if an upload was interrupted before that.
+draft=missing
+if [ "$what" = --approved ]; then
+    gh auth status > /dev/null 2>&1 || stop "gh isn't there, or not logged in to GitHub"
+    draft=$(gh release view "$tag" -R "$repository" --json isDraft --jq .isDraft 2> /dev/null) || draft=missing
+    # A new release needs all files, whatever was named.
+    [ "$draft" = false ] || systems=(windows mac linux)
+fi
+
+# itch.io works on an upload for a while before others get it, and until then offers the one before.
 ready() {
     butler status "$page" --json | python3 -c '
 import json, sys
-version, *systems = sys.argv[1:]
+version, exact, *systems = sys.argv[1:]
 for line in sys.stdin:
     told = json.loads(line)
     if told.get("type") == "result":
-        heads = {channel["name"]: channel["head"] for channel in told["value"]["channels"]}
-        sys.exit(not all(heads[f"{name}-alpha"]["state"] == "completed" and (name == "mac" or heads[f"{name}-alpha"]["userVersion"] == version)
-                         for name in systems))
-sys.exit(1)' "$version" "${systems[@]}"
+        channels = {channel["name"]: channel for channel in told["value"]["channels"]}
+        def done(name):
+            channel = channels[f"{name}-alpha"]
+            return not channel.get("pending") and channel["head"]["state"] == "completed" and (
+                name not in exact.split() or channel["head"]["userVersion"] == version)
+        sys.exit(not all(map(done, systems)))
+sys.exit(1)' "$version" "$exact" "${systems[@]}"
 }
 for _ in {1..60}; do
     ! ready || break
@@ -65,16 +77,27 @@ files=()
 for system in "${systems[@]}"; do
     files+=("$place/Trailbrake-$system.zip")
     is=$(head -n 1 "$place/$system/Trailbrake/README.txt" | tr -d '\r')
-    [ "$system" = mac ] || [ "$is" = "Trailbrake, alpha $version" ] || stop "the game for $system is \"$is\""
+    [[ $exact != *" $system "* ]] || [ "$is" = "Trailbrake, alpha $version" ] || stop "the game for $system is \"$is\""
     echo "github: $system has \"$is\""
 done
 ls -lh "${files[@]}"
 [ "$what" = --approved ] || exit 0
 
-if gh release view "$tag" -R "$repository" > /dev/null 2>&1; then
-    gh release upload "$tag" -R "$repository" --clobber "${files[@]}"
+if [ "$draft" = false ]; then
+    # Beside the old file first, so that its link is dead for a moment only.
+    for file in "${files[@]}"; do
+        name=$(basename "$file")
+        mv "$file" "$file.new.zip"
+        gh release upload "$tag" -R "$repository" --clobber "$file.new.zip"
+        mv "$file.new.zip" "$file"
+        asset=$(gh release view "$tag" -R "$repository" --json assets --jq ".assets[] | select(.name == \"$name.new.zip\") | .apiUrl")
+        [ -n "$asset" ] || stop "GitHub doesn't have $name.new.zip"
+        # It isn't there if this was interrupted here before.
+        gh release delete-asset "$tag" "$name" -R "$repository" --yes || true
+        gh api -X PATCH "$asset" -f name="$name" > /dev/null || stop "THE DOWNLOAD $name IS MISSING: run this again"
+    done
 else
-    [ ${#files[@]} = 3 ] || stop "$tag isn't on GitHub yet, so it needs all three systems"
+    [ "$draft" = missing ] || gh release delete "$tag" -R "$repository" --yes
     # It becomes public only once all files are there.
     { git show "$commit:docs/NEWS.md" | awk '/^## /{n++} n==1' | tail -n +2
       echo
@@ -83,7 +106,7 @@ else
 fi
 for system in "${systems[@]}"; do
     link=https://github.com/$repository/releases/latest/download/Trailbrake-$system.zip
-    size=$(curl -sfIL --retry 5 --retry-all-errors --max-time 20 "$link" | tr -d '\r' | awk 'tolower($1) == "content-length:" {size = $2} END {print size}')
+    size=$(curl -sfIL --retry 5 --retry-all-errors --max-time 20 "$link" | tr -d '\r' | awk 'tolower($1) == "content-length:" {size = $2} END {print size}') || size=
     [ "$size" = "$(($(wc -c < "$place/Trailbrake-$system.zip")))" ] || stop "$link doesn't lead to the new file"
 done
 echo "github: the website's links lead to $version"

@@ -45,8 +45,8 @@ validate_servers() {
         [ "$(cat target/server/linux/TrailbrakeServer/version)" = "$version" ] || stop "a server isn't $version"
 }
 push_servers() {
-    butler push target/windows/TrailbrakeServer "$page:server-windows-alpha" --userversion "${version#alpha }"
-    butler push target/server/linux/TrailbrakeServer "$page:server-linux-alpha" --userversion "${version#alpha }"
+    butler push target/windows/TrailbrakeServer "$page:server-windows-alpha" --userversion "${version#beta }"
+    butler push target/server/linux/TrailbrakeServer "$page:server-linux-alpha" --userversion "${version#beta }"
 }
 
 # Everything that an upload from a Mac needs, so that it doesn't stop half way.
@@ -67,7 +67,7 @@ sign_mac() {
 }
 # butler would otherwise change files of the signed app: https://github.com/itchio/butler/issues/234
 push_mac() {
-    butler push --no-fix-permissions "$mac" "$page:mac-alpha" --userversion "${version#alpha }"
+    butler push --no-fix-permissions "$mac" "$page:mac-alpha" --userversion "${version#beta }"
 }
 
 check_github() {
@@ -75,8 +75,8 @@ check_github() {
 }
 # For the website's buttons. The release is out on itch.io by then, so this is no reason to stop.
 on_github() { # [SYSTEM...]
-    tools/release/github --approved "${version#alpha }" "$@" ||
-        echo "publish: THE WEBSITE DOESN'T OFFER THIS VERSION YET. Run: tools/release/github --approved '${version#alpha }' $*" >&2
+    tools/release/github --approved "${version#beta }" "$@" ||
+        echo "publish: THE WEBSITE DOESN'T OFFER THIS VERSION YET. Run: tools/release/github --approved '${version#beta }' $*" >&2
 }
 
 live_version() {
@@ -97,7 +97,7 @@ publish_mac_only() { # COMMIT
     tools/photo/files --check || stop "the files of the quality photo aren't all here"
     version=$(live_version) || stop "itch.io doesn't say what the last release was"
     released=${version#* }
-    version="alpha $version"
+    version="beta $version"
     changed=$(git diff --name-only --no-renames "$released" HEAD -- . ":!tools/photo/files.txt") &&
         git diff --quiet "$released" HEAD -- tools/photo/files.txt || stop "$released isn't here, or its files of the quality photo were others"
     # Only what is no part of the game.
@@ -108,14 +108,14 @@ publish_mac_only() { # COMMIT
     sign_mac
     is_unchanged
     is_public || stop "the page isn't public any more"
-    [ "alpha $(live_version)" = "$version" ] || stop "another release went out meanwhile"
+    [ "beta $(live_version)" = "$version" ] || stop "another release went out meanwhile"
     push_mac
     butler status "$page"
     on_github mac
 }
 
 publish_from_mac() {
-    version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)" # as the builds name it
+    version="beta $(git show -s --format=%cs) $(git rev-parse --short HEAD)" # as the builds name it
     tools/release/linux --stock
     tools/release/check-linux
     grep -aqxF "Trailbrake, $version" <(tr -d '\r' < target/windows/Trailbrake/README.txt) || stop "the Windows version isn't $version"
@@ -126,15 +126,15 @@ publish_from_mac() {
     sign_mac
     is_unchanged
     is_public || stop "the page isn't public any more"
-    butler push target/windows/Trailbrake "$page:windows-alpha" --userversion "${version#alpha }"
-    butler push target/release/linux/Trailbrake "$page:linux-alpha" --userversion "${version#alpha }"
+    butler push target/windows/Trailbrake "$page:windows-alpha" --userversion "${version#beta }"
+    butler push target/release/linux/Trailbrake "$page:linux-alpha" --userversion "${version#beta }"
     push_servers
     # After the servers, so that a failure here leaves nobody without one.
     push_mac
     butler status "$page"
     on_github windows mac linux
-    tools/release/announce "${version#alpha }" ||
-        echo "publish: the release is out, but Discord doesn't know: tools/release/announce '${version#alpha }'" >&2
+    tools/release/announce "${version#beta }" ||
+        echo "publish: the release is out, but Discord doesn't know: tools/release/announce '${version#beta }'" >&2
 }
 # Skips it only if this very state has passed it as a whole, but for documents.
 run_ci() {
@@ -225,13 +225,13 @@ main() {
         read -rp "Upload $version to $page? Type yes: " answer
         [ "$answer" = yes ] || stop "not confirmed"
     fi
-    butler push target/windows/Trailbrake "$page:windows-alpha" --userversion "${version#alpha }"
-    butler push target/release/linux/Trailbrake "$page:linux-alpha" --userversion "${version#alpha }"
+    butler push target/windows/Trailbrake "$page:windows-alpha" --userversion "${version#beta }"
+    butler push target/release/linux/Trailbrake "$page:linux-alpha" --userversion "${version#beta }"
     push_servers
     butler status "$page"
     on_github
     # The release is out by now, so this is no reason to fail.
-    tools/release/announce "${version#alpha }" ||
-        echo "publish: the release is out, but Discord doesn't know: tools/release/announce '${version#alpha }'" >&2
+    tools/release/announce "${version#beta }" ||
+        echo "publish: the release is out, but Discord doesn't know: tools/release/announce '${version#beta }'" >&2
 }
 main "$@"

@@ -23,7 +23,7 @@ for name in older newest silent tests; do
     ln -s "$PWD/content" "$out/$name.release/content"
     commit=aaaaaaaa day=2026-12-30
     [ "$name" != newest ] || commit=cccccccc day=2027-01-05
-    echo "alpha $day $commit" > "$out/$name.release/version"
+    echo "beta $day $commit" > "$out/$name.release/version"
     # A test version for the Mac has the name of a release, but offers all tracks.
     handed "$name" --content "$out/$name.release/content" $([ "$name" != tests ] || echo --all-tracks)
     games[$name]=$running

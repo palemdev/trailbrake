@@ -338,8 +338,14 @@ static int32_t chain_create(const VkSurfaceCapabilitiesKHR *surface, VkExtent2D 
     }
     VkFormat format = VK_FORMAT_UNDEFINED;
     int32_t code = tb_gfx_surface_format(&format);
+    const bool is_new = code == TB_OK && format != tb_gfx.format;
     if (code == TB_OK) {
         code = tb_gfx_pipeline_set_format(format);
+    }
+    if (code == TB_OK && is_new) {
+        // The window may have another size since, so this looks again. The chain that is there has the other format.
+        tb_gfx.chain_stale = true;
+        return TB_SKIPPED;
     }
     VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
     if (code == TB_OK) {

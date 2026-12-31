@@ -2,7 +2,7 @@
 
 Up to twelve people drive together on a server. Anybody can run one: on the PC they play on, at home, or on a rented machine. It has no window, and needs no graphics card.
 
-**It is an early test version.** Nothing about it is secret or protected: whoever knows the address can join under any name, and names and inputs aren't encrypted on the way.
+**It is in beta.** Nothing about it is secret or protected: whoever knows the address can join under any name, and names and inputs aren't encrypted on the way.
 
 ## Start it
 

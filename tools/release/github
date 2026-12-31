@@ -28,7 +28,7 @@ for system in "${systems[@]}"; do
 done
 [[ $version =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9a-f]{7,40}$ ]] || stop "$version isn't a version"
 commit=$(git rev-parse --verify -q "${version#* }^{commit}") || stop "there is no commit ${version#* } here"
-tag=alpha-${version/ /-}
+tag=beta-${version/ /-}
 
 # "false" if it is public, and "true" if an upload was interrupted before that.
 draft=missing
@@ -77,7 +77,7 @@ files=()
 for system in "${systems[@]}"; do
     files+=("$place/Trailbrake-$system.zip")
     is=$(head -n 1 "$place/$system/Trailbrake/README.txt" | tr -d '\r')
-    [[ $exact != *" $system "* ]] || [ "$is" = "Trailbrake, alpha $version" ] || stop "the game for $system is \"$is\""
+    [[ $exact != *" $system "* ]] || [ "$is" = "Trailbrake, beta $version" ] || stop "the game for $system is \"$is\""
     echo "github: $system has \"$is\""
 done
 ls -lh "${files[@]}"
@@ -102,7 +102,7 @@ else
     { git show "$commit:docs/NEWS.md" | awk '/^## /{n++} n==1' | tail -n +2
       echo
       echo "How to start it: https://trailbrake.gg/download.html"; } |
-        gh release create "$tag" -R "$repository" --target "$commit" --title "Trailbrake, alpha $version" --notes-file - --latest "${files[@]}"
+        gh release create "$tag" -R "$repository" --target "$commit" --title "Trailbrake, beta $version" --notes-file - --latest "${files[@]}"
 fi
 for system in "${systems[@]}"; do
     link=https://github.com/$repository/releases/latest/download/Trailbrake-$system.zip

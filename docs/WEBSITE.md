@@ -165,7 +165,7 @@ Once that is online, the owner's accounts tell the search engines of the site:
 | Risk | Response |
 |---|---|
 | Someone has rights to the name | No such trademark was in the US register, Swissreg or TMview, which covers the EU, on 2026-12-28. [STEAM.md](STEAM.md) has more. |
-| The game crashes for the first strangers | Step 4 comes before the opening. The page says that it is an early version. |
+| The game crashes for the first strangers | Step 4 comes before the opening. The page says that it is in beta. |
 | Players can't join a server after a release, since all need the same version | The page about servers says so |
 | The site falls behind the game | News and version come from the release, and pictures from a script |
 | Many people come at once | A small page, the downloads on GitHub, and a limit on what the web server may use |

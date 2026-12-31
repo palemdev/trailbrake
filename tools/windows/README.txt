@@ -1,5 +1,5 @@
 Trailbrake, VERSION
-An early test version of a sim racing game. Thank you for trying it.
+A sim racing game, now in beta. Thank you for trying it.
 
 START
   Unpack the whole zip into a folder, then start Trailbrake.exe there.
@@ -61,7 +61,7 @@ MORE TRACKS
   Somebody has drawn one and sent you its files? Put them into the folder
   "tracks" there, and start the game again. The start screen offers it after
   the game's own ones.
-  Trailbrake is still an alpha: a new version can change how tracks work, so
+  Trailbrake is still in beta: a new version can change how tracks work, so
   one made for an older version may drive differently or need to be made
   again.
 

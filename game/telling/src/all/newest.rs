@@ -36,11 +36,12 @@ impl Newest {
     }
 }
 
-/// The day and the commit of a release, which is called such as "alpha 2026-12-30 ea2877f0". `None` for every other build.
+/// The day and the commit of a release, which is called such as "beta 2026-12-30 ea2877f0". `None` for every other build,
+/// and for the alphas until 2026-12-30, which never ask.
 fn release_of(version: &str) -> Option<(&str, &str)> {
     let mut words = version.split(' ');
     let (kind, day, commit) = (words.next()?, words.next()?, words.next()?);
-    if kind == "alpha" && words.next().is_none() && is_day(day) && is_commit(commit) { Some((day, commit)) } else { None }
+    if kind == "beta" && words.next().is_none() && is_day(day) && is_commit(commit) { Some((day, commit)) } else { None }
 }
 
 /// Such as 2026-12-30, so that the later of two is the greater text.
@@ -86,25 +87,25 @@ mod tests {
     #[test]
     fn an_older_release_is_outdated() {
         let is = |version: &str, system: &str| is_outdated(version, RELEASES, system);
-        assert!(!is("alpha 2027-01-05 cccccccc", "linux") && !is("alpha 2027-01-05 ccccccccc", "windows"));
-        assert!(is("alpha 2026-12-30 bbbbbbbb", "linux") && is("alpha 2026-12-30 aaaaaaaa", "windows"));
-        assert!(is("alpha 2026-12-24 0123456", "linux"));
+        assert!(!is("beta 2027-01-05 cccccccc", "linux") && !is("beta 2027-01-05 ccccccccc", "windows"));
+        assert!(is("beta 2026-12-30 bbbbbbbb", "linux") && is("beta 2026-12-30 aaaaaaaa", "windows"));
+        assert!(is("beta 2026-12-24 0123456", "linux"));
         // The Mac doesn't have the newest.
-        assert!(!is("alpha 2026-12-30 bbbbbbbb", "macos") && is("alpha 2026-12-30 aaaaaaaa", "macos"));
-        assert!(!is("alpha 2026-12-30 aaaaaaaa", "freebsd"));
+        assert!(!is("beta 2026-12-30 bbbbbbbb", "macos") && is("beta 2026-12-30 aaaaaaaa", "macos"));
+        assert!(!is("beta 2026-12-30 aaaaaaaa", "freebsd"));
     }
 
     /// A release reaches some players before the website knows of it.
     #[test]
     fn what_the_website_does_not_know_yet_is_not_outdated() {
-        assert!(!is_outdated("alpha 2027-01-06 dddddddd", RELEASES, "linux"));
-        assert!(!is_outdated("alpha 2027-01-05 dddddddd", RELEASES, "linux"));
+        assert!(!is_outdated("beta 2027-01-06 dddddddd", RELEASES, "linux"));
+        assert!(!is_outdated("beta 2027-01-05 dddddddd", RELEASES, "linux"));
     }
 
     #[test]
     fn only_releases_ask() {
-        assert!(Newest::of("alpha 2026-12-30 ea2877f0") == Newest::NotAsked);
-        for other in ["development", "", "alpha 2026-12-30 ea2877f0, changed", "new-version ea2877f0, 2026-12-31 10:00", "alpha 2026-12-30", "alpha today ea2877f0"] {
+        assert!(Newest::of("beta 2026-12-30 ea2877f0") == Newest::NotAsked);
+        for other in ["development", "", "alpha 2026-12-30 ea2877f0", "beta 2026-12-30 ea2877f0, changed", "new-version ea2877f0, 2026-12-31 10:00", "beta 2026-12-30", "beta today ea2877f0"] {
             assert!(Newest::of(other) == Newest::Never && !is_outdated(other, RELEASES, "linux"));
         }
     }
@@ -112,7 +113,7 @@ mod tests {
     #[test]
     fn a_strange_answer_says_nothing() {
         for strange in ["", "\n\n", "<html>sign in here</html>", "2027-01-05", "9999 ffffffff linux", "2027-01-05 cccccccc", "2027-01-05 cccccccc\tlinux"] {
-            assert!(!is_outdated("alpha 2026-12-30 aaaaaaaa", strange, "linux"));
+            assert!(!is_outdated("beta 2026-12-30 aaaaaaaa", strange, "linux"));
         }
     }
 }

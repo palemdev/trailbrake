@@ -152,7 +152,11 @@ bool SDL_HideCursor(void) {
 
 void SDL_PumpEvents(void) {
     void (*real)(void) = dlsym(RTLD_NEXT, "SDL_PumpEvents");
-    if (began == 0) began = SDL_GetTicks();
+    // The backend also pumps while it compiles the shaders, which takes longer on some days than on others.
+    if (began == 0) {
+        real();
+        return;
+    }
     const Uint64 now = SDL_GetTicks();
     while (next < count && acts[next].at <= (int)(now - began)) {
         if (strcmp(acts[next].what, "until") == 0) {
@@ -166,6 +170,12 @@ void SDL_PumpEvents(void) {
         act(&acts[next++]);
     }
     real();
+}
+
+int SDL_PeepEvents(SDL_Event *events, int most, SDL_EventAction action, Uint32 first, Uint32 last) {
+    int (*real)(SDL_Event *, int, SDL_EventAction, Uint32, Uint32) = dlsym(RTLD_NEXT, "SDL_PeepEvents");
+    if (began == 0) began = SDL_GetTicks();
+    return real(events, most, action, first, last);
 }
 
 void SDL_Quit(void) {

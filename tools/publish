@@ -1,10 +1,10 @@
 #!/bin/bash
-# Uploads the game for Windows and Linux to its page on itch.io. Every release needs the owner's go-ahead.
+# Uploads the game for Windows and Linux, and from a Mac also for macOS, to its page on itch.io. Every release needs the owner's go-ahead.
 #
 #   tools/publish                     checks and builds everything, asks, and uploads
 #   tools/publish --approved COMMIT   the same without asking, for an agent that the owner told to release this commit
 #   tools/publish --from-mac --approved COMMIT
-#                                     Windows and Linux from a Mac, for as long as the Linux PC is away. There is no
+#                                     Windows, Linux and macOS from a Mac, the only place that can make the last. There is no
 #                                     Rattle there, so tools/macos/check and tools/release/check-linux take the place of
 #                                     ci.sh, and nothing is proved.
 #   tools/publish --local             only makes target/release/Trailbrake{,Server}-{windows,linux}.zip, and contacts nobody
@@ -49,9 +49,14 @@ push_servers() {
 check_logins() {
     [ -s ~/.config/trailbrake/discord-webhook ] || stop "there is no ~/.config/trailbrake/discord-webhook"
     docker info > /dev/null 2>&1 || stop "Docker isn't running"
+    security find-identity -v -p codesigning | grep -q '"Developer ID Application:' ||
+        stop "there is no Developer ID Application certificate in the keychain"
+    xcrun notarytool history --keychain-profile trailbrake > /dev/null 2>&1 ||
+        stop "Apple's check has no login, see tools/release/macos"
 }
 
 publish_from_mac() {
+    local mac=target/release/macos/Trailbrake
     version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)" # as the builds name it
     tools/release/linux --stock
     tools/release/check-linux
@@ -60,11 +65,19 @@ publish_from_mac() {
     butler validate --platform windows --arch amd64 target/windows/Trailbrake
     butler validate --platform linux --arch amd64 target/release/linux/Trailbrake
     validate_servers
+    # Last, since it sends the app to Apple.
+    tools/release/macos sign
+    [ "$(cat "$mac/Trailbrake.app/Contents/Resources/version")" = "$version" ] || stop "the macOS version isn't $version"
+    # It knows no arm64 for macOS, and looks only at the files and .itch.toml.
+    butler validate --platform osx --arch amd64 "$mac"
     is_unchanged
     is_public || stop "the page isn't public any more"
     butler push target/windows/Trailbrake "$page:windows-alpha" --userversion "${version#alpha }"
     butler push target/release/linux/Trailbrake "$page:linux-alpha" --userversion "${version#alpha }"
     push_servers
+    # After the servers, so that a failure here leaves nobody without one. butler would otherwise change files of the signed
+    # app: https://github.com/itchio/butler/issues/234
+    butler push --no-fix-permissions "$mac" "$page:mac-alpha" --userversion "${version#alpha }"
     butler status "$page"
     tools/release/announce "${version#alpha }" ||
         echo "publish: the release is out, but Discord doesn't know: tools/release/announce '${version#alpha }'" >&2
@@ -121,7 +134,7 @@ main() {
         mkdir -p target
         if [ -n "$from_mac" ]; then
             echo "== All tests, which takes a few minutes"
-            { tools/macos/build && tools/macos/check; } > "$log" 2>&1 ||
+            { tools/release/macos build && tools/macos/check; } > "$log" 2>&1 ||
                 { tail -n 20 "$log" >&2; stop "the Mac's checks failed, see $log"; }
         else
             run_ci

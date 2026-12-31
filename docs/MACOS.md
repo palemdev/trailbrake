@@ -1,6 +1,6 @@
 # macOS
 
-The game for a Mac with Apple's own processors, for the owner to run there. It is the same source, compiled by stock Rust and Clang, as for [Windows](WINDOWS.md). Rattle has no target for macOS, so **this build has no proof of memory safety**. Linux keeps them.
+The game for a Mac with Apple's own processors. It is the same source, compiled by stock Rust and Clang, as for [Windows](WINDOWS.md). Rattle has no target for macOS, so **this build has no proof of memory safety**. Linux keeps them.
 
 | Command | What it does |
 |---|---|
@@ -38,7 +38,7 @@ On a MacBook Pro with an M1 Pro and macOS 26.7:
 
 ## A download for others
 
-The owner decided on 2026-12-25 that none goes online for now. The script for one is there, but Apple has never checked its app.
+The owner decided on 2026-12-31 to offer one on itch.io, after a no on 2026-12-25. `tools/publish --from-mac` uploads it, as [ITCH.md](ITCH.md) says.
 
 What `tools/macos/build` makes is signed for that Mac only, and needs its version of macOS or a newer one. `tools/release/macos` makes the app for others:
 

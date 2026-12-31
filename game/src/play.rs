@@ -8,7 +8,8 @@ use crate::monitors;
 use crate::options::Options;
 use crate::painter::{graphics, Looks, Painted, Painter};
 use recording::{self, Label, Recording};
-use crate::online::Wish;
+use crate::newest::Newest;
+use crate::online::{self, Wish};
 use crate::screens::{Pages, Shown};
 use crate::script::{Driver, Trick};
 use crate::servers::Servers;
@@ -120,7 +121,7 @@ fn driven(
     let painter = Painter::new(backend, &info, shapes)?;
     let mut devices = Devices::new();
     let wheel = Wheel::new(backend, &store, &options.name);
-    let mut kept = Kept { store, keeper, settings, servers, wheel, folder: Folder::new(), joins: None };
+    let mut kept = Kept { store, keeper, settings, servers, wheel, folder: Folder::new(), joins: None, newest: Newest::Never };
     let mut round = Round { of_run, base: of_run, own: Worn { car, file, info }, number, setups, painter, track: None, complaint };
     // Before this drive leaves a recording.
     let is_new = is_new_player(options, &kept.settings);
@@ -128,6 +129,11 @@ fn driven(
     // The driver begins when ready, on the start screen.
     let begins_there = options.script.is_none() && !options.go && !options.demo;
     let is_test = options.is_fast || options.film || options.tests_graphics || options.picture.is_some() || options.frames.is_some();
+    if options.has_new_version {
+        kept.newest = Newest::Out;
+    } else if begins_there && !is_test && !options.has_all_tracks {
+        kept.newest = Newest::of(&online::version(&options.cars));
+    }
     let curtain = Curtain::new(round.painter.letters(), begins_there && !is_test);
     let mut frames = Frames::new(monitors::of(kept.settings.present(), options).is_some(), curtain);
     if let Some((making, progress)) = track {
@@ -555,6 +561,7 @@ impl Run<'_, '_> {
             self.statistics.read(&reading, frame_time);
             self.game.is_reviewing = self.pages.has_review();
             self.game.gaze = self.pages.gaze();
+            self.game.follow_newest(backend, self.pages.has_start_screen());
             self.game.follow(backend, &reading, &stats, frame_time, self.pages.has_start_screen())?;
             if self.game.has_qualified() {
                 if script.is_none() {
@@ -719,6 +726,7 @@ impl Run<'_, '_> {
             let place = self.pages.place(self.game, middle.size);
             let (notice, below, aside) = self.game.painter.hud().notice(middle.size, place);
             let page = self.pages.quads(self.game, middle, below, aside);
+            self.curtain.set_apart(self.pages.banner_left(self.game));
             let has_card = self.pages.has_track_card(self.game);
             if has_card {
                 self.curtain.tell_best(self.game.told_best());

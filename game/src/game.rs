@@ -14,6 +14,7 @@ use crate::flags::{ruling_text, PointsTold};
 use crate::headset;
 use crate::monitors;
 use crate::notice::{Notice, LONG, SHORT};
+use crate::newest::{is_outdated, Newest};
 use crate::online::{self, Wish};
 use crate::options::Options;
 use crate::paint::Paints;
@@ -124,6 +125,7 @@ pub struct Kept {
     pub folder: Folder,
     /// The next game asks this server.
     pub joins: Option<Joins>,
+    pub newest: Newest,
 }
 
 /// On the way to a server where everybody drives another car or on another track.
@@ -200,6 +202,9 @@ pub struct Game<'a> {
     /// Whether the session is on a server, and how it was in the last reading.
     is_online: bool,
     online: Option<Arc<OnlineNow>>,
+    pub newest: Newest,
+    /// The player wants the page with the newer version.
+    pub wants_download: bool,
     pub servers: Servers,
     /// The last one asked for, to try it again.
     wish: Option<Wish>,
@@ -332,7 +337,7 @@ impl<'a> Game<'a> {
         kept: Kept,
         complaint: Option<String>,
     ) -> Game<'a> {
-        let Kept { store, keeper, settings, servers, mut wheel, folder, joins } = kept;
+        let Kept { store, keeper, settings, servers, mut wheel, folder, joins, newest } = kept;
         let has_wish = joins.is_some();
         let (wish, there, tried) = match joins {
             Some(Joins { wish, names, place }) => (Some(wish), names, Some(place)),
@@ -372,6 +377,8 @@ impl<'a> Game<'a> {
             is_online: false,
             online: None,
             servers,
+            newest,
+            wants_download: false,
             wish,
             there,
             tried,
@@ -510,6 +517,31 @@ impl<'a> Game<'a> {
         }
     }
 
+    /// Asks once whether a newer version is out, as soon as the start screen is there, and opens its page if the player wants it.
+    pub fn follow_newest(&mut self, backend: &mut Backend, is_at_start: bool) {
+        if std::mem::take(&mut self.wants_download) {
+            let result = backend.open_downloads();
+            say(&format!("new version: opened its page, {result:?}"));
+            self.newest = if result.is_ok() { Newest::Opened } else { Newest::NoBrowser };
+        }
+        match self.newest {
+            Newest::NotAsked if is_at_start && self.settings.present().is_on(Setting::NewVersions) => {
+                self.newest = if backend.ask_releases().is_ok() { Newest::Asked } else { Newest::No };
+            }
+            Newest::Asked => {
+                let answer = backend.releases();
+                if let Ok(None) = answer {
+                    return;
+                }
+                let version = online::version(&self.options.cars);
+                let is_out = matches!(&answer, Ok(Some(releases)) if is_outdated(&version, releases, std::env::consts::OS));
+                say(&format!("new version: {}", if is_out { "yes" } else if answer.is_ok() { "no" } else { "unknown" }));
+                self.newest = if is_out { Newest::Out } else { Newest::No };
+            }
+            _ => {}
+        }
+    }
+
     /// Something that went wrong, for the log and the player.
     pub fn warn(&mut self, message: String) {
         complain(&message);
@@ -524,7 +556,7 @@ impl<'a> Game<'a> {
         let folder = self.trainer.take().map(|trainer| trainer.leave(&mut self, is_for_track)).unwrap_or_else(Folder::new);
         let joins = self.joins();
         let Game { notice, session, mut notes, writer, mut old_writers, mut laps, timing, painter, car, base, .. } = self;
-        let Game { store, keeper, settings, servers, wheel, .. } = self;
+        let Game { store, keeper, settings, servers, wheel, newest, .. } = self;
         let timing = timing.and(session.stop(&mut notes));
         log_laps(&notes);
         // The last notes may end a lap, so the laps come before the store ends.
@@ -543,7 +575,7 @@ impl<'a> Game<'a> {
         // The session has dropped its tape, so the last recording is complete.
         old_writers.extend(writer);
         let paths = old_writers.into_iter().flat_map(|writer| writer.finish()).collect();
-        Left { kept: Kept { store, keeper, settings, servers, wheel, folder, joins }, notice, painter, car, base, timing, paths }
+        Left { kept: Kept { store, keeper, settings, servers, wheel, folder, joins, newest }, notice, painter, car, base, timing, paths }
     }
 
     /// How things are now, with all cars.

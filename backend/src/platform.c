@@ -42,6 +42,20 @@ static size_t typed_end = 0;
 static TbEvent hat_events[4];
 static size_t hat_at = 0, hat_end = 0;
 
+// The program that asks which versions are out, and what it has said so far.
+static SDL_Process *asking = NULL;
+static uint8_t answer[TB_MAX_RELEASES];
+static size_t answer_length = 0;
+
+static void stop_asking(void) {
+    if (asking == NULL) return;
+    int code;
+    // One that has ended is only laid to rest.
+    if (!SDL_WaitProcess(asking, false, &code)) SDL_KillProcess(asking, true);
+    SDL_DestroyProcess(asking);
+    asking = NULL;
+}
+
 // ---- Lifecycle -------------------------------------------------------------------------------
 
 // SDL's own handler may open a dialog or abort. This one lets SDL carry on.
@@ -140,6 +154,7 @@ int32_t tb_platform_init(const TbConfig *config, const char *title) {
 // Also called after a part of tb_platform_init has failed.
 void tb_platform_shutdown(void) {
     const bool wheels_ended = tb_wheels_shutdown();
+    stop_asking();
     for (size_t i = 0; i < MAX_PADS; i++) {
         if (pads[i].id != 0) SDL_CloseGamepad(pads[i].gamepad);
         pads[i] = (Pad){ 0, NULL };
@@ -257,6 +272,86 @@ static void paste(void) {
 
 bool tb_platform_copy(const char *text) {
     return SDL_SetClipboardText(text);
+}
+
+static SDL_Process *begin(const char *const *words) {
+    const SDL_PropertiesID how = SDL_CreateProperties();
+    if (how == 0) return NULL;
+    // SDL only reads the words.
+    SDL_SetPointerProperty(how, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)(uintptr_t)words);
+    SDL_SetNumberProperty(how, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_NULL);
+    SDL_SetNumberProperty(how, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetNumberProperty(how, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
+    SDL_Process *process = SDL_CreateProcessWithProperties(how);
+    SDL_DestroyProperties(how);
+    return process;
+}
+
+#define RELEASES "https://trailbrake.gg/releases.txt"
+
+int32_t tb_platform_ask(void) {
+    if (asking != NULL) return TB_ERR_STATE;
+    answer_length = 0;
+#ifdef _WIN32
+    // By its whole path, since Windows would look for it in the game's folder and the present one first.
+    const char *system = SDL_getenv("SystemRoot");
+    char curl[300];
+    const int length = SDL_snprintf(curl, sizeof curl, "%s\\System32\\curl.exe", system == NULL ? "C:\\Windows" : system);
+    if (length < 0 || (size_t)length >= sizeof curl) return TB_ERR_PLATFORM;
+#else
+    const char *const curl = "curl";
+#endif
+    // -q leaves out the player's own settings for it.
+    const char *const by_curl[] = { curl, "-q", "-sf", "--proto", "=https", "--max-time", "10", "-A", "Trailbrake", RELEASES, NULL };
+    asking = begin(by_curl);
+#ifndef _WIN32
+    const char *const by_wget[] = { "wget", "--no-config", "-q", "-O", "-", "-T", "10", "-t", "1", "--max-redirect=0",
+                                    "-U", "Trailbrake", RELEASES, NULL };
+    if (asking == NULL) asking = begin(by_wget);
+#endif
+    return asking == NULL ? TB_ERR_PLATFORM : TB_OK;
+}
+
+int32_t tb_platform_answer(uint8_t *out, size_t out_len) {
+    if (asking == NULL) return TB_ERR_STATE;
+    SDL_IOStream *from = SDL_GetProcessOutput(asking);
+    int32_t result = TB_ERR_PLATFORM;
+    while (from != NULL) {
+        uint8_t beyond;
+        const bool is_full = answer_length == sizeof answer;
+        const size_t got = SDL_ReadIO(from, is_full ? &beyond : answer + answer_length, is_full ? 1 : sizeof answer - answer_length);
+        if (got == 0) {
+            const SDL_IOStatus status = SDL_GetIOStatus(from);
+            if (status == SDL_IO_STATUS_NOT_READY) return 0;
+            if (status != SDL_IO_STATUS_EOF) break;
+            int code;
+            // It has said all, but may still be about to end.
+            if (!SDL_WaitProcess(asking, false, &code)) return 0;
+            if (code == 0 && answer_length > 0) result = answer_length > out_len ? TB_ERR_LIMIT : (int32_t)answer_length;
+            break;
+        }
+        if (is_full) {
+            result = TB_ERR_LIMIT;
+            break;
+        }
+        answer_length += got;
+    }
+    if (result > 0) memcpy(out, answer, answer_length);
+    stop_asking();
+    return result;
+}
+
+// With a system behind it, the page starts that download by itself and shows nothing of the others.
+#if defined(_WIN32)
+#define DOWNLOADS "https://trailbrake.gg/download.html?windows"
+#elif defined(__APPLE__)
+#define DOWNLOADS "https://trailbrake.gg/download.html?mac"
+#else
+#define DOWNLOADS "https://trailbrake.gg/download.html?linux"
+#endif
+
+bool tb_platform_downloads(void) {
+    return SDL_OpenURL(DOWNLOADS);
 }
 
 // Writes the processor's own name for itself, of 48 bytes with zeros at the end, or nothing.

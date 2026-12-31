@@ -66,7 +66,7 @@ pub fn values(setup: &str) -> wire::Values {
 }
 
 /// Of the program, from a file beside the content's folder. Each release has one, and so has each server.
-fn version(cars: &str) -> String {
+pub fn version(cars: &str) -> String {
     let folder = Path::new(cars).parent().and_then(Path::parent).unwrap_or(Path::new(""));
     let text = std::fs::read_to_string(folder.join("version")).unwrap_or_default();
     let version = clean_name(&text, MOST_TEXT);

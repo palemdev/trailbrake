@@ -62,6 +62,7 @@ For tests:
   --go             start driving at once, and not on the start screen. With --race or --watch, that is the race
   --graphics-test  open the test of the graphics card, write its results, and quit. On Windows they are in the
                    clipboard too
+  --new-version    say on the start screen that a newer version is out, without asking
   --sample-page    add a page to the start screen that shows another drive
   --frames N       quit after so many frames
   --fault-at-pause the simulation fails just as a pause opens
@@ -167,6 +168,9 @@ pub struct Options {
     pub has_sample_page: bool,
     /// Open that page at once, and quit after it.
     pub tests_graphics: bool,
+    pub has_new_version: bool,
+    /// Of a test version, which offers them.
+    pub has_all_tracks: bool,
     pub fails_at_pause: bool,
     pub failing_upload: Option<u64>,
     pub failing_track: Option<u64>,
@@ -185,7 +189,6 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
     let mut compared = Vec::new();
     let mut track = None;
     let mut wants_plane = false;
-    let mut has_all_tracks = false;
     let (mut opponents, mut laps, mut strength) = (None, 3, 70);
     let mut options = Options {
         task: Task::Play,
@@ -230,6 +233,8 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
         go: false,
         has_sample_page: false,
         tests_graphics: false,
+        has_new_version: false,
+        has_all_tracks: false,
         fails_at_pause: false,
         failing_upload: None,
         failing_track: None,
@@ -280,6 +285,10 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
                 options.has_three = true;
                 continue;
             }
+            "--new-version" => {
+                options.has_new_version = true;
+                continue;
+            }
             "--film" => {
                 options.film = true;
                 continue;
@@ -313,7 +322,7 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
                 continue;
             }
             "--all-tracks" => {
-                has_all_tracks = true;
+                options.has_all_tracks = true;
                 continue;
             }
             "--plane" => {
@@ -387,7 +396,7 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
     options.images = format!("{content}/images");
     options.cars = format!("{content}/cars");
     if !wants_plane {
-        options.tracks = Tracks::new(&format!("{content}/tracks"), track, has_all_tracks);
+        options.tracks = Tracks::new(&format!("{content}/tracks"), track, options.has_all_tracks);
     }
     options.garage = Cars::new(&options.cars, car, compared);
     if !wants_plane {

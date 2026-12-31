@@ -24,6 +24,8 @@ pub enum Setting {
     Automatic,
     NewTyres,
     Agent,
+    /// Whether the game asks trailbrake.gg if there is a newer one.
+    NewVersions,
     Fullscreen,
     Quality,
     Scale,
@@ -91,7 +93,7 @@ pub enum Setting {
 /// How far the first drive is: the two in the middle are the parts that one can go on with.
 const FIRST_DRIVE: [&str; 4] = ["not_yet", "lap", "corner", "done"];
 
-pub(super) const COUNT: usize = 57;
+pub(super) const COUNT: usize = 58;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -108,6 +110,7 @@ impl Setting {
         Setting::Automatic,
         Setting::NewTyres,
         Setting::Agent,
+        Setting::NewVersions,
         Setting::Fullscreen,
         Setting::Quality,
         Setting::Scale,
@@ -365,6 +368,14 @@ impl Setting {
                 help: "An AI agent of your own may see your laps and set you exercises. It sends what it reads to its maker.",
                 range: Range::Switch,
                 default: 0.0,
+            },
+            Setting::NewVersions => Row {
+                tab: Tab::Driving,
+                name: "new_versions",
+                label: "Look for new versions",
+                help: "At the start, the game asks trailbrake.gg which versions are out. It says nothing about you or your game.",
+                range: Range::Switch,
+                default: 1.0,
             },
             Setting::HudSize => Row {
                 tab: Tab::Screen,

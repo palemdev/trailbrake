@@ -373,7 +373,7 @@ fn everything_is_in_the_window_and_below_a_notice() {
                 player.menu.open(Some(page.items[focus].id));
                 let sheet = Sheet::new();
                 let canvas = Canvas::new(&sheet, LETTERS, size.0 as f64, size.1 as f64);
-                let view = View { top, first: 0, focus: Some(focus), follows: true, device: Device::Keyboard };
+                let view = View { top, aside: 0.0, first: 0, focus: Some(focus), follows: true, device: Device::Keyboard };
                 // As it is drawn, with its texts tidied.
                 let place = layout(&canvas, &readable(page), &view);
                 let (left, upper) = (place.grid.across(0.0), place.grid.down(0.0));
@@ -448,7 +448,7 @@ fn all_pages_at_the_side_begin_at_the_same_height() {
     wide.place = Place::Wide;
     let place = |page: &Page| {
         let sheet = Sheet::new();
-        let view = View { top: 0.0, first: 0, focus: Some(1), follows: true, device: Device::Keyboard };
+        let view = View { top: 0.0, aside: 0.0, first: 0, focus: Some(1), follows: true, device: Device::Keyboard };
         let grid = layout(&Canvas::new(&sheet, LETTERS, 1920.0, 1080.0), page, &view).grid;
         (grid.x, grid.y)
     };
@@ -686,7 +686,7 @@ fn the_hints_name_the_buttons_of_the_wheel_that_have_a_job() {
     let mut page = full();
     page.tabs = vec![String::from("One"), String::from("Two")];
     let shown = |hints| {
-        let view = View { top: 0.0, first: 0, focus: Some(1), follows: true, device: Device::Wheel(hints) };
+        let view = View { top: 0.0, aside: 0.0, first: 0, focus: Some(1), follows: true, device: Device::Wheel(hints) };
         layout(&canvas, &page, &view).hints.iter().map(|hint| (hint.button.clone(), hint.what.clone())).collect::<Vec<_>>()
     };
     let own = |button: &str, what: &str| (String::from(button), String::from(what));

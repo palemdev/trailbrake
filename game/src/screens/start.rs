@@ -25,6 +25,14 @@ const HOUR: Id = 13;
 const WEATHER: Id = 14;
 const FIRST: Id = 15;
 const COACH: Id = 16;
+const NEW_VERSION: Id = 17;
+
+/// What the button for a new version does.
+const DOWNLOAD: &str = match std::env::consts::OS.as_bytes() {
+    b"windows" => "Download for Windows",
+    b"macos" => "Download for Mac",
+    _ => "Download for Linux",
+};
 
 pub struct Start {
     /// The player has chosen it while another car or track was on its way, and gets there once that has come.
@@ -64,7 +72,7 @@ impl Start {
 
     pub(super) fn answer(&mut self, wanted: &Answer, game: &mut Game) -> Step {
         self.put_off = None;
-        let goes_by_them = !matches!(wanted, Answer::Chosen(SETTINGS | QUIT | SAMPLE | FIRST));
+        let goes_by_them = !matches!(wanted, Answer::Chosen(SETTINGS | QUIT | SAMPLE | FIRST | NEW_VERSION));
         if game.is_changing() && goes_by_them && matches!(wanted, Answer::Chosen(_) | Answer::Go) {
             self.put_off = Some(wanted.clone());
             return Step::Stay;
@@ -162,6 +170,9 @@ fn page(game: &Game) -> Page {
     items.push(setups::entry(SETUP, game).quiet());
     items.push(Item::button(SETTINGS, "Settings").quiet());
     items.push(Item::button(QUIT, "Quit").quiet());
+    if let Some((label, help)) = game.newest.told().filter(|_| game.settings.present().is_on(Setting::NewVersions)) {
+        items.insert(0, Item::button(NEW_VERSION, label).banner().with_state(DOWNLOAD).with_help(help));
+    }
     let controls = || settings::controls_in_brief(game.device, &game.names, game.options.demo);
     Page {
         subtitle: game.title(),
@@ -193,6 +204,10 @@ fn answer(answer: &Answer, game: &mut Game) -> Step {
         }
         Answer::Picked(TRACK, at) => {
             game.choose_track(*at);
+            Step::Stay
+        }
+        Answer::Chosen(NEW_VERSION) => {
+            game.wants_download = true;
             Step::Stay
         }
         Answer::Chosen(DRIVE) => Step::Drive(None),

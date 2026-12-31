@@ -1,5 +1,7 @@
 {
-  "release": "ea2877f0",
+  "releases": {
+    "ea2877f0": "windows linux macos"
+  },
   "links": {
     "files": "https://github.com/palemdev/trailbrake/releases/latest/download/Trailbrake-",
     "itch": "https://strikeside.itch.io/trailbrake",

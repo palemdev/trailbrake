@@ -4,7 +4,7 @@ An AI agent such as Claude can look at your laps in Trailbrake, tell you where y
 
 ## Before you begin
 
-- **What it sees goes to its maker.** The agent reads your kept laps, your setups and your attempts at its exercises, and sends them to the company that runs it. The game sends nothing by itself.
+- **What it sees goes to its maker.** The agent reads your kept laps, your setups and your attempts at its exercises, and sends them to the company that runs it. The game sends nothing of that by itself.
 - **It can't do more than that.** Its only way into the game is a small program, `TrailbrakeAgent`, which reads those files and writes exercises, pages and short texts for you. It opens no connection, starts nothing, and can't change your settings or laps. Your agent may have other tools of its own, which have nothing to do with the game.
 - **You need** an agent whose app takes MCP servers that run on your own computer, such as Claude Code, Claude Desktop or Codex.
 

@@ -89,6 +89,8 @@ pub struct Curtain {
     /// The page to show in the dark, as it was before.
     page: Vec<Quad>,
     has_card: bool,
+    /// Where something of the page begins that stands apart from it, such as news at the upper right.
+    apart: f64,
 }
 
 impl Curtain {
@@ -110,6 +112,7 @@ impl Curtain {
             speed: 0.0,
             page: Vec::new(),
             has_card: false,
+            apart: f64::INFINITY,
         }
     }
 
@@ -197,6 +200,11 @@ impl Curtain {
 
     pub fn is_dark(&self) -> bool {
         self.darkness >= 1.0
+    }
+
+    /// From where on, in pixels, the page's rectangles take no room from the outline and its card. `None` counts all of them.
+    pub fn set_apart(&mut self, left: Option<f64>) {
+        self.apart = left.unwrap_or(f64::INFINITY);
     }
 
     /// The page that stays while the track changes, with `has_card` if the card is beside it.

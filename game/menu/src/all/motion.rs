@@ -8,6 +8,8 @@ use math::{clamp_finite, divide_or};
 
 /// Seconds until the mark of the focus, a knob or the line below the tabs is there.
 const GLIDE: f64 = 0.08;
+/// Seconds from one time that something glows the most to the next.
+const BREATH: f64 = 2.4;
 /// Until a page and the darkness behind it are.
 const ENTRANCE: f64 = 0.12;
 /// Two panels begin in the same corner if that is no further apart than this share of their height. A page that is too long for
@@ -114,6 +116,16 @@ impl Motion {
 
     pub(super) fn pass(&mut self, seconds: f64) {
         self.passed += seconds;
+    }
+
+    /// How strongly something glows that is to be noticed, from 0 to 1, so many seconds after the page came.
+    pub(super) fn breath(&self, age: f64) -> f64 {
+        if !self.is_on {
+            return 1.0;
+        }
+        let turns = age / BREATH;
+        let way = 1.0 - (2.0 * (turns - turns.floor()) - 1.0).abs();
+        0.35 + 0.65 * way * way * (3.0 - 2.0 * way)
     }
 
     pub(super) fn enter(&mut self, entrance: Entrance) {

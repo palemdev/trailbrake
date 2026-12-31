@@ -2,7 +2,7 @@
 
 use super::super::layout::{bar_left, column, layout, Layout, Spot, View, BAR, CHIP, PAD as EDGE};
 use super::super::navigation::nearest_step;
-use super::super::{Answer, Device, Item, Kind, Page, Place};
+use super::super::{Answer, Device, Item, Kind, Page, Place, Weight};
 use super::*;
 use canvas::Sheet;
 use tb_types::PadKind;
@@ -590,4 +590,57 @@ fn survives_anything() {
         }
     }
     assert!(answered > 300);
+}
+
+/// News at the upper right is chosen like any other button, and has its place in the list if there is no room beside that.
+#[test]
+fn a_banner_is_beside_the_page_or_in_it() {
+    let news = Item::button(77, "News").banner().with_state("Look");
+    let mut with_news = full();
+    with_news.items.insert(0, news);
+    let mut player = with_mouse(with_news.clone());
+    let place = seen(&player, SIZE, 0.0);
+    assert!(place.rows.iter().all(|row| row.item != 0) && place.banner.is_some_and(|(item, _)| item == 0));
+    // All else stays where it is without one.
+    let without = seen(&with_mouse(full()), SIZE, 0.0);
+    assert!(place.height == without.height && place.rows[1].top == without.rows[1].top);
+    let at = [1700, 100];
+    assert!(clicks(&mut player, at) == [Answer::Chosen(77)] && player.focus() == 77);
+    // Its left edge is the last that counts.
+    assert!(clicks(&mut player, [1400, 100]).is_empty());
+    player.does(key(LEFT, true));
+    assert!(player.focus() == 1);
+    player.does(key(LEFT, false));
+    player.does(key(RIGHT, true));
+    assert!(player.focus() == 77 && player.does(key(40, true)) == [Answer::Chosen(77)]);
+    // Narrow windows.
+    for size in [(900, 900), (800, 600)] {
+        let mut player = Player::on(with_news.clone());
+        player.menu.quads(&with_news, size, 0.0);
+        let placed = player.menu.placed(&with_news);
+        assert!(placed.items[0].weight == Weight::Large && placed.items.len() == with_news.items.len());
+        // There, it is above the others and not at their right.
+        player.does(key(DOWN, true));
+        let before = player.focus();
+        player.does(key(RIGHT, true));
+        assert!(player.focus() == before);
+    }
+    // It makes room for a notice beside the page.
+    let mut player = with_mouse(with_news);
+    player.menu.set_aside(120.0);
+    player.drawn();
+    assert!(clicks(&mut player, [1700, 100]).is_empty() && clicks(&mut player, [1700, 200]) == [Answer::Chosen(77)]);
+    // In a list that scrolls, a notch of the wheel goes as far as without one.
+    let first = |has_news: bool| {
+        let mut page = long(60);
+        if has_news {
+            page.items.insert(0, Item::button(77, "News").banner());
+        }
+        let mut player = with_mouse(page);
+        player.does(wheel(-1.0));
+        player.drawn();
+        let place = seen(&player, SIZE, 0.0);
+        player.page.items[place.rows[0].item].id
+    };
+    assert!(first(true) == first(false));
 }

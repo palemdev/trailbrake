@@ -85,12 +85,12 @@ if [ $is_whole = 1 ]; then
     listed=$(sed -n 's/^axiom tb_backend::all::ffi::\([a-z_]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort)
     declared=$(grep -oP '\bfn \Ktb_[a-z_]+' backend/tb_backend/src/all/ffi.rs | sort)
     count=$(grep -c '^axiom ' bazel-bin/game/game.verdict.axioms || true)
-    if [ "$listed" != "$declared" ] || [ "$count" != 33 ] || [ "$(wc -l <<< "$listed")" != 33 ]; then
-        echo "FAILED check.sh: the verdict doesn't assume just the 33 functions of ffi.rs:"
+    if [ "$listed" != "$declared" ] || [ "$count" != 36 ] || [ "$(wc -l <<< "$listed")" != 36 ]; then
+        echo "FAILED check.sh: the verdict doesn't assume just the 36 functions of ffi.rs:"
         diff <(echo "$declared") <(sed -n 's/^axiom \([^,]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort) || true
         exit 1
     fi
-    echo "  the 33 functions of tb_backend's ffi, and nothing else"
+    echo "  the 36 functions of tb_backend's ffi, and nothing else"
 fi
 
 mkdir -p target/check

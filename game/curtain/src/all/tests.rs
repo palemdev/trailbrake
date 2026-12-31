@@ -145,6 +145,12 @@ fn nothing_leaves_the_window_or_covers_the_page() {
                 let quads = curtain.front(size, &page, has_card);
                 assert!(is_inside(&quads, size) && quads.iter().all(|quad| quad.x >= right - 0.01));
                 seen += quads.len().min(1);
+                // News that stands apart at the right takes nothing away.
+                let left = size.0 as f32 - 8.0;
+                let with_news = [page[0], page[1], Quad::plain(left, 0.0, 8.0, 8.0, [1.0; 4])];
+                curtain.set_apart(Some(left as f64));
+                assert!(right > left || format!("{:?}", curtain.front(size, &with_news, has_card)) == format!("{quads:?}"));
+                curtain.set_apart(None);
             }
         }
         // There is room in all windows of a usual shape.

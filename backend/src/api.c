@@ -479,6 +479,30 @@ int32_t tb_copy_text(const uint8_t *text, size_t text_len) {
     return TB_ERR_PLATFORM;
 }
 
+// Any thread: `admit`. SDL starts a program without waiting for it, and what it runs is fixed.
+int32_t tb_releases_ask(void) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    return tb_platform_ask();
+}
+
+// Any thread: `admit`. Any arguments: at most `out_len` bytes are written, and none if that is 0. The pipe never blocks.
+int32_t tb_releases_read(uint8_t *out, size_t out_len) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (out == NULL) return TB_ERR_ARGUMENT;
+    return tb_platform_answer(out, out_len);
+}
+
+// Any thread: `admit`. SDL hands the address, which is fixed, to the system.
+int32_t tb_open_downloads(void) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (tb_platform_downloads()) return TB_OK;
+    tb_log("opening the page with the downloads: %s", SDL_GetError());
+    return TB_ERR_PLATFORM;
+}
+
 // Any thread: `admit`. Any arguments: null is refused, and one whole struct is written.
 int32_t tb_computer(TbComputer *out) {
     int32_t refused = admit();

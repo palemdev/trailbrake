@@ -45,7 +45,7 @@ The game asks for `releases.txt` at its start, which the build makes from `relea
 |---|---|
 | An AI agent reads one's laps, makes an exercise, and reads how it went, over MCP | True since the release 0b8aac8. Claude was tried with that download: asked about Köhlerkehre in a scripted lap, it found the early braking and the 32 km/h, set an exercise, compared three attempts and set the next one. The talk on the page is still made up, and says so. |
 | Mark a corner and repeat it | True, and in the download |
-| Triple screens, as an experiment | True, and in the download. Nobody has tried it on three real monitors. |
+| Triple screens | True, and in the download. The owner said on 2026-12-31 that they have been checked and are fine. |
 | VR, in beta, tested on Windows and Linux | True, and in the download ([VR.md](VR.md)): with a Quest 3 on Linux, and on Windows as the owner said on 2026-12-29 |
 | Steering wheels work, and were tested with direct drive | The owner said so on 2026-12-29. More feedback is wanted. |
 | Broadcasting: every camera, graphics, and a place on the server | True, and in the download |

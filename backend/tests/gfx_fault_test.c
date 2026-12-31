@@ -773,9 +773,9 @@ static void test_window_lost_device(void) {
 static void test_window_init(void) {
     // What init does only with a window.
     static const char *const names[] = {"vkCreateSwapchainKHR", "vkGetSwapchainImagesKHR", "vkCreateFence",
-                                        "vkGetPhysicalDeviceSurfaceFormatsKHR"};
+                                        "vkGetPhysicalDeviceSurfaceFormatsKHR", "vkCreateGraphicsPipelines"};
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
-        arm(names[i], 1, 1, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+        arm(names[i], 1, 6, VK_ERROR_OUT_OF_DEVICE_MEMORY); // several threads may fail at once
         CHECK_CODE(TB_ERR_GRAPHICS, tb_gfx_init(window, &CONFIG, shader_dir));
         CHECK(fired && validation_errors() == 0);
     }

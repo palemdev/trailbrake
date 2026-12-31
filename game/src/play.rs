@@ -726,6 +726,7 @@ impl Run<'_, '_> {
             let place = self.pages.place(self.game, middle.size);
             let (notice, below, aside) = self.game.painter.hud().notice(middle.size, place);
             let page = self.pages.quads(self.game, middle, below, aside);
+            self.curtain.set_apart(self.pages.banner_left(self.game));
             let has_card = self.pages.has_track_card(self.game);
             if has_card {
                 self.curtain.tell_best(self.game.told_best());

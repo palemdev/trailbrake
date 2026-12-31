@@ -619,5 +619,28 @@ fn a_banner_is_beside_the_page_or_in_it() {
         player.menu.quads(&with_news, size, 0.0);
         let placed = player.menu.placed(&with_news);
         assert!(placed.items[0].weight == Weight::Large && placed.items.len() == with_news.items.len());
+        // There, it is above the others and not at their right.
+        player.does(key(DOWN, true));
+        let before = player.focus();
+        player.does(key(RIGHT, true));
+        assert!(player.focus() == before);
     }
+    // It makes room for a notice beside the page.
+    let mut player = with_mouse(with_news);
+    player.menu.set_aside(120.0);
+    player.drawn();
+    assert!(clicks(&mut player, [1700, 100]).is_empty() && clicks(&mut player, [1700, 200]) == [Answer::Chosen(77)]);
+    // In a list that scrolls, a notch of the wheel goes as far as without one.
+    let first = |has_news: bool| {
+        let mut page = long(60);
+        if has_news {
+            page.items.insert(0, Item::button(77, "News").banner());
+        }
+        let mut player = with_mouse(page);
+        player.does(wheel(-1.0));
+        player.drawn();
+        let place = seen(&player, SIZE, 0.0);
+        player.page.items[place.rows[0].item].id
+    };
+    assert!(first(true) == first(false));
 }

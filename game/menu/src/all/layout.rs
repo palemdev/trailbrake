@@ -73,6 +73,8 @@ const NEAR_BAR: f64 = 12.0;
 pub(super) struct View {
     /// How much of the window is taken above, in pixels.
     pub(super) top: f64,
+    /// The same beside the page.
+    pub(super) aside: f64,
     /// The first item of the list to show, if it scrolls.
     pub(super) first: usize,
     pub(super) focus: Option<usize>,
@@ -215,21 +217,21 @@ pub(super) fn card_of(window: &Area, page: &Page, top: f64) -> Option<(Grid, f64
 
 /// Which item is the page's banner, and where that is in the window. `None` if it has none, or if there is no room for it
 /// beside the page and above the card.
-pub(super) fn banner_of(window: &Area, page: &Page, top: f64) -> Option<(usize, Grid)> {
+pub(super) fn banner_of(window: &Area, page: &Page, top: f64, aside: f64) -> Option<(usize, Grid)> {
     let item = page.items.iter().position(|item| item.weight == Weight::Banner)?;
     if !matches!(page.place, Place::Side | Place::Wide) {
         return None;
     }
     let scale = largest_scale(window, width_of(page.place));
-    let grid = Grid { x: window.w - scale * (MARGIN + BANNER.0), y: top + scale * MARGIN, scale };
+    let grid = Grid { x: window.w - scale * (MARGIN + BANNER.0), y: aside + scale * if aside > 0.0 { BESIDE } else { MARGIN }, scale };
     let taken = scale * (2.0 * MARGIN + width_of(page.place) + BESIDE);
     let end = card_of(window, page, top).map_or(window.h, |(card, _, _)| card.y);
     (grid.x >= taken && grid.y + scale * (BANNER.1 + BESIDE) <= end).then_some((item, grid))
 }
 
 /// With what is on the card below the items, if there is no room for the card, and the same for a banner.
-pub(super) fn folded(mut page: Page, window: &Area, top: f64) -> Page {
-    if banner_of(window, &page, top).is_none() {
+pub(super) fn folded(mut page: Page, window: &Area, top: f64, aside: f64) -> Page {
+    if banner_of(window, &page, top, aside).is_none() {
         for item in page.items.iter_mut().filter(|item| item.weight == Weight::Banner) {
             item.weight = Weight::Large;
         }
@@ -290,7 +292,7 @@ pub(super) fn layout(canvas: &Canvas<'_>, page: &Page, view: &View) -> Layout {
     // A narrow window has no room for the larger distance.
     place.grid = Grid { x: x.min(window.w - w - scale * MARGIN).max(0.0), y: y.max(0.0), scale };
     let item = view.focus.and_then(|focus| page.items.get(focus));
-    place.banner = banner_of(&window, page, top);
+    place.banner = banner_of(&window, page, top, view.aside);
     place.hints = hints(canvas, scale, width, page, item, view.device);
     place
 }
@@ -471,6 +473,10 @@ impl Stack {
         // No empty place below the last item.
         while first > fixed && self.fits(first - 1, count - 1, room) {
             first -= 1;
+        }
+        // A banner has no height here, so it is no step of the wheel.
+        if first + 1 < count && page.items[first].weight == Weight::Banner {
+            first += 1;
         }
         let mut end = first + 1;
         while end < count && self.fits(first, end, room) {

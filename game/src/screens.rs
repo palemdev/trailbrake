@@ -808,12 +808,19 @@ impl Pages {
         Some(self.stack.menu.place(&page, size))
     }
 
+    /// Where something of the open page begins that stands apart at its right, in pixels.
+    pub fn banner_left(&self, game: &Game) -> Option<f64> {
+        let page = self.stack.top().filter(|screen| !screen.is_out_of_sight())?.page(game);
+        self.stack.menu.banner_left(&page)
+    }
+
     /// The open page. `top` is how much of the window a notice takes from it, and `aside` from what is beside it, in pixels.
     ///
     /// Where the pointer is in the page goes by the last call.
     pub fn quads(&mut self, game: &Game, middle: Middle, top: f64, aside: f64) -> Vec<Quad> {
         let Middle { size, beside } = middle;
         self.stack.menu.set_beside(beside.0, beside.1);
+        self.stack.menu.set_aside(aside);
         match self.stack.top() {
             Some(screen) if screen.is_out_of_sight() => Vec::new(),
             Some(screen) => {

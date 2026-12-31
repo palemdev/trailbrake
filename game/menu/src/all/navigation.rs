@@ -1,5 +1,6 @@
 //! Which item has the focus, and what an event means for the page.
 
+use super::drawing::GLOW_WIDTH;
 use super::layout::{layout, Layout, Part, Spot, View};
 use super::motion::{Entrance, Motion};
 use super::page::{Answer, Id, Item, Kind, Page, Weight};
@@ -188,6 +189,8 @@ pub struct Menu {
     /// Of the last picture: what the page has, and how much of it was taken above.
     pub(super) size: (u32, u32),
     pub(super) top: f64,
+    /// How much a notice takes above what is beside the page.
+    pub(super) aside: f64,
     /// The panel of the last picture.
     pub(super) panel: Area,
     pub(super) motion: Motion,
@@ -217,6 +220,7 @@ impl Menu {
             beside: (0, 0),
             size: (0, 0),
             top: 0.0,
+            aside: 0.0,
             panel: Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
             motion: Motion::none(),
         }
@@ -246,6 +250,16 @@ impl Menu {
         self.beside = (left.min(MOST_BESIDE), right.min(MOST_BESIDE));
         self.pointer = self.within(self.pointer);
         self.rest = self.rest.map(|at| self.within(at));
+    }
+
+    /// How far down a notice reaches that is beside the page and not above it, in pixels, or 0.
+    pub fn set_aside(&mut self, aside: f64) {
+        self.aside = aside;
+    }
+
+    /// Where the page's banner begins with its glow, in pixels from the left, if it is beside the page.
+    pub fn banner_left(&self, page: &Page) -> Option<f64> {
+        self.seen(page).banner.map(|(_, grid)| grid.across(-GLOW_WIDTH))
     }
 
     /// From the page's corner instead of the window's.
@@ -744,7 +758,7 @@ impl Menu {
 
     /// What the layout goes by now.
     pub(super) fn view(&self, page: &Page) -> View {
-        View { top: self.top, first: self.first, focus: self.focused(page), follows: self.follows, device: self.device }
+        View { top: self.top, aside: self.aside, first: self.first, focus: self.focused(page), follows: self.follows, device: self.device }
     }
 
     /// Where the page is in a window of this size if no notice takes any of it, in pixels.
@@ -880,6 +894,7 @@ impl Menu {
 
     /// From a button to the page's banner, which is at the right of all, and back to the first item. True if that is a way.
     fn go_beside(&mut self, from: usize, is_right: bool, page: &Page) -> bool {
+        let page = &self.placed(page);
         let is_banner = |item: &Item| item.weight == Weight::Banner;
         if is_banner(&page.items[from]) == is_right {
             return false;

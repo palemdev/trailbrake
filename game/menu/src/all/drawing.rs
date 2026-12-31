@@ -24,6 +24,8 @@ const BANNER_TITLE: f64 = 24.0;
 /// The glow around a banner: so many panels, each so much larger than the one before.
 const GLOWS: usize = 16;
 const GLOW: f64 = 2.5;
+/// Of all of it, with the way that a page comes.
+pub(super) const GLOW_WIDTH: f64 = GLOWS as f64 * GLOW + 12.0;
 
 impl Menu {
     /// The page, and what darkens the picture behind it. `size` is the window's, or the middle's of three monitors, and `top`
@@ -111,7 +113,7 @@ fn mixed(from: Colour, to: Colour, share: f64) -> Colour {
 impl Menu {
     /// The page as it is in the window: with texts that the typeface can write, and with its card or what is on it.
     pub(super) fn placed(&self, page: &Page) -> Page {
-        folded(readable(page), &area(0.0, 0.0, self.size.0 as f64, self.size.1 as f64), self.top)
+        folded(readable(page), &area(0.0, 0.0, self.size.0 as f64, self.size.1 as f64), self.top, self.aside)
     }
 }
 

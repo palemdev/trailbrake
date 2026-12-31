@@ -59,8 +59,10 @@ wait_for() { # PROCESS...
     for process in "$@"; do wait "$process"; done
 }
 
+# tools/publish --mac-only gives the version of the release that the app belongs to.
 version_of_checkout() {
     local version
+    [ -z "${TRAILBRAKE_VERSION:-}" ] || { echo "$TRAILBRAKE_VERSION"; return; }
     version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
     [ -z "$(git status --porcelain)" ] || version="$version, changed"
     echo "$version"

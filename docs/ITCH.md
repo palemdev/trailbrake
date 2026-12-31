@@ -60,9 +60,11 @@ It also stops if the files of the quality "Photo" aren't on the PC, which aren't
 |---|---|
 | `tools/release/linux --stock` | Builds the game for Linux in a container with Debian 11, and packs it |
 | `tools/release/check-linux` | Tries that game and the server in a container with Ubuntu 22.04: a drive, a drive on the server, the pictures and the reference drives |
-| `tools/release/macos` | Builds the game for macOS, signs it, and lets Apple check it |
+| `tools/release/macos` | Builds the game for macOS, and signs it |
 
-It needs Docker, `butler` with its login, the Discord webhook, a "Developer ID Application" certificate and the login for Apple's check, as `tools/release/macos` says. The upload `mac-alpha` goes out with `--no-fix-permissions`, since `butler` can otherwise [break the signature](https://github.com/itchio/butler/issues/234). A release from the Linux PC leaves the one for macOS as it was, and then its players can't join servers of the new version.
+It needs Docker, `butler` with its login, the Discord webhook, and a "Developer ID Application" certificate. The owner decided on 2026-12-31 that the app isn't sent to Apple for its check, so macOS warns players who download it with a browser, and `README.txt` says what to do. The upload `mac-alpha` goes out with `--no-fix-permissions`, since `butler` can otherwise [break the signature](https://github.com/itchio/butler/issues/234). A release from the Linux PC leaves the one for macOS as it was, and then its players can't join servers of the new version.
+
+`tools/publish --mac-only --approved COMMIT` adds the game for macOS to the release that is out, with the same version, so its players can join the same servers. It needs only `butler` and the certificate, posts nothing to Discord, and stops if anything but documents, the website and tools has changed since that release.
 
 The server goes out with every game, as `server-windows-alpha` and `server-linux-alpha`, because both need the same version. After a release, the owner's own server needs it too, or nobody can join: that is `tools/server/deploy`, with a go-ahead of its own.
 

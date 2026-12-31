@@ -28,7 +28,7 @@ On a MacBook Pro with an M1 Pro and macOS 26.7:
 | Check | Result |
 |---|---|
 | The simulation | The reference drives of Linux, to the last bit |
-| The 22 pictures | None off by more than 0.91 of 255 in any square, where 2 is allowed |
+| The 22 pictures of that day | None off by more than 0.91 of 255 in any square, where 2 is allowed |
 | A scripted drive, off the screen | No dropped ticks, and the car within 0.1 ms of where it should be in 99 of 100 frames |
 | Graphics card at 1920 by 1080, medium | 4.1 ms for an image |
 | At 3456 by 2234, medium | 11.6 ms, and 8.1 ms at a scale of 80% |
@@ -38,7 +38,7 @@ On a MacBook Pro with an M1 Pro and macOS 26.7:
 
 ## A download for others
 
-The owner decided on 2026-12-31 to offer one on itch.io, after a no on 2026-12-25. `tools/publish --from-mac` uploads it, as [ITCH.md](ITCH.md) says.
+The owner decided on 2026-12-31 to offer one on itch.io, after a no on 2026-12-25. without Apple's check. `tools/publish` uploads it with `--mac-only` or `--from-mac`, as [ITCH.md](ITCH.md) says.
 
 What `tools/macos/build` makes is signed for that Mac only, and needs its version of macOS or a newer one. `tools/release/macos` makes the app for others:
 

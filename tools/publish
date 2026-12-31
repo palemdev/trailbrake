@@ -7,6 +7,9 @@
 #                                     Windows, Linux and macOS from a Mac, the only place that can make the last. There is no
 #                                     Rattle there, so tools/macos/check and tools/release/check-linux take the place of
 #                                     ci.sh, and nothing is proved.
+#   tools/publish --mac-only --approved COMMIT
+#                                     only the game for macOS, as part of the release that is out for Windows. It has that
+#                                     version, so its players can join the same servers. It stops if the game has changed.
 #   tools/publish --local             only makes target/release/Trailbrake{,Server}-{windows,linux}.zip, and contacts nobody
 #
 # It uploads what is on GitHub's main, and nothing if strangers can't download from the page. Then it posts the newest section of
@@ -51,12 +54,47 @@ check_logins() {
     docker info > /dev/null 2>&1 || stop "Docker isn't running"
     security find-identity -v -p codesigning | grep -q '"Developer ID Application:' ||
         stop "there is no Developer ID Application certificate in the keychain"
-    xcrun notarytool history --keychain-profile trailbrake > /dev/null 2>&1 ||
-        stop "Apple's check has no login, see tools/release/macos"
+}
+
+mac=target/release/macos/Trailbrake
+# Without Apple's check, as the owner decided on 2026-12-31: README.txt tells players how to open it.
+sign_mac() {
+    tools/release/macos sign --without-apple
+    [ "$(cat "$mac/Trailbrake.app/Contents/Resources/version")" = "$version" ] || stop "the macOS version isn't $version"
+    # It knows no arm64 for macOS, and looks only at the files and .itch.toml.
+    butler validate --platform osx --arch amd64 "$mac"
+}
+# butler would otherwise change files of the signed app: https://github.com/itchio/butler/issues/234
+push_mac() {
+    butler push --no-fix-permissions "$mac" "$page:mac-alpha" --userversion "${version#alpha }"
+}
+
+publish_mac_only() { # COMMIT
+    local approved=$1 released changed
+    [[ $approved =~ ^[0-9a-f]{7,40}$ ]] && [[ $(git rev-parse HEAD) = "$approved"* ]] ||
+        stop "the approved commit isn't the one that is checked out"
+    [ -z "$(git status --porcelain)" ] || stop "there are uncommitted changes"
+    git fetch -q origin main
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "this isn't the main of GitHub"
+    is_public || stop "strangers can't download from https://${page%/*}.itch.io/${page#*/}"
+    head=$(git rev-parse HEAD)
+    version=$(butler status "$page:windows-alpha" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9a-f]{7,40}') ||
+        stop "itch.io doesn't say what the last release was"
+    released=${version#* }
+    version="alpha $version"
+    changed=$(git diff --name-only "$released" HEAD) || stop "$released isn't here"
+    # Only what is no part of the game.
+    ! grep -vE '^(docs|website|tools)/|^[^/]*\.md$|^$' <<< "$changed" || stop "the game has changed since $released"
+    export TRAILBRAKE_VERSION=$version
+    tools/release/macos build
+    tools/macos/check
+    sign_mac
+    is_unchanged
+    push_mac
+    butler status "$page"
 }
 
 publish_from_mac() {
-    local mac=target/release/macos/Trailbrake
     version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)" # as the builds name it
     tools/release/linux --stock
     tools/release/check-linux
@@ -65,19 +103,14 @@ publish_from_mac() {
     butler validate --platform windows --arch amd64 target/windows/Trailbrake
     butler validate --platform linux --arch amd64 target/release/linux/Trailbrake
     validate_servers
-    # Last, since it sends the app to Apple.
-    tools/release/macos sign
-    [ "$(cat "$mac/Trailbrake.app/Contents/Resources/version")" = "$version" ] || stop "the macOS version isn't $version"
-    # It knows no arm64 for macOS, and looks only at the files and .itch.toml.
-    butler validate --platform osx --arch amd64 "$mac"
+    sign_mac
     is_unchanged
     is_public || stop "the page isn't public any more"
     butler push target/windows/Trailbrake "$page:windows-alpha" --userversion "${version#alpha }"
     butler push target/release/linux/Trailbrake "$page:linux-alpha" --userversion "${version#alpha }"
     push_servers
-    # After the servers, so that a failure here leaves nobody without one. butler would otherwise change files of the signed
-    # app: https://github.com/itchio/butler/issues/234
-    butler push --no-fix-permissions "$mac" "$page:mac-alpha" --userversion "${version#alpha }"
+    # After the servers, so that a failure here leaves nobody without one.
+    push_mac
     butler status "$page"
     tools/release/announce "${version#alpha }" ||
         echo "publish: the release is out, but Discord doesn't know: tools/release/announce '${version#alpha }'" >&2
@@ -99,6 +132,11 @@ is_unchanged() {
 # Functions, and the last line calls the main one, so that no part of this file does anything by itself.
 main() {
     local_only= approved= from_mac=
+    if [ "${1:-}" = --mac-only ]; then
+        [ $# = 3 ] && [ "$2" = --approved ] && [ "$(uname -s)" = Darwin ] || stop "--mac-only needs --approved COMMIT and a Mac"
+        publish_mac_only "$3"
+        exit
+    fi
     if [ "${1:-}" = --from-mac ]; then
         from_mac=1
         shift
@@ -108,7 +146,7 @@ main() {
         0) ;;
         1--local) local_only=1 ;;
         2--approved) approved=$2 ;;
-        *) sed -n '2,14s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+        *) sed -n '2,17s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
     esac
     if [ -z "$local_only" ]; then
         [ -n "$approved" ] || [ -t 0 ] || stop "it needs the owner to confirm, or --approved COMMIT"

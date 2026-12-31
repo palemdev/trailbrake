@@ -166,7 +166,16 @@ sed 's/^/  /' <<< "$(grep -c '^  ok' "$work/online.txt") checks, 0 failed"
 server/check.sh "$crates/trailbrake_server" "$crates/crowd" "$work/server" | sed 's/^/  /'
 
 echo "== how it looks"
-tools/looks --of "$app/Contents/MacOS/game" "$out/shaders" | tail -n 1
+# An M4 is off by up to 6.9 in leaves and the grain of the road, where tools/looks allows 2. The owner allowed that on
+# 2026-12-31, so here only a picture that is off by more than 8 fails, or anything else that tools/looks tells.
+tools/looks --of "$app/Contents/MacOS/game" "$out/shaders" > "$work/looks.txt" 2>&1 ||
+    awk '/: off by [0-9.]+ of 255 at / { sub(/.*: off by /, ""); if ($1 > 8) bad = 1; off++; next }
+        /^FAILED looks:$/ { told = 1; next }
+        /pixels changed a little, by / || /^  the pictures are in / { next }
+        { bad = 1 }
+        END { if (bad || !told || !off) exit 1; print "  " off " pictures are off by more than 2, and none by more than 8" }' \
+        "$work/looks.txt" || { cat "$work/looks.txt" >&2; fail "the pictures"; }
+tail -n 1 "$work/looks.txt"
 
 expect() { # WHAT TEXT_IN_THE_LOG APP ARGUMENT...
     local what=$1 text=$2 program=$3/Contents/MacOS/Trailbrake

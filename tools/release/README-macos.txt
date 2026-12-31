@@ -2,7 +2,11 @@ Trailbrake, VERSION
 An early test version of a sim racing game. Thank you for trying it.
 
 START
-  Unpack the archive, and open Trailbrake. You can move it to Applications.
+  The itch app is the easiest way. If you download it with a browser, unpack
+  the archive and open Trailbrake. You can move it to Applications.
+  macOS may say that it can't check the app, because Apple hasn't seen it.
+  Then open System Settings, "Privacy & Security", scroll down and choose
+  "Open Anyway" beside Trailbrake.
 
 YOU NEED
   A Mac with Apple's own processor (M1 or later) and macOS 12 or later.

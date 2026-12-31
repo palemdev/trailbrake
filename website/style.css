@@ -225,20 +225,16 @@ body{margin:0}
 .tb .begin .phone{display:none}
 @media (hover:none) and (pointer:coarse){.tb .begin .lap{display:none!important}.tb .begin .phone{display:block;font-size:17px;margin-top:0}.tb .begin .btn.two{order:-1}}
 
-/* The page with the downloads. Once somebody has chosen a system, the others are gone, and all stands in one column. */
-.tb .get>.wrap{padding-top:44px;padding-bottom:72px;text-align:center}
-.tb .get h1{max-width:none}
-.tb .get p{margin-left:auto;margin-right:auto}
+/* The page with the downloads. Once somebody has chosen a system, the others are gone. */
+.tb .get>.wrap{padding-top:44px;padding-bottom:72px}
 .tb .get .lead{margin-top:14px}
 .tb .get h2{font-size:27px;margin:0;max-width:none}
-.tb .get .go{justify-content:center}
 .tb .get .phone{display:none;font-weight:700}
-.tb .get ol{width:fit-content;max-width:58ch;padding-left:22px;margin:18px auto 0;text-align:left}
+.tb .get ol{padding-left:22px;margin:18px 0 0}
 .tb .get li{margin:9px 0}
-.tb .systems-to-get{display:grid;gap:52px 56px;margin-top:44px}
+.tb .systems-to-get{display:grid;gap:44px 56px;margin-top:40px}
 .tb .systems-to-get section{padding:0}
 .tb .systems-to-get:has(.mine) section:not(.mine,.questions){display:none}
 .tb .questions p{margin-top:12px}
-.tb .questions .go{margin:20px auto}
-@container (min-width:940px){.tb .systems-to-get:not(:has(.mine)){grid-template-columns:repeat(3,1fr)}.tb .systems-to-get:not(:has(.mine)) .questions{grid-column:1/-1}}
+@container (min-width:940px){.tb .systems-to-get{grid-template-columns:repeat(3,1fr)}.tb .systems-to-get:has(.mine){grid-template-columns:1fr 1fr}.tb .systems-to-get:not(:has(.mine)) .questions{grid-column:1/-1}}
 @media (hover:none) and (pointer:coarse){.tb .get .phone{display:block}.tb .systems-to-get .questions{order:-3}}

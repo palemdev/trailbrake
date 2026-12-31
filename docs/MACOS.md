@@ -1,6 +1,6 @@
 # macOS
 
-The game for a Mac with Apple's own processors, for the owner to run there. It is the same source, compiled by stock Rust and Clang, as for [Windows](WINDOWS.md). Rattle has no target for macOS, so **this build has no proof of memory safety**. Linux keeps them.
+The game for a Mac with Apple's own processors. It is the same source, compiled by stock Rust and Clang, as for [Windows](WINDOWS.md). Rattle has no target for macOS, so **this build has no proof of memory safety**. Linux keeps them.
 
 | Command | What it does |
 |---|---|
@@ -28,7 +28,7 @@ On a MacBook Pro with an M1 Pro and macOS 26.7:
 | Check | Result |
 |---|---|
 | The simulation | The reference drives of Linux, to the last bit |
-| The 22 pictures | None off by more than 0.91 of 255 in any square, where 2 is allowed |
+| The 22 pictures of that day | None off by more than 0.91 of 255 in any square, where 2 is allowed |
 | A scripted drive, off the screen | No dropped ticks, and the car within 0.1 ms of where it should be in 99 of 100 frames |
 | Graphics card at 1920 by 1080, medium | 4.1 ms for an image |
 | At 3456 by 2234, medium | 11.6 ms, and 8.1 ms at a scale of 80% |
@@ -38,11 +38,11 @@ On a MacBook Pro with an M1 Pro and macOS 26.7:
 
 ## A download for others
 
-The owner decided on 2026-12-25 that none goes online for now. The script for one is there, but Apple has never checked its app.
+The owner decided on 2026-12-31 to offer one on itch.io, after a no on 2026-12-25, without Apple's check. `tools/publish` uploads it with `--mac-only` or `--from-mac`, as [ITCH.md](ITCH.md) says.
 
 What `tools/macos/build` makes is signed for that Mac only, and needs its version of macOS or a newer one. `tools/release/macos` makes the app for others:
 
 - `build` takes SDL's own release instead of Homebrew's, and sets macOS 12 as the oldest system. It checks that no part needs a newer one. Then `tools/macos/check` can try the app.
-- `sign` signs it with the owner's "Developer ID Application" certificate, sends it to Apple for its automatic check, attaches the answer, and puts `target/release/macos/Trailbrake` together. `sign --without-apple` leaves Apple out, to try the rest.
+- `sign` signs it with the owner's "Developer ID Application" certificate, sends it to Apple for its automatic check, attaches the answer, and puts `target/release/macos/Trailbrake` together. `sign --without-apple` leaves Apple out, which is how it goes out for now.
 
 It has only run on macOS 26 so far. That it starts on macOS 12 to 15 is what its parts say, and nobody has tried it.

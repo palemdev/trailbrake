@@ -28,7 +28,7 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
 2. Add the pictures from [assets/itch](../assets/itch): `cover.jpg` as the cover, and the screenshots.
 3. Save the page.
 4. Run `tools/publish` as below.
-5. Reload the page's settings. All uploads should have the mark of their system: Windows or Linux. Tick it if it is missing, and save.
+5. Reload the page's settings. All uploads should have the mark of their system: Windows, Linux or macOS. Tick it if it is missing, and save.
 6. Open `https://strikeside.itch.io/trailbrake` in a private window. That link is what players get.
 
 ## Each release
@@ -54,14 +54,17 @@ It runs `ci.sh`, unless that has passed already, builds the downloads of the gam
 
 It also stops if the files of the quality "Photo" aren't on the PC, which aren't in the repository: `tools/photo/files --check` says which. They are in `~/.cache/trailbrake/photo-files`, and a Mac needs a copy of that folder.
 
-`tools/publish --from-mac --approved COMMIT` does the same on a Mac, for as long as the Linux PC is away. Both are built by stock Rust then, and **nothing is proved**, so `docs/NEWS.md` has to say so, and that nobody has run that version on Windows. The parts:
+`tools/publish --from-mac --approved COMMIT` does the same on a Mac, and adds the game for macOS, which only a Mac can make. All three are built by stock Rust then, and **nothing is proved**, so `docs/NEWS.md` has to say so, and that nobody has run that version on Windows. The parts:
 
 | Script | What it does |
 |---|---|
 | `tools/release/linux --stock` | Builds the game for Linux in a container with Debian 11, and packs it |
 | `tools/release/check-linux` | Tries that game and the server in a container with Ubuntu 22.04: a drive, a drive on the server, the pictures and the reference drives |
+| `tools/release/macos` | Builds the game for macOS, and signs it |
 
-It needs Docker, `butler` with its login, and the Discord webhook. The game for macOS isn't on the page: the owner decided on 2026-12-25 that it isn't needed there.
+It needs Docker, `butler` with its login, the Discord webhook, and a "Developer ID Application" certificate. The owner decided on 2026-12-31 that the app isn't sent to Apple for its check, so macOS warns players who download it with a browser, and `README.txt` says what to do. The upload `mac-alpha` goes out with `--no-fix-permissions`, since `butler` can otherwise [break the signature](https://github.com/itchio/butler/issues/234). A release from the Linux PC leaves the one for macOS as it was, and then its players can't join servers of the new version.
+
+`tools/publish --mac-only --approved COMMIT` adds the game for macOS to the release that is out, with the same version, so its players can join the same servers. It needs only `butler` and the certificate, posts nothing to Discord, and stops if anything but documents, the website and tools has changed since that release.
 
 The server goes out with every game, as `server-windows-alpha` and `server-linux-alpha`, because both need the same version. After a release, the owner's own server needs it too, or nobody can join: that is `tools/server/deploy`, with a go-ahead of its own.
 

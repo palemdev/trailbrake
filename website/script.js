@@ -8,6 +8,18 @@ if (film && button) {
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches) film.play().catch(() => {});
 }
 
+// The button names the visitor's own system, and the line beside it the others. On a phone, or without this, it says just
+// "Download" beside all three. An iPad calls itself a Mac, but has a touchscreen.
+const about = navigator.userAgent;
+const mine = /Windows NT/.test(about) ? "Windows" : /Macintosh/.test(about) && navigator.maxTouchPoints < 2 ? "Mac"
+  : /Linux/.test(about) && !/Android/.test(about) ? "Linux" : null;
+for (const line of mine ? document.querySelectorAll(".systems") : []) {
+  const own = [...line.children].find(system => system.lastChild.textContent === mine);
+  line.previousElementSibling.querySelector(".btn").replaceChildren(own.querySelector(".logo"), `Download for ${mine}`);
+  own.textContent = "Also for";
+  line.prepend(own);
+}
+
 // Who opens a link in a new tab gets that.
 const elsewhere = event => event.ctrlKey || event.metaKey || event.shiftKey;
 // A picture with a film in it turns into the film.

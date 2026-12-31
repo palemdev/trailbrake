@@ -35,10 +35,10 @@ DEMO = TOP / "target/web/demo"
 FONTS = Path("/usr/share/fonts")
 ADDRESS = "https://trailbrake.gg/"
 LETTERS = [*range(0x20, 0x7F), *range(0xA0, 0x180), 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026, *range(0x2190, 0x2194)]
-LOGOS = [0xF392, 0xF167, 0xE61B, 0xE07B, 0xF16D, 0xE671, 0xF09B]
+LOGOS = [0xF392, 0xF167, 0xE61B, 0xE07B, 0xF16D, 0xE671, 0xF09B, 0xF17A, 0xF179, 0xF17C]
 TITLES = {
     "index": ("Trailbrake: a free and open-source racing sim",
-              "A high-quality racing sim, free and open source, with an engine and physics of its own. For Windows and Linux."),
+              "A high-quality racing sim, free and open source, with an engine and physics of its own. For Windows, Mac and Linux."),
     "drive": ("Drive Trailbrake in your browser", "A lap in the real game, without a download: one car, one track, and a ghost to chase."),
     "news": ("What is new in Trailbrake", "What each new version of Trailbrake brings."),
     "server": ("Run a Trailbrake server", "How to run your own Trailbrake server for up to twelve people."),
@@ -299,7 +299,7 @@ def main():
         sys.exit("docs/NEWS.md speaks of proofs, which the site doesn't")
     sections = re.split(r"^## ", news, flags=re.M)[1:]
     latest = "\n".join(f"    <li>{words(section.splitlines()[0])}</li>" for section in sections[:3])
-    # The page says where the folder is, and leaves out the Mac, for which there is no download.
+    # The page says where the folder is, and leaves out the Mac, for which there is no download of the server.
     server = released(site["release"], "docs/SERVER.md")
     server, folders = re.subn(r"^1\. Unpack the whole folder\.$", "1. Get the server for Windows or Linux from [itch.io]({download}), and unpack the whole folder.", server, flags=re.M)
     server, macs = re.subn(r"^ *- \*\*macOS:\*\* .*\n", "", server, flags=re.M)

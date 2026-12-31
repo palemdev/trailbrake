@@ -66,7 +66,7 @@
  .tb .hero .pic:after{background:linear-gradient(180deg,rgba(22,22,34,.72) 0,rgba(22,22,34,0) 110px),linear-gradient(0deg,rgba(22,22,34,.94) 0,rgba(22,22,34,.72) 26%,rgba(22,22,34,0) 47%)}
  .tb .hero .in{position:absolute;left:0;right:0;bottom:0;padding-top:0;padding-bottom:34px}
  .tb h1{font-size:62px}
- .tb .hero .low{display:flex;align-items:center;justify-content:space-between;gap:32px;margin-top:16px}
+ .tb .hero .low{display:flex;align-items:center;gap:32px;margin-top:16px}
  .tb .hero .low>*{margin-top:0}
  .tb .split{grid-template-columns:1fr 1fr}
  .tb .split .rows div{grid-template-columns:150px 1fr}
@@ -96,9 +96,12 @@ body{margin:0}
 .tb article th,.tb article td{text-align:left;vertical-align:top;padding:10px 14px 10px 0;border-bottom:1px solid var(--line)}
 @container (max-width:560px){.tb article td,.tb article th{display:block;border:0;padding:3px 0}.tb article tr{display:block;border-bottom:1px solid var(--line);padding:10px 0}}
 
-/* The logos of Discord and the channels, from Font Awesome's free font of brands */
+/* The logos of Discord, the channels and the systems, from Font Awesome's free font of brands */
 @font-face{font-family:"Trailbrake Logos";src:url(logos.woff2) format("woff2");font-display:block}
 .tb .logo{font:400 1.2em/1 "Trailbrake Logos";margin-right:.5em}
+.tb .systems{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:18px;font-weight:700}
+.tb .hero .systems{font-size:17px}
+.tb .systems span{display:inline-flex;align-items:center}
 .tb .btn:has(.logo),.tb .follow a{display:inline-flex;align-items:center}
 .tb .follow{gap:10px}
 .tb .follow a{text-decoration:none;border:1.5px solid rgba(255,255,255,.35);border-radius:5px;padding:9px 14px}

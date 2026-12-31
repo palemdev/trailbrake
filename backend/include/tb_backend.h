@@ -133,6 +133,18 @@ int32_t tb_key_name(uint32_t scancode, uint8_t *out, size_t out_len);
 #define TB_MAX_COPIED 4096u
 int32_t tb_copy_text(const uint8_t *text, size_t text_len);
 
+// Asks trailbrake.gg which versions are out, by a program that the system has for that: curl, or else wget. It sends nothing
+// but the question, and always to that one address. TB_ERR_STATE while an answer is still awaited, and TB_ERR_PLATFORM if
+// there is no such program.
+int32_t tb_releases_ask(void);
+// The answer, as text without a terminating zero: its length, or 0 as long as it is on its way. TB_ERR_STATE if nothing was
+// asked, TB_ERR_LIMIT if it doesn't fit into `out` and TB_ERR_PLATFORM if none came, such as without a network. After each
+// of these the question is over.
+#define TB_MAX_RELEASES 4096u
+int32_t tb_releases_read(uint8_t *out, size_t out_len);
+// Opens the page with the downloads in the player's browser: always that one.
+int32_t tb_open_downloads(void);
+
 // The computer, as its parts name themselves. The names have no terminating zero, and a length of 0 is not known.
 typedef struct TbComputer {
     uint32_t card_length;

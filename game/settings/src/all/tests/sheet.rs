@@ -153,12 +153,12 @@ fn the_demo_has_only_what_works_on_a_page() {
             sheet.answer(&Answer::Tab(tab), &mut standard(), false);
         }
         let own = page(&demo, &settings).items;
-        for word in ["Fullscreen", "AI agent", "Monitors", "VR headset", "Steering wheel", "Quit from a page", "Practise"] {
+        for word in ["Fullscreen", "AI agent", "Look for", "Monitors", "VR headset", "Steering wheel", "Quit from a page", "Practise"] {
             assert!(own.iter().all(|item| !item.label.starts_with(word)));
         }
         counts.push(page(&whole, &settings).items.len() - own.len());
     }
-    assert!(counts == [1, 4, 0, 6]);
+    assert!(counts == [2, 4, 0, 6]);
     // The page of the display goes by the same.
     let labels: Vec<String> = screen_items(&settings, true).into_iter().map(|item| item.label).collect();
     assert!(labels == ["Size", "Times and places", "Gap to the ghost", "Map", "Speed, gear and pedals", "Tyres and load", "Frame rate"]);

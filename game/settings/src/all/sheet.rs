@@ -242,6 +242,7 @@ fn is_only_in_game(setting: Setting) -> bool {
     matches!(
         setting,
         Setting::Agent
+            | Setting::NewVersions
             | Setting::Fullscreen
             | Setting::Monitors
             | Setting::Headset

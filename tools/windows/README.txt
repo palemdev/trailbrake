@@ -47,9 +47,11 @@ IF SOMETHING IS WRONG
   Both are in this folder. Paste it into the address bar of the Explorer:
     %LOCALAPPDATA%\Trailbrake
 
-  The game sends nothing by itself. A recording holds the car, the track's
-  name, your inputs and how the car moved. The log names your Windows version,
-  your graphics card and folders on your PC.
+  The game sends nothing about you by itself. At its start it asks
+  trailbrake.gg which versions are out, to tell you of a new one. "Look for
+  new versions" in Settings, Driving, turns that off. A recording holds the
+  car, the track's name, your inputs and how the car moved. The log names
+  your Windows version, your graphics card and folders on your PC.
 
 SETTINGS
   They are in settings.txt in the same folder. Without that file, the game

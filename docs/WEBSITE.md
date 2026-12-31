@@ -27,13 +27,15 @@ The page `start.html` is only for ads: no other page leads to it, and searches a
 
 The page `download.html` has the three downloads, and how to start each. With a system behind it, as in `download.html?windows`, it starts that download by itself, and so one click on the start page is enough. The files are on GitHub, see [ITCH.md](ITCH.md), and `tools/website/deploy` puts nothing online while one is missing. For questions the page leads to Discord first, and then to our address. Who comes there from `start.html` gets the invitation of the ads.
 
-The texts are in `website/pages`, and all addresses in `website/site.json`. News and the guide for servers come from the released commit, which that file names too, since `main` is ahead of what people can download. After each release, it gets the new commit.
+The texts are in `website/pages`, and all addresses in `website/site.json`. News and the guide for servers come from the newest release, which that file names too, since `main` is ahead of what people can download.
+
+The game asks for `releases.txt` at its start, which the build makes from `releases` in `website/site.json`: each release's commit with the systems that have it, the newest first. An older game then says that a new version is out, and its button opens `download.html`. So **that notice comes only once the website is online with the new release in that list.**
 
 **With a release** that the website should show, prepare the texts on a branch of their own, and merge it only after the release, since the page tells only of what people can download. The last time was the release `ea2877f0` of 2026-12-30. The order:
 
 1. Film again what looks different, with `tools/photo/files content` in a checkout first, or "Photo" is quietly drawn as "High", and measure the RTX 3080's times again if the drawing has changed.
 2. After the release, merge no change to the game until the website is online, since the demo is built from the website's commit.
-3. Put the released commit into `website/site.json`. News, the guide for servers and the maps come from there.
+3. Put the released commit on top of `releases` in `website/site.json`, as the version names it, with the systems that have it: `windows linux`, and `macos` only once the Mac has it too. Leave the older ones there. News, the guide for servers and the maps come from there.
 4. Merge, then `tools/web/build`, `tools/website/build` and `tools/web/check`.
 5. `tools/website/deploy --rehearse`, the owner looks at it, and then `--approved`.
 

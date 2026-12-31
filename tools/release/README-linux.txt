@@ -44,8 +44,11 @@ IF SOMETHING IS WRONG
       It holds the whole drive, so that we can see just what you saw.
   Both are in ~/.local/share/trailbrake
 
-  The game sends nothing by itself. A recording holds the car, the track's
-  name, your inputs and how the car moved. The log names folders on your PC.
+  The game sends nothing about you by itself. At its start it asks
+  trailbrake.gg which versions are out, to tell you of a new one. "Look for
+  new versions" in Settings, Driving, turns that off. A recording holds the
+  car, the track's name, your inputs and how the car moved. The log names
+  folders on your PC.
 
 SETTINGS
   They are in settings.txt in the same folder. Without that file, the game

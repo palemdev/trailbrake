@@ -57,6 +57,10 @@ SDL_Window *tb_platform_window(void); // null if headless
 bool tb_platform_set_size(uint32_t width, uint32_t height); // needs a window
 bool tb_platform_typing(bool on);                            // needs a window
 bool tb_platform_copy(const char *text);                     // needs a window
+int32_t tb_platform_ask(void);                               // TB_OK or a TB_ERR_*, as tb_releases_ask
+// The length of the answer, 0 as long as it is on its way, or a TB_ERR_*, as tb_releases_read.
+int32_t tb_platform_answer(uint8_t *out, size_t out_len);
+bool tb_platform_downloads(void);
 void tb_platform_computer(TbComputer *out);                  // fills all but the card and its driver
 bool tb_platform_mouse_mode(uint32_t mode);                 // needs a window; TB_MOUSE_*
 void tb_platform_pads_everywhere(bool on); // gamepads count also while another window has the focus

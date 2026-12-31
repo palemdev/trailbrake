@@ -113,7 +113,7 @@ This is the text for the release `ea2877f0` of 2026-12-30, and it is on the page
 >
 > **Too slow?** Choose the low quality in the settings, under "Display". It has simpler trees and shadows, and draws the world at 70% of the resolution, unless you have set that yourself.
 >
-> **Something wrong?** Tell me what happened, with the version from the window's title or `README.txt`. If you can, send the newest file from the recordings folder too: it holds your whole drive, so I see just what you saw. `README.txt` says where it is. The game sends nothing by itself.
+> **Something wrong?** Tell me what happened, with the version from the window's title or `README.txt`. If you can, send the newest file from the recordings folder too: it holds your whole drive, so I see just what you saw. `README.txt` says where it is. The game sends nothing about you by itself. At its start it only asks trailbrake.gg which versions are out, and a setting turns that off.
 >
 > The code was written, and the car's model made, with the help of AI.
 

@@ -2,6 +2,10 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
+## The game tells you of a new version
+
+- **"A new version is out"** stands on the start screen from now on when there is one, and leads to the download. For that, the game asks trailbrake.gg at its start which versions are out. It says nothing about you, and you can turn it off in Settings, Driving.
+
 ## Stronger opponents
 
 - **Much more aggressive AI opponents:** they no longer give way just because you are there. They dive for the inside, close the door, and touch you if you turn in on them. Known: they can also hit you from behind, mostly if you brake early or hard, and in the GT3 on the Möwenkai.

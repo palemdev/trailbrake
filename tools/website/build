@@ -7,7 +7,7 @@
     tools/website/build --rehearsal     refuse unless tools/web/build has made the demo from this very commit
     tools/website/build --publication   the same, and refuse as long as website/site.json still waits for something
 
-News and the guide for servers come from the released commit that website/site.json names, since main is ahead of what
+News and the guide for servers come from the newest release that website/site.json names, since main is ahead of what
 people can download. The page on which one drives in the browser, and the links to it, are only there if
 tools/web/build has made the demo, in target/web/demo. Pictures and the film aren't in the repository before the first publication, since each change of
 them adds to it for good: they are in ~/.local/share/trailbrake-website/media, or in website/media once that is there.
@@ -125,6 +125,23 @@ def markdown(text):
 
 def released(commit, path):
     return subprocess.run(["git", "show", f"{commit}:{path}"], cwd=TOP, check=True, capture_output=True, text=True).stdout
+
+
+def releases_of(site):
+    """What the game asks for at its start, as game/telling/src/all/newest.rs reads it: each release with its day and the
+    systems that have it, the newest first. The game knows the day from its commit, and the systems by Rust's names."""
+    lines = []
+    for commit, systems in site["releases"].items():
+        if not re.fullmatch(r"[0-9a-f]{7,40}", commit) or not systems.split() or set(systems.split()) - {"windows", "linux", "macos"}:
+            sys.exit(f"website/site.json: a release is a commit and its systems, windows, linux and macos, and not {commit}: {systems}")
+        day = subprocess.run(["git", "show", "-s", "--format=%cs", commit], cwd=TOP, check=True, capture_output=True, text=True).stdout.strip()
+        lines.append(f"{day} {commit} {systems}\n")
+    days = [line[:10] for line in lines]
+    if days != sorted(days, reverse=True):
+        sys.exit("website/site.json: the newest release comes first")
+    if sum(map(len, lines)) > 4096:
+        sys.exit("website/site.json has more releases than the game reads. Leave out the oldest")
+    return "".join(lines)
 
 
 def track_map(commit, name):
@@ -313,7 +330,9 @@ def main():
         if not demo or demo["commit"] != here:
             sys.exit("The demo isn't there, or not from this commit. Run tools/web/build first")
 
-    news = released(site["release"], "docs/NEWS.md")
+    (to / "releases.txt").write_text(releases_of(site))
+    newest = next(iter(site["releases"]))
+    news = released(newest, "docs/NEWS.md")
     # Two old sections speak of proofs, and the site never says that a download is proved.
     news = re.sub(r",(\*\*)? and (the|its) safety proofs have(n't)? run( again)?", r"\1", news)
     if re.search(r"\bproo?ve?[ds]?\b|\bproofs?\b", news):
@@ -321,7 +340,7 @@ def main():
     sections = re.split(r"^## ", news, flags=re.M)[1:]
     latest = "\n".join(f"    <li>{words(section.splitlines()[0])}</li>" for section in sections[:3])
     # The page says where the folder is, and leaves out the Mac, for which there is no download of the server.
-    server = released(site["release"], "docs/SERVER.md")
+    server = released(newest, "docs/SERVER.md")
     server, folders = re.subn(r"^1\. Unpack the whole folder\.$", "1. Get the server for Windows or Linux from [itch.io]({itch}), and unpack the whole folder.", server, flags=re.M)
     server, macs = re.subn(r"^ *- \*\*macOS:\*\* .*\n", "", server, flags=re.M)
     if (folders, macs) != (1, 1):
@@ -346,7 +365,7 @@ def main():
     else:
         for name in ("index", "start"):
             bodies[name] = re.sub(r"<!--demo-->.*?<!--/demo-->", "", bodies[name], flags=re.S)
-    bodies["index"] = re.sub(r"\{map:([a-z]+)\}", lambda found: track_map(site["release"], found[1]), bodies["index"])
+    bodies["index"] = re.sub(r"\{map:([a-z]+)\}", lambda found: track_map(newest, found[1]), bodies["index"])
     for name, body in bodies.items():
         for key, link in site["links"].items():
             body = body.replace("{" + key + "}", link or "./#join")

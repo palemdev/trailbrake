@@ -42,7 +42,7 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
    tools/publish --approved COMMIT
    ```
 
-It runs `ci.sh`, unless that has passed already, builds the downloads of the game and of the server, uploads them, and posts the section to Discord. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if strangers can't download from the page. `tools/publish --local` only makes the zip files in `target/release`.
+It runs `ci.sh`, unless that has passed already, builds the downloads of the game and of the server, uploads them, puts the game's downloads on GitHub too, and posts the section to Discord. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if strangers can't download from the page. `tools/publish --local` only makes the zip files in `target/release`.
 
 **`ci.sh` is skipped** only if all of this holds, and `tools/publish` says in one line that it skips it, or why it runs:
 
@@ -62,15 +62,21 @@ It also stops if the files of the quality "Photo" aren't on the PC, which aren't
 | `tools/release/check-linux` | Tries that game and the server in a container with Ubuntu 22.04: a drive, a drive on the server, the pictures and the reference drives |
 | `tools/release/macos` | Builds the game for macOS, and signs it |
 
-It needs Docker, `butler` with its login, the Discord webhook, and a "Developer ID Application" certificate. The owner decided on 2026-12-31 that the app isn't sent to Apple for its check, so macOS warns players who download it with a browser, and `README.txt` says what to do. The upload `mac-alpha` goes out with `--no-fix-permissions`, since `butler` can otherwise [break the signature](https://github.com/itchio/butler/issues/234). A release from the Linux PC leaves the one for macOS as it was, and then its players can't join servers of the new version.
+It needs Docker, `butler` and `gh` with their logins, the Discord webhook, and a "Developer ID Application" certificate. The owner decided on 2026-12-31 that the app isn't sent to Apple for its check, so macOS warns players who download it with a browser, and `README.txt` says what to do. The upload `mac-alpha` goes out with `--no-fix-permissions`, since `butler` can otherwise [break the signature](https://github.com/itchio/butler/issues/234). A release from the Linux PC leaves the one for macOS as it was, and then its players can't join servers of the new version.
 
-`tools/publish --mac-only --approved COMMIT` adds the game for macOS to the release that is out, with the same version, so its players can join the same servers. It needs only `butler` and the certificate, posts nothing to Discord, and stops if anything but documents, the website and tools has changed since that release.
+`tools/publish --mac-only --approved COMMIT` adds the game for macOS to the release that is out, with the same version, so its players can join the same servers. It needs only `butler`, `gh` and the certificate, posts nothing to Discord, and stops if anything but documents, the website and tools has changed since that release.
 
 The server goes out with every game, as `server-windows-alpha` and `server-linux-alpha`, because both need the same version. After a release, the owner's own server needs it too, or nobody can join: that is `tools/server/deploy`, with a go-ahead of its own.
 
 People with the itch app get the update by themselves. The others download it again.
 
 The check that the page is public looks for the download buttons that itch.io shows to strangers. If itch.io changes them, the script stops before it uploads anything.
+
+## GitHub, for the website's buttons
+
+A link can't start a download from itch.io, and its page has the downloads far below the text. So the buttons of trailbrake.gg lead to GitHub's releases, as the owner decided on 2026-12-31. `tools/release/github` takes the three games from itch.io, so that both places have the same files, and makes a release of them. `tools/publish` runs it. If only that fails, the release is out all the same, but **the website still offers the version before**, whose players can't join servers of the new one: run the command that `tools/publish` names.
+
+GitHub counts the downloads of each file: `gh api repos/palemdev/trailbrake/releases/latest --jq '.assets[] | {name, download_count}'`. A file that is replaced, as by `--mac-only`, counts from zero again. The server's downloads are only on itch.io.
 
 ## Discord
 

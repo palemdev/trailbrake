@@ -15,10 +15,32 @@ const mine = /Windows NT/.test(about) ? "Windows" : /Macintosh/.test(about) && n
   : /Linux/.test(about) && !/Android/.test(about) ? "Linux" : null;
 for (const line of mine ? document.querySelectorAll(".systems") : []) {
   const own = [...line.children].find(system => system.lastChild.textContent === mine);
-  line.previousElementSibling.querySelector(".btn").replaceChildren(own.querySelector(".logo"), `Download for ${mine}`);
-  own.textContent = "Also for";
-  line.prepend(own);
+  const button = line.previousElementSibling.querySelector(".btn"), also = document.createElement("span");
+  button.replaceChildren(own.querySelector(".logo"), `Download for ${mine}`);
+  button.href = own.href;
+  also.textContent = "Also for";
+  own.remove();
+  line.prepend(also);
 }
+
+// The page with the downloads, as "download.html?windows": the download starts by itself, and the page says what to do next.
+// Not on a phone, which can't run the game, and not again if somebody comes back or loads the page anew.
+const chosen = mine && ["windows", "mac", "linux"].find(system => location.search === `?${system}`);
+const section = chosen && document.querySelector(`.systems-to-get #${chosen}`);
+if (section) {
+  section.classList.add("mine");
+  if (performance.getEntriesByType("navigation")[0]?.type === "navigate") {
+    const link = section.querySelector(".btn");
+    document.getElementById("title").textContent = "Your download has started.";
+    document.getElementById("told").textContent = "It has about 280 MB. Here is what to do once it is there.";
+    link.textContent = "Nothing happens? Start it again";
+    link.classList.add("two");
+    location.href = link.href;
+  }
+}
+// Who came from the page for ads gets its own invitation to Discord, which is how we see whether an ad works.
+const invitation = document.getElementById("discord");
+if (invitation && /\/start\.html$/.test(document.referrer.split("?")[0])) invitation.href = invitation.dataset.fromAds;
 
 // Who opens a link in a new tab gets that.
 const elsewhere = event => event.ctrlKey || event.metaKey || event.shiftKey;

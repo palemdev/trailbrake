@@ -101,7 +101,8 @@ body{margin:0}
 .tb .logo{font:400 1.2em/1 "Trailbrake Logos";margin-right:.5em}
 .tb .systems{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:18px;font-weight:700}
 .tb .hero .systems{font-size:17px}
-.tb .systems span{display:inline-flex;align-items:center}
+.tb .systems>*{display:inline-flex;align-items:center}
+.tb .systems a{text-decoration:none}
 .tb .btn:has(.logo),.tb .follow a{display:inline-flex;align-items:center}
 .tb .follow{gap:10px}
 .tb .follow a{text-decoration:none;border:1.5px solid rgba(255,255,255,.35);border-radius:5px;padding:9px 14px}
@@ -211,3 +212,29 @@ body{margin:0}
 @container (min-width:1190px){.tb .try{bottom:122px}}
 @media (prefers-reduced-motion:reduce){.tb .try img{transition:none}.tb .try:hover img,.tb .try:focus-visible img{transform:none}}
 @media (hover:none) and (pointer:coarse){.tb .try,.tb .now{display:none!important}}
+
+/* The page that ads lead to. A phone can't run the game, so it sees Discord first. */
+.tb .begin>.wrap{padding-top:44px}
+.tb .begin .lead{margin-top:14px}
+.tb .begin h2{font-size:32px;margin-bottom:10px}
+.tb .begin .split{margin-top:36px}
+.tb .begin .small{margin-top:14px}
+.tb .begin .lap.shot{display:block;border-radius:8px;overflow:hidden}
+.tb .begin .lap img{aspect-ratio:16/9;object-fit:cover}
+.tb .begin .lap .btn{position:absolute;left:16px;bottom:16px}
+.tb .begin .phone{display:none}
+@media (hover:none) and (pointer:coarse){.tb .begin .lap{display:none!important}.tb .begin .phone{display:block;font-size:17px;margin-top:0}.tb .begin .btn.two{order:-1}}
+
+/* The page with the downloads. Once somebody has chosen a system, the others are gone. */
+.tb .get>.wrap{padding-top:44px;padding-bottom:72px}
+.tb .get .lead{margin-top:14px}
+.tb .get h2{font-size:27px;margin:0;max-width:none}
+.tb .get .phone{display:none;font-weight:700}
+.tb .get ol{padding-left:22px;margin:18px 0 0}
+.tb .get li{margin:9px 0}
+.tb .systems-to-get{display:grid;gap:44px 56px;margin-top:40px}
+.tb .systems-to-get section{padding:0}
+.tb .systems-to-get:has(.mine) section:not(.mine,.questions){display:none}
+.tb .questions p{margin-top:18px}
+@container (min-width:940px){.tb .systems-to-get{grid-template-columns:repeat(3,1fr)}.tb .systems-to-get:has(.mine){grid-template-columns:1fr 1fr}.tb .systems-to-get:not(:has(.mine)) .questions{grid-column:1/-1}}
+@media (hover:none) and (pointer:coarse){.tb .get .phone{display:block}.tb .systems-to-get .questions{order:-3}}

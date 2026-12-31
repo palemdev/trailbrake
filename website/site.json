@@ -1,9 +1,11 @@
 {
   "release": "ea2877f0",
   "links": {
-    "download": "https://strikeside.itch.io/trailbrake",
+    "files": "https://github.com/palemdev/trailbrake/releases/latest/download/Trailbrake-",
+    "itch": "https://strikeside.itch.io/trailbrake",
     "source": "https://github.com/palemdev/trailbrake",
     "discord": "https://discord.gg/8qmy9rTV3h",
+    "discordads": "https://discord.gg/zUyW7RZNkx",
     "youtube": "https://www.youtube.com/@trailbrakegg",
     "x": "https://x.com/trailbrakegg",
     "tiktok": "https://www.tiktok.com/@trailbrakegg",

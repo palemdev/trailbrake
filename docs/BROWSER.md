@@ -229,7 +229,7 @@ The site's one goal is a download that somebody starts and tells us about.
 - **Far more people try what runs in the browser.** Of 169 developers on itch.io who [answered a survey](https://howtomarketagame.com/2025/05/12/benchmark-itch-io-traffic/), 37% of a game's viewers played it in the browser in the median, and 7% downloaded one. They answered by choice, and most games there are small.
 - **Whether they download afterwards, nobody says.** Some will have had enough after the demo.
 - **Against it:** most visitors have only a keyboard at hand, and a sim is at its worst with one. Whoever slides off in the first corner may leave. And most phones are left out.
-- **We would hardly see its effect.** The site counts nothing, and itch.io only sees that somebody came from it. A week with and a week without the button would be a rough answer.
+- **We would hardly see its effect.** The site counts nothing, and GitHub only counts the downloads. A week with and a week without the button would be a rough answer.
 
 The owner wanted it ready before the site opened, and it was.
 

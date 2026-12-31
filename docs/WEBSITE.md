@@ -23,6 +23,10 @@ One page shows the game and leads to the download, Discord and the channels. Fou
 
 The page `drive.html`, on which one drives in the browser, is there once `tools/web/build` has run, with the links to it. [BROWSER.md](BROWSER.md) has all about it. Its rules for the browser are a little wider than those of the other pages, by a `map` in `nginx.conf`.
 
+The page `start.html` is only for ads: no other page leads to it, and searches are asked to leave it out. Its invitation to Discord is its own, `discordads`, and Discord counts how often it was used. So we see whether an ad works, and the site still counts nobody.
+
+The page `download.html` has the three downloads, and how to start each. With a system behind it, as in `download.html?windows`, it starts that download by itself, and so one click on the start page is enough. The files are on GitHub, see [ITCH.md](ITCH.md), and `tools/website/deploy` puts nothing online while one is missing. For questions the page leads to Discord first, and then to our address. Who comes there from `start.html` gets the invitation of the ads.
+
 The texts are in `website/pages`, and all addresses in `website/site.json`. News and the guide for servers come from the released commit, which that file names too, since `main` is ahead of what people can download. After each release, it gets the new commit.
 
 **With a release** that the website should show, prepare the texts on a branch of their own, and merge it only after the release, since the page tells only of what people can download. The last time was the release `ea2877f0` of 2026-12-30. The order:
@@ -58,7 +62,7 @@ The texts are in `website/pages`, and all addresses in `website/site.json`. News
 | Tester who has the game | What is new? | News, and where to report |
 | Group of friends | Can we race together? | The page about servers |
 
-**The one goal is a download that somebody starts and tells us about.** itch.io counts views and downloads and says where people came from, which is enough to see whether the site works.
+**The one goal is a download that somebody starts and tells us about.** GitHub counts the downloads, which is enough to see whether the site works. itch.io counts those on its own page.
 
 ### What the page may say
 
@@ -142,7 +146,7 @@ The A and AAAA records make the server's address public. The records for mail an
 
 ### To be found in Google and Bing
 
-The build writes `robots.txt`, `sitemap.xml` with every page, and on the start page a description of the game for search engines (schema.org). Nothing of it follows visitors.
+The build writes `robots.txt`, `sitemap.xml` with every page but the one for ads, and on the start page a description of the game for search engines (schema.org). Nothing of it follows visitors.
 
 Once that is online, the owner's accounts tell the search engines of the site:
 
@@ -162,7 +166,7 @@ Once that is online, the owner's accounts tell the search engines of the site:
 | The game crashes for the first strangers | Step 4 comes before the opening. The page says that it is an early version. |
 | Players can't join a server after a release, since all need the same version | The page about servers says so |
 | The site falls behind the game | News and version come from the release, and pictures from a script |
-| Many people come at once | A small page, the download on itch.io, and a limit on what the web server may use |
+| Many people come at once | A small page, the downloads on GitHub, and a limit on what the web server may use |
 | The certificate isn't renewed | certbot looks twice a day whether it has to. Without an e-mail address, Let's Encrypt can't warn. |
 
 ## 8. Decisions

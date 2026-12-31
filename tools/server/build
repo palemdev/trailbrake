@@ -18,7 +18,7 @@ rustc=$(rustup which --toolchain "$rust" rustc 2> /dev/null) && PATH=$(dirname "
     echo "server/build: run: rustup toolchain install $rust --profile minimal --target $target" >&2
     exit 1
 }
-version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
+version="beta $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
 [ -z "$(git status --porcelain)" ] || version="$version, changed"
 out=$PWD/target/server/linux
 rm -rf "$out"

@@ -40,7 +40,7 @@ else
     game=bazel-bin/game/game agent=bazel-bin/agent/agent shaders=bazel-bin/backend/shaders
 fi
 
-version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
+version="beta $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
 [ -z "$(git status --porcelain)" ] || version="$version, changed"
 out=$PWD/target/release/linux
 ship=$out/Trailbrake

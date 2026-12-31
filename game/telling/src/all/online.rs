@@ -480,8 +480,8 @@ pub(super) mod tests {
         std::fs::create_dir_all(folder.join("content/cars")).unwrap();
         let cars = String::from(folder.join("content/cars").to_str().unwrap());
         assert!(version(&cars) == DEVELOPMENT);
-        std::fs::write(folder.join("version"), "alpha 2026-12-24 abc\r\n").unwrap();
-        assert!(version(&cars) == "alpha 2026-12-24 abc");
+        std::fs::write(folder.join("version"), "beta 2026-12-24 abc\r\n").unwrap();
+        assert!(version(&cars) == "beta 2026-12-24 abc");
         std::fs::remove_dir_all(&folder).unwrap();
         assert!(version("nowhere/content/cars") == DEVELOPMENT && version("content/cars") == DEVELOPMENT);
     }

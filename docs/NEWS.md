@@ -2,10 +2,12 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
-## The game tells you of a new version
+## Now in beta
 
+- **From now on this is a beta:** three cars, three tracks, races against the computer and with others. We now care most about finding what is wrong, and less about adding new things. If you find something, tell us on Discord or open an issue on github.com/palemdev/trailbrake.
 - **"A new version is out"** stands on the start screen from now on when there is one, and leads to the download. For that, the game asks trailbrake.gg at its start which versions are out. It says nothing about you, and you can turn it off in Settings, Driving.
 - **The first start is quicker:** the window no longer freezes for two or three seconds while the graphics card gets ready. It could also happen after an update of its driver.
+- Everybody needs the new version to play together, servers too. Your settings, best times and ghosts stay.
 
 ## Stronger opponents
 

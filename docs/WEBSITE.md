@@ -67,7 +67,7 @@ The texts are in `website/pages`, and all addresses in `website/site.json`. News
 | Proofs | Never that the download is proved. Windows never was, and the released Linux version isn't either. |
 | Steering wheels | That they work and were tested with direct drive, and that we want to hear how other wheels feel. Always with the warning that a strong one can hurt one's hands, and a link to [WHEEL-TEST.md](WHEEL-TEST.md) |
 | Driving with others | "An experiment", until people have raced |
-| Mac | Not offered. What one needs names Windows and Linux only. |
+| Mac | Offered since 2026-12-31, for Apple's own processors. Without VR, and without a download of the server. |
 | The physics | What it does, such as 1000 steps a second and tyres that heat up. No "most realistic", and no comparison with other games. |
 | AI | Said openly, as on itch.io |
 | The owner's servers | Nothing |
@@ -76,6 +76,7 @@ English only, as the game is.
 
 ## 3. How it looks
 
+- **The download names the visitor's own system,** and the others beside it. The browser says which one that is, and the page sends it nowhere. On a phone it says just "Download", with all three beside it.
 - **Large pictures of the game, few words, much room.** A film of 14 s at the top shows all three tracks in the quality "Photo", and the Möwenkai in the rain, as the owner wished on 2026-12-30. It has no sound, has a button to pause it, and stands still for somebody who asked their system for less motion.
 - **The order is the owner's, of 2026-12-28:** what is built from scratch, practising with an AI agent, broadcasting, more features, and only then tracks and cars. The judges come back once they are what the owner wants.
 - **Only a feature that one can use has a film,** of 7 to 17 s, which loads when somebody chooses it. The one of the AI coach takes a minute and explains it in four steps, with subtitles and the display's numbers enlarged. Its numbers are those of the drive that it shows, by a script that brakes later each time, and the talk on the page has the same ones. What isn't a feature, such as the engine, gets a short description. A list of features stands beside one screen, and two pictures turn into their films. Without JavaScript, the links open the films.

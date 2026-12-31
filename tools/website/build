@@ -40,6 +40,7 @@ TITLES = {
     "index": ("Trailbrake: a free and open-source racing sim",
               "A high-quality racing sim, free and open source, with an engine and physics of its own. For Windows, Mac and Linux."),
     "drive": ("Drive Trailbrake in your browser", "A lap in the real game, without a download: one car, one track, and a ghost to chase."),
+    "start": ("Drive Trailbrake now, for free", "A free and open-source racing sim. Drive a lap in your browser, or download it."),
     "news": ("What is new in Trailbrake", "What each new version of Trailbrake brings."),
     "server": ("Run a Trailbrake server", "How to run your own Trailbrake server for up to twelve people."),
     "made": ("How Trailbrake is made, with AI", "Who does what, and how we know that it works."),
@@ -47,6 +48,8 @@ TITLES = {
 }
 FOOTER = [("made.html", "How it's made, with AI"), ("news.html", "News"), ("server.html", "Run a server"),
           ("privacy.html", "Privacy"), ("mailto:hello@trailbrake.gg", "hello@trailbrake.gg")]
+# Only ads lead to the page "start", so a search shouldn't find it in place of the first page.
+NO_SEARCH = '\n<meta name="robots" content="noindex">'
 RELOAD = """let seen;
 setInterval(async () => {
   try {
@@ -181,7 +184,7 @@ def letters(source, kept_letters, to, named=True):
 
 def page(name, body):
     title, about = TITLES[name]
-    if name not in ("index", "drive"):
+    if name not in ("index", "drive", "start"):
         body = f"""<div class="top solid"><div class="wrap"><a href="./"><img src="logo.png" alt=""><b>Trailbrake</b></a>
  <nav><a href="./#scratch">The game</a><a href="news.html">News</a><a href="./#join">Download</a></nav></div></div>
 <main id="content"><article class="wrap">
@@ -196,7 +199,7 @@ def page(name, body):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <meta name="description" content="{about}">
-<link rel="canonical" href="{where}">
+<link rel="canonical" href="{where}">{NO_SEARCH if name == "start" else ""}
 <meta property="og:type" content="website">
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{about}">
@@ -307,6 +310,7 @@ def main():
         sys.exit("docs/SERVER.md has changed, so look at what the page about servers says")
     bodies = {
         "index": (SITE / "pages/index.html").read_text().replace("{latest}", latest),
+        "start": (SITE / "pages/start.html").read_text(),
         "news": markdown("# What is new\n\n" + "".join("## " + section for section in sections)),
         "server": markdown(server),
         "made": markdown((SITE / "pages/made.md").read_text()),
@@ -321,7 +325,8 @@ def main():
             drive = drive.replace("{demo:%s}" % kind, file["name"]).replace("{demo:%s:bytes}" % kind, str(file["bytes"]))
         bodies["drive"] = drive
     else:
-        bodies["index"] = re.sub(r"<!--demo-->.*?<!--/demo-->", "", bodies["index"], flags=re.S)
+        for name in ("index", "start"):
+            bodies[name] = re.sub(r"<!--demo-->.*?<!--/demo-->", "", bodies[name], flags=re.S)
     bodies["index"] = re.sub(r"\{map:([a-z]+)\}", lambda found: track_map(site["release"], found[1]), bodies["index"])
     for name, body in bodies.items():
         for key, link in site["links"].items():

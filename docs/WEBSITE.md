@@ -23,6 +23,8 @@ One page shows the game and leads to the download, Discord and the channels. Fou
 
 The page `drive.html`, on which one drives in the browser, is there once `tools/web/build` has run, with the links to it. [BROWSER.md](BROWSER.md) has all about it. Its rules for the browser are a little wider than those of the other pages, by a `map` in `nginx.conf`.
 
+The page `start.html` is only for ads: no other page leads to it, and searches are asked to leave it out. Its invitation to Discord is its own, `discordads`, and Discord counts how often it was used. So we see whether an ad works, and the site still counts nobody.
+
 The texts are in `website/pages`, and all addresses in `website/site.json`. News and the guide for servers come from the released commit, which that file names too, since `main` is ahead of what people can download. After each release, it gets the new commit.
 
 **With a release** that the website should show, prepare the texts on a branch of their own, and merge it only after the release, since the page tells only of what people can download. The last time was the release `ea2877f0` of 2026-12-30. The order:

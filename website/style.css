@@ -211,3 +211,15 @@ body{margin:0}
 @container (min-width:1190px){.tb .try{bottom:122px}}
 @media (prefers-reduced-motion:reduce){.tb .try img{transition:none}.tb .try:hover img,.tb .try:focus-visible img{transform:none}}
 @media (hover:none) and (pointer:coarse){.tb .try,.tb .now{display:none!important}}
+
+/* The page that ads lead to. A phone can't run the game, so it sees Discord first. */
+.tb .begin>.wrap{padding-top:44px}
+.tb .begin .lead{margin-top:14px}
+.tb .begin h2{font-size:32px;margin-bottom:10px}
+.tb .begin .split{margin-top:36px}
+.tb .begin .small{margin-top:14px}
+.tb .begin .lap.shot{display:block;border-radius:8px;overflow:hidden}
+.tb .begin .lap img{aspect-ratio:16/9;object-fit:cover}
+.tb .begin .lap .btn{position:absolute;left:16px;bottom:16px}
+.tb .begin .phone{display:none}
+@media (hover:none) and (pointer:coarse){.tb .begin .lap{display:none!important}.tb .begin .phone{display:block;font-size:17px;margin-top:0}.tb .begin .btn.two{order:-1}}

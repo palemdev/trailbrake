@@ -1,4 +1,9 @@
 #include "gfx_internal.h"
+#include <SDL3/SDL_cpuinfo.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_thread.h>
+#include <SDL3/SDL_timer.h>
+#include <stdatomic.h>
 #include <string.h>
 
 // The renderings of an image. Each has its own attachments.
@@ -268,6 +273,59 @@ static void destroy_pipelines(VkPipeline pipelines[TB_PIPELINE_COUNT]) {
     }
 }
 
+// A driver takes two seconds or more to compile them all, unless it has done so before: at the first start of a new version, and
+// after an update of the driver. So several threads share them, and the window goes on answering the system meanwhile.
+#define MAX_MAKERS 8
+
+typedef struct Making {
+    VkFormat format;
+    _Atomic uint32_t next, ended;
+    _Atomic int32_t code; // of the first one that failed, and then no more are begun
+    VkPipeline pipelines[2][TB_PIPELINE_COUNT]; // the second ones for the dark, where there are any
+} Making;
+
+static int SDLCALL make_some(void *data) {
+    Making *making = data;
+    for (uint32_t i; making->code == TB_OK && (i = making->next++) < 2 * TB_PIPELINE_COUNT;) {
+        const bool is_dark = i >= TB_PIPELINE_COUNT;
+        const PipelineDesc *desc = &PIPELINES[i % TB_PIPELINE_COUNT];
+        if (is_dark && desc->frag != TB_SHADER_MESH_FRAG) {
+            continue;
+        }
+        const int32_t code = create(desc, is_dark, making->format, &making->pipelines[is_dark][i % TB_PIPELINE_COUNT]);
+        int32_t before = TB_OK;
+        if (code != TB_OK) {
+            (void)atomic_compare_exchange_strong(&making->code, &before, code);
+        }
+    }
+    making->ended++;
+    return 0;
+}
+
+// The window's own thread calls this, as only that one may take the system's messages. They wait in SDL's queue.
+static int32_t make_all(Making *making) {
+    SDL_Thread *threads[MAX_MAKERS];
+    uint32_t count = 0;
+    const int cores = SDL_GetNumLogicalCPUCores();
+    const uint32_t wanted = cores < 2 ? 1 : cores > MAX_MAKERS ? MAX_MAKERS : (uint32_t)cores;
+    while (count < wanted && (threads[count] = SDL_CreateThread(make_some, "pipelines", making)) != NULL) {
+        count++;
+    }
+    if (count == 0) {
+        (void)make_some(making);
+    }
+    while (count > 0 && making->ended < count) {
+        if (tb_gfx.window) {
+            SDL_PumpEvents();
+        }
+        SDL_Delay(1);
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        SDL_WaitThread(threads[i], NULL);
+    }
+    return making->code;
+}
+
 int32_t tb_gfx_pipeline_set_format(VkFormat format) {
     if (tb_gfx.format == format) {
         return tb_gfx_is_photo() ? tb_gfx_photo_prepare() : TB_OK; // which may have failed the last time
@@ -278,22 +336,17 @@ int32_t tb_gfx_pipeline_set_format(VkFormat format) {
     }
     tb_gfx_photo_abandon(); // it reads the format
     // Keep the old pipelines until the new ones exist, so that a failure leaves offscreen images working.
-    VkPipeline pipelines[TB_PIPELINE_COUNT] = {VK_NULL_HANDLE}, dark[TB_PIPELINE_COUNT] = {VK_NULL_HANDLE};
-    for (uint32_t i = 0; i < TB_PIPELINE_COUNT; i++) {
-        code = create(&PIPELINES[i], false, format, &pipelines[i]);
-        if (code == TB_OK && PIPELINES[i].frag == TB_SHADER_MESH_FRAG) {
-            code = create(&PIPELINES[i], true, format, &dark[i]);
-        }
-        if (code != TB_OK) {
-            destroy_pipelines(pipelines);
-            destroy_pipelines(dark);
-            return code;
-        }
+    Making making = {.format = format, .code = TB_OK};
+    code = make_all(&making);
+    if (code != TB_OK) {
+        destroy_pipelines(making.pipelines[0]);
+        destroy_pipelines(making.pipelines[1]);
+        return code;
     }
     destroy_pipelines(tb_gfx.pipelines);
     destroy_pipelines(tb_gfx.dark_pipelines);
-    memcpy(tb_gfx.pipelines, pipelines, sizeof pipelines);
-    memcpy(tb_gfx.dark_pipelines, dark, sizeof dark);
+    memcpy(tb_gfx.pipelines, making.pipelines[0], sizeof making.pipelines[0]);
+    memcpy(tb_gfx.dark_pipelines, making.pipelines[1], sizeof making.pipelines[1]);
     tb_gfx.format = format;
     return tb_gfx_is_photo() ? tb_gfx_photo_prepare() : TB_OK;
 }

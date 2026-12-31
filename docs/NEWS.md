@@ -5,6 +5,7 @@ Each release has a section here, the newest first, written for the people who te
 ## The game tells you of a new version
 
 - **"A new version is out"** stands on the start screen from now on when there is one, and leads to the download. For that, the game asks trailbrake.gg at its start which versions are out. It says nothing about you, and you can turn it off in Settings, Driving.
+- **The first start is quicker:** the window no longer freezes for two or three seconds while the graphics card gets ready. It could also happen after an update of its driver.
 
 ## Stronger opponents
 

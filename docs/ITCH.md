@@ -86,7 +86,7 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 
 ## The description
 
-This is the text for the release `ea2877f0` of 2026-12-30, and it is on the page.
+This is the text for the release `ea2877f0` of 2026-12-30, and it is on the page. With the next release, its sentence "The game sends nothing by itself." becomes "The game sends nothing about you by itself. At its start it only asks trailbrake.gg which versions are out, and a setting turns that off."
 
 > **Trailbrake is an early test version of a sim racing game.** Three cars, from an open roadster to a GT3, and three tracks: the fast Falkenbruchring, with its forest and its stadium, the hilly Rabenkamm, and the Möwenkai, a street circuit through a harbour town. A physics engine of its own calculates each car a thousand times a second.
 >
@@ -113,7 +113,7 @@ This is the text for the release `ea2877f0` of 2026-12-30, and it is on the page
 >
 > **Too slow?** Choose the low quality in the settings, under "Display". It has simpler trees and shadows, and draws the world at 70% of the resolution, unless you have set that yourself.
 >
-> **Something wrong?** Tell me what happened, with the version from the window's title or `README.txt`. If you can, send the newest file from the recordings folder too: it holds your whole drive, so I see just what you saw. `README.txt` says where it is. The game sends nothing about you by itself. At its start it only asks trailbrake.gg which versions are out, and a setting turns that off.
+> **Something wrong?** Tell me what happened, with the version from the window's title or `README.txt`. If you can, send the newest file from the recordings folder too: it holds your whole drive, so I see just what you saw. `README.txt` says where it is. The game sends nothing by itself.
 >
 > The code was written, and the car's model made, with the help of AI.
 

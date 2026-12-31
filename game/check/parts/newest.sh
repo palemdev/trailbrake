@@ -13,20 +13,22 @@ touch "$out/asked" "$out/opened"
 { taps 3500:key:82 3700:key:40; echo "4500 quit 0 0"; } > "$out/older.hands"
 cp "$out/older.hands" "$out/newest.hands"
 cp "$out/older.hands" "$out/silent.hands"
+cp "$out/older.hands" "$out/tests.hands"
 mkdir -p "$out/players/silent"
 printf '%s\n' "[driving]" "new_versions = off" > "$out/players/silent/settings.txt"
 # They run beside each other.
 declare -A games
-for name in older newest silent; do
+for name in older newest silent tests; do
     mkdir -p "$out/$name.release"
     ln -s "$PWD/content" "$out/$name.release/content"
     commit=aaaaaaaa day=2026-12-30
     [ "$name" != newest ] || commit=cccccccc day=2027-01-05
     echo "alpha $day $commit" > "$out/$name.release/version"
-    handed "$name" --content "$out/$name.release/content"
+    # A test version for the Mac has the name of a release, but offers all tracks.
+    handed "$name" --content "$out/$name.release/content" $([ "$name" != tests ] || echo --all-tracks)
     games[$name]=$running
 done
-for name in older newest silent; do
+for name in older newest silent tests; do
     running=${games[$name]}
     finish "$name" 0
 done
@@ -35,4 +37,5 @@ done
 [ "$(cat "$out/opened")" = "https://trailbrake.gg/download.html" ] || late "opened: $(paste -sd ' ' "$out/opened")"
 [ "$(sed -n 's/^new version: //p' "$out/newest")" = no ] || late "the newest release said: $(grep "^new version" "$out/newest")"
 ! grep -q "^new version" "$out/silent" || fail "it looks for new versions though that is off"
+! grep -q "^new version" "$out/tests" || fail "a test version looks for new ones"
 [ "$(grep -c "https://trailbrake.gg/releases.txt$" "$out/asked")" = 2 ] || late "asked: $(paste -sd ';' "$out/asked")"

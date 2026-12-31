@@ -241,7 +241,7 @@ Together that is 11 to 12 hours of an agent's work. Step 9 doesn't need steps 4 
 
 ### How we know that it works
 
-The game sends nothing home, and that stays so. But a recording has the whole drive, so a tester only has to send theirs. Watching somebody is better still. **Nobody helps them,** and nobody says what the game is about.
+The game sends nothing home, and that stays so: at its start it only asks which versions are out. But a recording has the whole drive, so a tester only has to send theirs. Watching somebody is better still. **Nobody helps them,** and nobody says what the game is about.
 
 | | Aim, a first guess |
 |---|---|

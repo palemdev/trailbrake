@@ -131,7 +131,7 @@ fn driven(
     let is_test = options.is_fast || options.film || options.tests_graphics || options.picture.is_some() || options.frames.is_some();
     if options.has_new_version {
         kept.newest = Newest::Out;
-    } else if begins_there && !is_test {
+    } else if begins_there && !is_test && !options.has_all_tracks {
         kept.newest = Newest::of(&online::version(&options.cars));
     }
     let curtain = Curtain::new(round.painter.letters(), begins_there && !is_test);

@@ -28,7 +28,7 @@ impl Newest {
     pub fn told(self) -> Option<(&'static str, &'static str)> {
         let help = match self {
             Newest::Out => "Opens the page with the download in your browser. Your settings and laps stay.",
-            Newest::Opened => "The page is open in your browser. Quit the game before you put the new one in its place.",
+            Newest::Opened => "The page should be open in your browser. If not, the download is on trailbrake.gg.",
             Newest::NoBrowser => "No browser opened. The download is on trailbrake.gg.",
             Newest::Never | Newest::NotAsked | Newest::Asked | Newest::No => return None,
         };

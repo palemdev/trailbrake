@@ -25,7 +25,7 @@ The page `drive.html`, on which one drives in the browser, is there once `tools/
 
 The page `start.html` is only for ads: no other page leads to it, and searches are asked to leave it out. Its invitation to Discord is its own, `discordads`, and Discord counts how often it was used. So we see whether an ad works, and the site still counts nobody.
 
-The page `download.html` has the three downloads, and how to start each. With a system behind it, as in `download.html?windows`, it starts that download by itself, and so one click on the start page is enough. The files are on GitHub, see [ITCH.md](ITCH.md), and `tools/website/deploy` puts nothing online while one is missing. The game doesn't tell of new versions, so the page leads to Discord for that. Who comes there from `start.html` gets the invitation of the ads.
+The page `download.html` has the three downloads, and how to start each. With a system behind it, as in `download.html?windows`, it starts that download by itself, and so one click on the start page is enough. The files are on GitHub, see [ITCH.md](ITCH.md), and `tools/website/deploy` puts nothing online while one is missing. For questions the page leads to Discord first, and then to our address. Who comes there from `start.html` gets the invitation of the ads.
 
 The texts are in `website/pages`, and all addresses in `website/site.json`. News and the guide for servers come from the released commit, which that file names too, since `main` is ahead of what people can download. After each release, it gets the new commit.
 

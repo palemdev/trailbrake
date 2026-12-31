@@ -102,6 +102,7 @@ body{margin:0}
 .tb .systems{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:18px;font-weight:700}
 .tb .hero .systems{font-size:17px}
 .tb .systems>*{display:inline-flex;align-items:center}
+.tb .systems a{text-decoration:none}
 .tb .btn:has(.logo),.tb .follow a{display:inline-flex;align-items:center}
 .tb .follow{gap:10px}
 .tb .follow a{text-decoration:none;border:1.5px solid rgba(255,255,255,.35);border-radius:5px;padding:9px 14px}

@@ -72,6 +72,8 @@ answers > /dev/null 2>&1 && had_answer=1 || had_answer=
 name=$(git rev-parse --short HEAD)
 now=$(there "readlink $place/current || true") || stop "there is no way to that machine"
 now=${now#releases/}
+there 'sudo -n -l "$(command -v systemctl)" restart trailbrake.target > /dev/null 2>&1' ||
+    stop "that user may not restart trailbrake.target. Run this commit's tools/server/first-time there first"
 [ "$now" != "$name" ] || stop "$name runs there already"
 tools/server/build
 made=target/server/linux/TrailbrakeServer

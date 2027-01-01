@@ -78,7 +78,7 @@ The game asks for `releases.txt` at its start, which the build makes from `relea
 | Mac | Offered since 2026-12-31, for Apple's own processors. Without VR, and without a download of the server. |
 | The physics | What it does, such as 1000 steps a second and tyres that heat up. No "most realistic", and no comparison with other games. |
 | AI | Said openly, as on itch.io |
-| The owner's servers | Nothing |
+| Servers | That three official ones are always open. Nothing about the machine that they run on, and no other server of the owner's. |
 
 English only, as the game is.
 

@@ -94,7 +94,7 @@ The owner decided on 2026-12-31 that the game is in beta from that release on, s
 
 > **Trailbrake is a sim racing game, now in beta.** Three cars, from an open roadster to a GT3, and three tracks: the fast Falkenbruchring, with its forest and its stadium, the hilly Rabenkamm, and the Möwenkai, a street circuit through a harbour town. A physics engine of its own calculates each car a thousand times a second.
 >
-> Drive alone against your own ghost, in the dry or in the rain, or race up to 11 computer opponents, also as a race weekend with practice and qualifying. Choose the time of day, from morning to night. Or, as an experiment, drive with others on a server that anybody can run. What I'd like to know is how the cars feel, and whether the game runs on your computer.
+> Drive alone against your own ghost, in the dry or in the rain, or race up to 11 computer opponents, also as a race weekend with practice and qualifying. Choose the time of day, from morning to night. Or, as an experiment, drive with others: three official servers are always open, and anybody can run one. What I'd like to know is how the cars feel, and whether the game runs on your computer.
 >
 > [trailbrake.gg](https://trailbrake.gg) shows more of the game, and there you can [drive a lap in your browser](https://trailbrake.gg/drive.html) without a download.
 >
@@ -117,7 +117,7 @@ The owner decided on 2026-12-31 that the game is in beta from that release on, s
 >
 > **Too slow?** Choose the low quality in the settings, under "Display". It has simpler trees and shadows, and draws the world at 70% of the resolution, unless you have set that yourself.
 >
-> **Something wrong?** Tell me what happened, with the version from the window's title or `README.txt`. If you can, send the newest file from the recordings folder too: it holds your whole drive, so I see just what you saw. `README.txt` says where it is. The game sends nothing about you by itself. At its start it only asks trailbrake.gg which versions are out, and a setting turns that off.
+> **Something wrong?** Tell me what happened, with the version from the window's title or `README.txt`. If you can, send the newest file from the recordings folder too: it holds your whole drive, so I see just what you saw. `README.txt` says where it is. The game sends nothing about you by itself. At its start it asks trailbrake.gg which versions are out, which a setting turns off, and while "Multiplayer" is open, it asks there for the list of servers.
 >
 > The code was written, and the car's model made, with the help of AI.
 

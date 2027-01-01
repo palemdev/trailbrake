@@ -578,7 +578,8 @@ impl Layout {
         if is_in(PAD - REACH, right - PAD + 2.0 * REACH, x) {
             for row in &self.rows {
                 if is_in(row.top, row.height, y) {
-                    let item = &page.items[row.item];
+                    // The rows of a card that had no room beside the page aren't among its items, and nothing on them can be chosen.
+                    let item = page.items.get(row.item)?;
                     if !item.is_selectable() {
                         return None;
                     }

@@ -32,6 +32,7 @@ usage: game [OPTION]...
   --hour H         the time of day from 0 to 24, such as 18.5, whatever the settings say
   --join ADDRESS   drive with others on this server at once: a name or an address, with a colon and the port if that isn't
                    47800
+  --servers FILE   open the page Multiplayer with the list of servers from this file, and not from trailbrake.gg
   --broadcast      with --join: show the cars of the others to viewers, without one of your own
   --code CODE      with --broadcast, if the server wants a code for that
   --player NAME    what the others call you there, in place of the name from the page Multiplayer
@@ -169,6 +170,8 @@ pub struct Options {
     /// Open that page at once, and quit after it.
     pub tests_graphics: bool,
     pub has_new_version: bool,
+    /// A file with the list of servers.
+    pub servers: Option<String>,
     /// Of a test version, which offers them.
     pub has_all_tracks: bool,
     pub fails_at_pause: bool,
@@ -234,6 +237,7 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
         has_sample_page: false,
         tests_graphics: false,
         has_new_version: false,
+        servers: None,
         has_all_tracks: false,
         fails_at_pause: false,
         failing_upload: None,
@@ -331,7 +335,7 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
             }
             "--track" | "--weather" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--data" | "--recordings"
             | "--frames" | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" | "--quality"
-            | "--scale" | "--fail-upload" | "--fail-track" | "--join" | "--code" | "--player" | "--race" | "--weekend" | "--watch" | "--laps" | "--strength" | "--rules" | "--hour" => {}
+            | "--scale" | "--fail-upload" | "--fail-track" | "--join" | "--code" | "--player" | "--race" | "--weekend" | "--watch" | "--laps" | "--strength" | "--rules" | "--hour" | "--servers" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -371,6 +375,7 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
             "--fail-upload" => options.failing_upload = Some(number(name, &value)?),
             "--fail-track" => options.failing_track = Some(number(name, &value)?),
             "--join" => options.join = Some(value),
+            "--servers" => options.servers = Some(value),
             "--code" => options.code = Some(value),
             "--player" => options.player = Some(value),
             "--race" | "--weekend" | "--watch" => {

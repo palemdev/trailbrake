@@ -186,7 +186,7 @@ fn a_bad_server_does_the_game_no_harm() {
             })
         };
         let own = number(&mut game).unwrap();
-        let proof = Proof { number: own, version: version.clone(), content, car: car.clone(), track: String::new(), name: String::new(), players: 0, most_players: 0, proof: 1 };
+        let proof = Proof { number: own, version: version.clone(), content, car: car.clone(), track: String::new(), name: String::new(), players: 0, most_players: 0, proof: 1, minute: 900, is_listed: false };
         game.hear(1000, 0, &ToPlayer::Proof(proof).write());
         let tick = if round % 3 == 0 { u64::MAX / 4 - 1 } else { wild(&mut random) % (1 << 50) };
         game.hear(2000, 0, &ToPlayer::Accepted { number: own, connection: 9, place: Some(round as u8), tick }.write());
@@ -310,6 +310,7 @@ fn host_board(random: &mut Random) -> wire::Board {
         level: Level::Warnings,
         has_qualifying: true,
         casters: 0,
+        minute: 900,
         players: (0..12).map(|place| entry(place, random)).collect(),
     }
 }
@@ -325,7 +326,7 @@ fn a_bad_server_shows_no_impossible_cars() {
         let mut game = guest::Guest::new(request, guest::World { garage: garage.clone(), track: track.clone() }, 5, 0);
         let packets = game.take_packets();
         let Some(ToServer::Hello { number, .. }) = ToServer::read(&packets[0].1) else { panic!("no hello") };
-        let proof = Proof { number, version: version.clone(), content, car: car.clone(), track: String::new(), name: String::new(), players: 0, most_players: 0, proof: 1 };
+        let proof = Proof { number, version: version.clone(), content, car: car.clone(), track: String::new(), name: String::new(), players: 0, most_players: 0, proof: 1, minute: 900, is_listed: false };
         game.hear(1000, 0, &ToPlayer::Proof(proof).write());
         game.hear(2000, 0, &ToPlayer::Accepted { number, connection: 9, place: Some(0), tick: 1000 }.write());
         let mut now = 2000;

@@ -87,7 +87,7 @@ Everything that is on a page now stays in reach, and nothing gets a new name. Th
 | Results | The player's own line is orange. "Race again" is large. |
 | Pause, in all its kinds | "Continue" is large. Then what one does with the car, then laps, setup and settings, and "Start screen" and "Quit" last. The controls move to the card, so the page gets shorter and its text stays large. |
 | Laps | The card has the track, and the ghost's time is orange |
-| Multiplayer | "Join" is large. There is no card, since the server has its own car and track. |
+| Multiplayer | The official servers are large, each with a map of its track, and icons for the time of day and the drivers. Since 2027-01-01 all others, joining by address and broadcasting are on pages of their own. There is no card, since the server has its own car and track. |
 | Questions, such as "Quit Trailbrake?" | They stay in the middle, over a darker picture. The harmless answer is large and first, as it is first now. |
 | Settings, car setup, steering wheel, monitors, VR, display | The same rows in the same order. Only colour, height and movement change. |
 

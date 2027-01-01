@@ -387,7 +387,7 @@ impl Game<'_> {
 pub fn is_new_player(options: &Options, settings: &Settings) -> bool {
     let has_none = |folder: String| std::fs::read_dir(folder).map_or(true, |mut files| files.next().is_none());
     let Some(data) = &options.data else { return false };
-    let is_asked = options.tracks.given().is_none() && options.garage.given().is_none() && options.join.is_none() && options.race.is_none();
+    let is_asked = options.tracks.given().is_none() && options.garage.given().is_none() && options.join.is_none() && options.servers.is_none() && options.race.is_none();
     let present = settings.present();
     is_asked && !present.is_on(Setting::HasDriven) && present.choice(Setting::FirstDrive) == 0 && has_none(format!("{data}/laps")) && has_none(format!("{data}/recordings"))
 }

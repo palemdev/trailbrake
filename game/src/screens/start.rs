@@ -146,7 +146,7 @@ fn page(game: &Game) -> Page {
         };
         let is_wet = weather.is_wet().then(|| String::from("Races are only in the dry for now."));
         let why_not = if rivals.is_none() { Some(String::from("Nobody has practised on this track.")) } else { is_wet.clone() };
-        let multiplayer = Item::button(MULTIPLAYER, "Multiplayer").with_help("With others, on a server that anybody can run.");
+        let multiplayer = Item::button(MULTIPLAYER, "Multiplayer").with_help("With others, on a server.");
         let multiplayer = Item { why_not: is_wet, ..multiplayer };
         items.push(Item { why_not, ..Item::button(RACE, "Race").large().with_help(race) });
         items.push(multiplayer.large());

@@ -6,6 +6,7 @@ pub mod coach;
 pub mod first;
 pub mod player;
 pub mod review;
+pub mod sketches;
 pub mod stack;
 
 use content::bodywork::CarShapes;

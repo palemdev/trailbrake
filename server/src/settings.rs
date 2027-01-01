@@ -1,8 +1,9 @@
 //! `server.txt`.
 
 use host::{Level, Settings};
+use link::{place_of, Place};
 use tb_text::TextError;
-use wire::{clean_name, MOST_CASTERS, MOST_CODE, MOST_PLAYERS, MOST_TEXT};
+use wire::{clean_name, MINUTES, MOST_CASTERS, MOST_CODE, MOST_PLAYERS, MOST_TEXT};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServerFile {
@@ -11,9 +12,15 @@ pub struct ServerFile {
     pub track: String,
     /// What everybody drives: a file's name in `content/cars`, without its ending.
     pub car: String,
+    /// Who keeps the list of servers, if this one is to be in it.
+    pub list: Option<Place>,
     pub host: Settings,
 }
 
+/// The one that the game shows.
+const LIST: &str = "trailbrake.gg";
+pub const LIST_PORT: u16 = 47799;
+const AFTERNOON: f64 = 15.0;
 const SECTION: &str = "server";
 /// A day.
 const MOST_MINUTES: f64 = 1440.0;
@@ -45,6 +52,20 @@ pub fn parse(text: &str) -> Result<ServerFile, TextError> {
             0 => Level::Warnings,
             1 => Level::Penalties,
             _ => Level::Off,
+        };
+
+        let hour = reader.number_or(SECTION, "hour", AFTERNOON, 0.0, 24.0);
+        // 24 is midnight too.
+        let minute = (hour * 60.0).round() as u16 % MINUTES;
+        let is_listed = reader.choice_or(SECTION, "listed", &["yes", "no"], 1) == 0;
+        let list = reader.words_if(SECTION, "list").unwrap_or(String::from(LIST));
+        let list = match place_of(&list, LIST_PORT) {
+            Ok(place) => is_listed.then_some(place),
+            Err(_) => {
+                let line = reader.line_of(SECTION, "list");
+                reader.refuse(line, String::from("`list` needs the address of whoever keeps a list of servers"));
+                None
+            }
         };
 
         let has_opponents = reader.choice_or(SECTION, "opponents", &["yes", "no"], 1) == 0;
@@ -85,8 +106,10 @@ pub fn parse(text: &str) -> Result<ServerFile, TextError> {
             opponents: has_opponents.then_some(strength),
             most_casters,
             caster_code,
+            minute,
+            is_listed,
         };
-        ServerFile { port, track, car, host }
+        ServerFile { port, track, car, list, host }
     })
 }
 
@@ -103,6 +126,7 @@ mod tests {
         assert_eq!((shipped.host.practice_minutes, shipped.host.race_laps, shipped.host.has_contact), (10, 5, true));
         assert_eq!(shipped.host.qualifying_minutes, 0);
         assert_eq!((shipped.host.level, shipped.host.opponents), (Level::Warnings, None));
+        assert_eq!((shipped.host.minute, shipped.host.is_listed, shipped.list), (900, false, None));
         assert_eq!((shipped.host.most_casters, shipped.host.caster_code), (2, None));
     }
 
@@ -122,6 +146,13 @@ mod tests {
         for (word, level) in [("off", Level::Off), ("warnings", Level::Warnings), ("penalties", Level::Penalties)] {
             assert_eq!(parse(&format!("[server]\nrules = {word}")).unwrap().host.level, level);
         }
+        for (hour, minute) in [("0", 0), ("18.5", 1110), ("23.999", 0), ("24", 0)] {
+            assert_eq!(parse(&format!("[server]\nhour = {hour}")).unwrap().host.minute, minute);
+        }
+        let list = |text: &str| parse(text).unwrap().list.map(|place| (place.host, place.port));
+        assert_eq!(list("[server]\nlisted = yes"), Some((String::from(LIST), LIST_PORT)));
+        assert_eq!(list("[server]\nlisted = yes\nlist = a.example:5"), Some((String::from("a.example"), 5)));
+        assert_eq!(list("[server]\nlist = a.example:5"), None);
         let casters = parse("[server]\nmost_casters = 0\ncaster_code = the league 2026").unwrap().host;
         assert_eq!((casters.most_casters, casters.caster_code.as_deref()), (0, Some("the league 2026")));
     }
@@ -133,7 +164,7 @@ mod tests {
             "most_per_address = 0", "practice_minutes = -1", "qualifying_minutes = 0.5", "race_laps = 0", "race_laps = 1e9", "contact = perhaps", "rules = penalty", "rules = yes",
             "opponents = 5", "strength = 101", "strength = -1", "strength = 1.5",
             "name =", "name = K\u{e4}the", "track = ../secret", "track =", "car = ../secret", "car = gt3.car", "car =", "password = x",
-            "most_casters = 5", "most_casters = -1", "caster_code =", "caster_code = seven77", "caster_code = K\u{e4}the 2026",
+            "hour = 25", "hour = noon", "listed = 1", "list = a b", "most_casters = 5", "most_casters = -1", "caster_code =", "caster_code = seven77", "caster_code = K\u{e4}the 2026",
             "caster_code = short#but not after this", "caster_code = this one is longer than 32 signs, by one",
         ] {
             let error = parse(&format!("[server]\n{line}")).err().unwrap_or_else(|| panic!("{line}"));

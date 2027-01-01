@@ -81,7 +81,7 @@ impl Port {
     }
 }
 
-fn as_six(address: SocketAddr) -> SocketAddrV6 {
+pub(super) fn as_six(address: SocketAddr) -> SocketAddrV6 {
     match address {
         SocketAddr::V6(six) => six,
         SocketAddr::V4(four) => SocketAddrV6::new(four.ip().to_ipv6_mapped(), four.port(), 0, 0),

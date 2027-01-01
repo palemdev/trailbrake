@@ -24,6 +24,8 @@ fn settings() -> Settings {
         opponents: None,
         most_casters: 4,
         caster_code: None,
+        minute: 900,
+        is_listed: false,
     }
 }
 
@@ -244,7 +246,7 @@ impl Fake {
         let Some(ToServer::Hello { number, .. }) = ToServer::read(&packets[0].1) else { panic!("no hello") };
         let (version, name) = (String::from("v"), String::new());
         let (car, track) = (String::from("roadster"), String::from("reference"));
-        let proof = Proof { number, version, content, car, track, name, players: 0, most_players: 12, proof: 1 };
+        let proof = Proof { number, version, content, car, track, name, players: 0, most_players: 12, proof: 1, minute: 900, is_listed: false };
         online.hear(1000, 0, &ToPlayer::Proof(proof).write());
         online.hear(2000, 0, &ToPlayer::Accepted { number, connection: 9, place: Some(0), tick: 1000 }.write());
         Fake { online, version: 0, now: 2000 }
@@ -288,7 +290,7 @@ fn board(phase: wire::Phase, fates: &[wire::Fate]) -> wire::Board {
         contact: None,
     };
     let players = fates.iter().enumerate().map(entry).collect();
-    wire::Board { name: String::from("Fake"), phase, ends: None, go_at: 0, laps: 3, has_contact: true, level: wire::Level::Warnings, has_qualifying: false, casters: 0, players }
+    wire::Board { name: String::from("Fake"), phase, ends: None, go_at: 0, laps: 3, has_contact: true, level: wire::Level::Warnings, has_qualifying: false, casters: 0, minute: 900, players }
 }
 
 /// A ruling about the player is told once, however often the table comes, and again in the next race. Whoever has joined since

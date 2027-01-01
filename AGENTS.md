@@ -89,7 +89,7 @@ An agent does the release, but only after the owner's go-ahead for that very rel
 
 ## The owner's game server
 
-The owner's game server is a rented Linux server. Installing the Trailbrake server there, each `tools/server/deploy`, and opening a port need the owner's go-ahead for that very step. This repository is public, so nothing about that server goes into it, not even its name or address, and neither has a place in the game or the server program: no default address, no entry in a list.
+The owner's game server is a rented Linux server. Installing the Trailbrake server there, each `tools/server/deploy`, and opening a port need the owner's go-ahead for that very step. This repository is public, so nothing about that server goes into it, not even its name or address, and neither has a place in the game or the server program: no default address, no entry in a list. The official servers are the exception that the owner decided on 2027-01-01: players find them at trailbrake.gg and in the game's list, by [docs/ONLINE.md](docs/ONLINE.md).
 
 ## The website
 

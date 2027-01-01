@@ -7,7 +7,7 @@ use timing::{Splits, SPLITS};
 
 use super::rules::Level;
 use super::text::{read_text, write_text};
-use super::{LIVERIES, MOST_CASTERS, MOST_NAME, MOST_PLAYERS, MOST_TEXT};
+use super::{LIVERIES, MINUTES, MOST_CASTERS, MOST_NAME, MOST_PLAYERS, MOST_TEXT};
 
 /// A setup's values as in `car_file::Setup`. Those that are `None` are the car's own.
 pub type Values = [Option<f64>; 8];
@@ -141,6 +141,8 @@ pub struct Board {
     pub has_qualifying: bool,
     /// How many broadcast, at most `MOST_CASTERS`.
     pub casters: u8,
+    /// Of the day there, below `MINUTES`. It stays.
+    pub minute: u16,
     /// By the numbers of their places.
     pub players: Vec<Entry>,
 }
@@ -157,7 +159,7 @@ impl Board {
 
     /// Without its version. It is cut into parts by `Parts::cut`.
     pub fn write(&self) -> Vec<u8> {
-        let Board { name, phase, ends, go_at, laps, has_contact, level, has_qualifying, casters, players } = self;
+        let Board { name, phase, ends, go_at, laps, has_contact, level, has_qualifying, casters, minute, players } = self;
         let mut to = Writer::new();
         write_text(&mut to, name, MOST_TEXT);
         to.write_u8(match phase {
@@ -175,6 +177,7 @@ impl Board {
         to.write_u8(level.number());
         to.write_bool(*has_qualifying);
         to.write_u8(*casters);
+        to.write_u16(*minute);
         to.write_u8(players.len().min(MOST_PLAYERS) as u8);
         for entry in players.iter().take(MOST_PLAYERS) {
             write_entry(&mut to, entry);
@@ -201,6 +204,7 @@ impl Board {
         let level = Level::of(from.read_u8()?)?;
         let has_qualifying = from.read_bool()?;
         let casters = from.read_u8().filter(|count| *count as usize <= MOST_CASTERS)?;
+        let minute = from.read_u16().filter(|minute| *minute < MINUTES)?;
         let count = from.read_u8()? as usize;
         if count > MOST_PLAYERS {
             return None;
@@ -214,7 +218,7 @@ impl Board {
             players.push(entry);
         }
         from.finish()?;
-        Some(Board { name, phase, ends, go_at, laps, has_contact, level, has_qualifying, casters, players })
+        Some(Board { name, phase, ends, go_at, laps, has_contact, level, has_qualifying, casters, minute, players })
     }
 }
 

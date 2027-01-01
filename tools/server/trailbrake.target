@@ -1,0 +1,7 @@
+# All of Trailbrake's servers on the machine, and the list of them. Restarting this restarts each.
+[Unit]
+Description=Trailbrake's servers
+Wants=trailbrake-server.service
+
+[Install]
+WantedBy=multi-user.target

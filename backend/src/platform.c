@@ -42,9 +42,9 @@ static size_t typed_end = 0;
 static TbEvent hat_events[4];
 static size_t hat_at = 0, hat_end = 0;
 
-// The program that asks which versions are out, and what it has said so far.
+// The program that asks trailbrake.gg, and what it has said so far.
 static SDL_Process *asking = NULL;
-static uint8_t answer[TB_MAX_RELEASES];
+static uint8_t answer[TB_MAX_SITE];
 static size_t answer_length = 0;
 
 static void stop_asking(void) {
@@ -287,9 +287,10 @@ static SDL_Process *begin(const char *const *words) {
     return process;
 }
 
-#define RELEASES "https://trailbrake.gg/releases.txt"
+// By their numbers, TB_SITE_RELEASES and TB_SITE_SERVERS.
+static const char *const site[] = { "https://trailbrake.gg/releases.txt", "https://trailbrake.gg/servers.txt" };
 
-int32_t tb_platform_ask(void) {
+int32_t tb_platform_ask(uint32_t file) {
     if (asking != NULL) return TB_ERR_STATE;
     answer_length = 0;
 #ifdef _WIN32
@@ -302,11 +303,11 @@ int32_t tb_platform_ask(void) {
     const char *const curl = "curl";
 #endif
     // -q leaves out the player's own settings for it.
-    const char *const by_curl[] = { curl, "-q", "-sf", "--proto", "=https", "--max-time", "10", "-A", "Trailbrake", RELEASES, NULL };
+    const char *const by_curl[] = { curl, "-q", "-sf", "--proto", "=https", "--max-time", "10", "-A", "Trailbrake", site[file], NULL };
     asking = begin(by_curl);
 #ifndef _WIN32
     const char *const by_wget[] = { "wget", "--no-config", "-q", "-O", "-", "-T", "10", "-t", "1", "--max-redirect=0",
-                                    "-U", "Trailbrake", RELEASES, NULL };
+                                    "-U", "Trailbrake", site[file], NULL };
     if (asking == NULL) asking = begin(by_wget);
 #endif
     return asking == NULL ? TB_ERR_PLATFORM : TB_OK;

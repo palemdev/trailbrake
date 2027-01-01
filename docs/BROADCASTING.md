@@ -290,7 +290,7 @@ Built on 2026-12-26 on a Mac.
 
 Built on 2026-12-26 on the Linux PC. `net/wire`, `net/host`, `net/guest`, `server`, `game/session` and the game are proved there as before.
 
-- **A broadcaster joins** on the page "Multiplayer" or with `--broadcast` and `--code`, has no car, and sees everybody's, in practice too. All cameras, graphics and keys of steps 1 and 2 work. While nobody drives, the picture waits at the start line.
+- **A broadcaster joins** on the page "Broadcast a race", under "Multiplayer" and "Other servers", or with `--broadcast` and `--code`, has no car, and sees everybody's, in practice too. All cameras, graphics and keys of steps 1 and 2 work. While nobody drives, the picture waits at the start line.
 - **Every row of the table** in section 4 has a test on a made-up net. The drivers' cars are the same to the last bit with four broadcasters and without, and none of their inputs comes later.
 - **The times are the server's:** the board says in which tick a lap began, so the running time needs no packets of its own. It also has the sectors of the present, the last and the best lap. A test compares them with the server's clock in every tick of a race.
 - **The code is hidden** in the game's window, since OBS films that, and it is neither saved nor written to a log.
@@ -305,7 +305,7 @@ Built on 2026-12-26 on the Linux PC. `net/wire`, `net/host`, `net/guest`, `serve
 
 It also planted 22 bugs, and 14 of them went unnoticed. Each of these was planted again later, and a test notices it now.
 
-**What stays as it is:** somebody behind the same internet address can keep a new broadcaster out by sending wrong codes all the time. And with `--code`, other programs on the same computer can read the code, which the page "Multiplayer" avoids.
+**What stays as it is:** somebody behind the same internet address can keep a new broadcaster out by sending wrong codes all the time. And with `--code`, other programs on the same computer can read the code, which the page "Broadcast a race" avoids.
 
 **What it costs the server:** 12 scripted drivers for a minute, twice, on the Linux PC. The server from before, the new one and the new one with 4 broadcasters ran at the same time, so that other work on the PC hit all three alike.
 

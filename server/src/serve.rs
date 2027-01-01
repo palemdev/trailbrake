@@ -4,10 +4,11 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use host::{Host, Settings, World};
-use link::Port;
+use link::{Place, Port};
 use wire::MOST_BYTES;
 
 use super::address;
+use super::announce::Announcer;
 use super::log::Log;
 
 /// So many packets at once, and then the cars have to go on, however many there are.
@@ -17,7 +18,8 @@ const IDLE: u64 = 20_000;
 const MOST_SLEEP: u64 = 1000;
 const MINUTE: u64 = 60_000_000;
 
-pub fn serve(settings: Settings, world: World, port: u16) -> Result<(), String> {
+/// `list` is who keeps the list of servers, if this one is to be in it.
+pub fn serve(settings: Settings, world: World, port: u16, list: Option<Place>) -> Result<(), String> {
     let port = Port::open(port)?;
     let mut log = Log::default();
     log.write(&format!("\"{}\" is open on UDP port {}, version {}", settings.name, port.number(), world.version));
@@ -26,6 +28,7 @@ pub fn serve(settings: Settings, world: World, port: u16) -> Result<(), String> 
     let mut host = Host::new(settings, world, [link::secret(), link::secret()], clock());
     let mut bytes = [0; MOST_BYTES + 1];
     let mut minute = Minute::default();
+    let mut announcer = list.map(Announcer::new);
     loop {
         for _ in 0..MOST_AT_ONCE {
             let Some((length, from)) = port.receive(&mut bytes) else { break };
@@ -38,6 +41,9 @@ pub fn serve(settings: Settings, world: World, port: u16) -> Result<(), String> 
         }
         for note in host.take_notes() {
             log.note(&note);
+        }
+        if let Some(announcer) = &mut announcer {
+            announcer.pass(before, &port, &mut log);
         }
         let now = clock();
         minute.longest = minute.longest.max(now - before);

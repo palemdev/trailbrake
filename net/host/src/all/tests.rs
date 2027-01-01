@@ -67,5 +67,7 @@ fn settings() -> Settings {
         opponents: None,
         most_casters: 2,
         caster_code: None,
+        minute: 900,
+        is_listed: false,
     }
 }

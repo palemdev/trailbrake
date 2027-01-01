@@ -80,7 +80,7 @@ struct Style<'a> {
 }
 
 pub struct Canvas<'a> {
-    sheet: &'a Sheet,
+    pub(super) sheet: &'a Sheet,
     letters: Texture,
     /// Of the window.
     width: f64,
@@ -125,7 +125,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// The part of the image in `cell`, stretched over `place`.
-    fn picture(&mut self, place: Area, cell: Cell, colour: Colour) {
+    pub(super) fn picture(&mut self, place: Area, cell: Cell, colour: Colour) {
         self.mirrored(place, cell, false, false, colour);
     }
 

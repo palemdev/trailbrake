@@ -1,15 +1,15 @@
 #!/bin/bash
-# Puts this commit's server on the owner's machine, and takes it back if it doesn't answer. Every deployment needs the
-# owner's go-ahead, and so does everything else on that machine.
+# Puts this commit's server on the owner's machine, and takes it back if it, an official server or the list of servers
+# doesn't run. Every deployment needs the owner's go-ahead, and so does everything else on that machine.
 #
 #   tools/server/deploy --approved COMMIT   builds this commit, tests it there, switches over, and asks it from here
 #   tools/server/deploy --back              the version before again
-#   tools/server/deploy --state             only looks: which versions are there, and whether it answers
+#   tools/server/deploy --state             only looks: which versions are there, and whether all of it runs and answers
 #
 # TRAILBRAKE_SERVER_ADDRESS is the address that players use, such as server.example. TRAILBRAKE_SERVER_SSH is the command
 # that leads to the machine, such as "ssh -o BatchMode=yes trailbrake@server.example", as a user who may write
-# /opt/trailbrake-server and restart that one service. tools/server/first-time makes that user. Neither has a default,
-# since this repository is public.
+# /opt/trailbrake-server and restart trailbrake.target, which is every server there and the list of them.
+# tools/server/first-time makes that user. Neither has a default, since this repository is public.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ADDRESS=${TRAILBRAKE_SERVER_ADDRESS:?"which address do players use? The comment in this script says more"}
@@ -38,15 +38,44 @@ runs() { # VERSION
     done
     return 1
 }
+# The official servers and the list of them, on the machine itself: each of them has to be in the list with this version.
+# It asks every two seconds who doesn't answer yet.
+OFFICIALS=($(grep -o -- '--official [^ ]*' tools/server/trailbrake-list.service | cut -d' ' -f2))
+list_runs() { # VERSION
+    local count
+    for _ in {1..12}; do
+        count=$(there "grep '^official|' /run/trailbrake-list/servers.txt 2> /dev/null | grep -cF '|$1|'") || true
+        [ "$count" != "${#OFFICIALS[@]}" ] || { echo "  the list has all $count official servers"; return; }
+        sleep 1
+    done
+    echo "deploy: the list has ${count:-0} of ${#OFFICIALS[@]} official servers with $1" >&2
+    return 1
+}
+# All that belongs to this version. One from before there were official servers has none.
+all_runs() { # VERSION
+    runs "$1" && { there "[ ! -d $place/current/official ]" || list_runs "$1"; }
+}
+# The official ones from outside, which a closed port prevents. Going back to another version wouldn't open it.
+officials_answer() {
+    local asker=${TRAILBRAKE_SERVER_ASKER:-target/macos/crates/trailbrake_server} official failed=
+    [ -x "$asker" ] || asker=bazel-bin/server/server
+    for official in "${OFFICIALS[@]}"; do
+        "$asker" --probe "$official" || { echo "deploy: $official doesn't answer from here" >&2; failed=1; }
+    done
+    [ -z "$failed" ]
+}
 # One link names the version that runs, and is replaced in one step.
 switch_to() { # FOLDER_IN_RELEASES
-    there "set -e; cd $place; [ -x 'releases/$1/trailbrake-server' ]; ln -sfn 'releases/$1' next; mv -T next current; sudo -n systemctl restart trailbrake-server"
+    there "set -e; cd $place; [ -x 'releases/$1/trailbrake-server' ]; ln -sfn 'releases/$1' next; mv -T next current; sudo -n systemctl restart trailbrake.target"
 }
 
 case "$#${1:-}" in
     1--state)
-        there "cd $place; echo \"now: \$(readlink current)\"; echo \"before: \$(cat before 2> /dev/null)\"; ls releases"
-        answers
+        there "cd $place; echo \"now: \$(readlink current)\"; echo \"before: \$(cat before 2> /dev/null)\"; ls releases
+            for unit in trailbrake-server trailbrake-list trailbrake-official@{falkenbruch,rabenkamm,moewenkai}; do echo \"\$unit: \$(systemctl is-active \$unit)\"; done; cat /run/trailbrake-list/servers.txt" || true
+        answers && is_fine=1 || is_fine=
+        officials_answer || is_fine=
+        list_runs "$(there "cat $place/current/version")" && [ -n "$is_fine" ]
         exit
         ;;
     1--back)
@@ -55,12 +84,12 @@ case "$#${1:-}" in
         switch_to "$before"
         there "echo '${now#releases/}' > $place/before"
         version=$(there "cat $place/current/version")
-        runs "$version" || stop "$version is there again, but it doesn't answer"
+        all_runs "$version" || stop "$version is there again, but not all of it runs. Look with --state"
         echo "deploy: $version runs again"
         exit
         ;;
     2--approved) approved=$2 ;;
-    *) sed -n '2,14s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,12s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac
 
 [[ $approved =~ ^[0-9a-f]{7,40}$ ]] && [[ $(git rev-parse HEAD) = "$approved"* ]] ||
@@ -72,29 +101,38 @@ answers > /dev/null 2>&1 && had_answer=1 || had_answer=
 name=$(git rev-parse --short HEAD)
 now=$(there "readlink $place/current || true") || stop "there is no way to that machine"
 now=${now#releases/}
+there 'sudo -n -l "$(command -v systemctl)" restart trailbrake.target > /dev/null 2>&1' ||
+    stop "that user may not restart trailbrake.target. Run this commit's tools/server/first-time there first"
 [ "$now" != "$name" ] || stop "$name runs there already"
 tools/server/build
 made=target/server/linux/TrailbrakeServer
 version=$(cat "$made/version")
+# Not part of what people download.
+rm -rf "$made/official"
+cp -r tools/server/official "$made/"
 
 echo "deploy: $version goes to $place/releases/$name"
 # server.txt is the owner's own once it is there: a new version doesn't replace it.
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$made" -czf - . | there "set -e; cd $place; rm -rf 'releases/$name.new'; mkdir -p 'releases/$name.new'
     tar -xzf - -C 'releases/$name.new'; [ -e server.txt ] || cp 'releases/$name.new/server.txt' .
     ln -sf ../../server.txt 'releases/$name.new/server.txt'
+    for official in releases/$name.new/official/*.txt; do
+        'releases/$name.new/trailbrake-server' --settings \"\$official\" --check || { rm -rf 'releases/$name.new'; exit 1; }
+    done
     'releases/$name.new/trailbrake-server' --check || { rm -rf 'releases/$name.new'; exit 1; }
     rm -rf 'releases/$name'; mv 'releases/$name.new' 'releases/$name'" || stop "it isn't fit to run there, so nothing was changed"
 
 switch_to "$name" || stop "it couldn't be started. Look with --state"
-if ! runs "$version"; then
-    [ -n "$now" ] || stop "$version doesn't answer at $ADDRESS, and there is no version before it"
+if ! all_runs "$version"; then
+    [ -n "$now" ] || stop "$version doesn't run as it should at $ADDRESS, and there is no version before it"
     switch_to "$now"
-    [ -n "$had_answer" ] || stop "$version doesn't answer at $ADDRESS, and the one before didn't either. That one is back"
-    runs "$(there "cat $place/current/version")" || stop "$version doesn't answer, and neither does the one before now"
-    stop "$version doesn't answer, so the one before runs again"
+    [ -n "$had_answer" ] || stop "$version doesn't run as it should at $ADDRESS, and the one before didn't answer. That one is back"
+    all_runs "$(there "cat $place/current/version")" || stop "$version doesn't run as it should, and not all of the one before does now. Look with --state"
+    stop "$version doesn't run as it should, so the one before runs again"
 fi
 [ -z "$now" ] || there "echo '$now' > $place/before"
 # The last three stay.
 there "cd $place/releases; ls -1t | tail -n +4 | while read -r old; do
     [ \"releases/\$old\" = \"\$(readlink ../current)\" ] || [ \"\$old\" = \"\$(cat ../before)\" ] || rm -rf \"./\$old\"; done"
+officials_answer || stop "$version runs at $ADDRESS, but players can't get to each official server. Are the ports open?"
 echo "deploy: $version runs at $ADDRESS"

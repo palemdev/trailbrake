@@ -8,6 +8,7 @@ use wire::{clean_name, is_newer, Phase, Play, Proof, Refusal, Role, Stage, ToPla
 use wire::{LIVERIES, MOST_NAME, MOST_PLAYERS};
 
 use super::gate::{Gate, Recent};
+use super::keys::Keys;
 use super::player::Player;
 use super::{Address, Host, Note, TICK};
 
@@ -17,17 +18,23 @@ pub(super) const MOST_OF_PLAYER: u32 = 200;
 const WINDOW: u64 = 10_000_000;
 
 impl Address {
-    fn is_ipv4(&self) -> bool {
+    pub fn is_ipv4(&self) -> bool {
         self.ip[..12] == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff]
     }
 
     /// What one household has: an IPv4 address, or the first half of an IPv6 one.
-    pub(super) fn home(&self) -> [u8; 16] {
+    pub fn home(&self) -> [u8; 16] {
         let mut home = self.ip;
         if !self.is_ipv4() {
             home[8..].fill(0);
         }
         home
+    }
+
+    /// A number for this address and a stretch of time that only whoever has the secret can make. Whoever sends it back hears
+    /// what is sent there.
+    pub fn stamp(&self, secret: [u64; 2], window: u64) -> u64 {
+        Keys::new(secret).proof(&self.words(), window)
     }
 
     pub(super) fn words(&self) -> [u64; 3] {
@@ -148,6 +155,8 @@ impl Host {
             players: self.player_count() as u8,
             most_players: self.settings.most_players as u8,
             proof: self.keys.proof(&from.words(), self.now / WINDOW),
+            minute: self.settings.minute,
+            is_listed: self.settings.is_listed,
         };
         self.send(from, &ToPlayer::Proof(proof));
     }

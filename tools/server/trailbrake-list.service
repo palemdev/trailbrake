@@ -1,0 +1,45 @@
+[Unit]
+Description=List of Trailbrake servers
+PartOf=trailbrake.target
+After=network-online.target
+Wants=network-online.target
+# A version from before there was a list can't keep one, and then this stays off.
+ConditionPathExists=/opt/trailbrake-server/current/official
+# Five faults in ten minutes, and it stays down.
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+# nginx hands the file out as https://trailbrake.gg/servers.txt. It is gone while this doesn't run, and the game says so then.
+RuntimeDirectory=trailbrake-list
+ExecStart=/opt/trailbrake-server/current/trailbrake-server --keep-list /run/trailbrake-list/servers.txt \
+    --official trailbrake.gg:47801 --official trailbrake.gg:47802 --official trailbrake.gg:47803
+Restart=on-failure
+RestartSec=5
+# A user without a home, a password or files, who exists only while it runs.
+DynamicUser=yes
+# It may read its folder and use the net, and nothing else.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# So that it can't harm what else runs there.
+MemoryMax=64M
+CPUQuota=20%
+TasksMax=16
+LogRateLimitIntervalSec=60
+LogRateLimitBurst=1000
+
+[Install]
+WantedBy=trailbrake.target

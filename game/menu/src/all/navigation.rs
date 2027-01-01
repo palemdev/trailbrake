@@ -711,7 +711,7 @@ impl Menu {
             }
             Press::Left | Press::Right => {
                 self.follows = true;
-                if matches!(item.kind, Kind::Button) {
+                if matches!(item.kind, Kind::Button | Kind::Tile { .. }) {
                     return self.go_beside(place, press == Press::Right, page);
                 }
                 if let Kind::Cells(cells) = &item.kind {
@@ -929,7 +929,7 @@ impl Menu {
 
 fn chosen(item: &Item, cell: usize) -> Option<Answer> {
     match &item.kind {
-        Kind::Button | Kind::Row(_) | Kind::Field { .. } => Some(Answer::Chosen(item.id)),
+        Kind::Button | Kind::Tile { .. } | Kind::Row(_) | Kind::Field { .. } => Some(Answer::Chosen(item.id)),
         Kind::Cells(cells) if !cells.is_empty() => Some(Answer::Cell(item.id, cell.min(cells.len() - 1))),
         Kind::Switch(is_on) => Some(Answer::Switched(item.id, !*is_on)),
         Kind::Choice { options, at } if !options.is_empty() => Some(Answer::Picked(item.id, (*at + 1) % options.len())),

@@ -29,6 +29,8 @@ The page `download.html` has the three downloads, and how to start each. With a 
 
 The texts are in `website/pages`, and all addresses in `website/site.json`. News and the guide for servers come from the newest release, which that file names too, since `main` is ahead of what people can download.
 
+The game's page "Multiplayer" asks for `servers.txt`, which isn't part of the site: `trailbrake-list.service` writes it on the same machine, and nginx hands it out. [ONLINE.md](ONLINE.md) has the plan.
+
 The game asks for `releases.txt` at its start, which the build makes from `releases` in `website/site.json`: each release's commit with the systems that have it, the newest first. An older game then says that a new version is out, and its button opens `download.html` with the game's own system behind it, so the download starts at once. So **that notice comes only once the website is online with the new release in that list.**
 
 **With a release** that the website should show, prepare the texts on a branch of their own, and merge it only after the release, since the page tells only of what people can download. The last time was the release `7cc32624` of 2026-12-31. The order:
@@ -158,7 +160,7 @@ Once that is online, the owner's accounts tell the search engines of the site:
 
 ### Later, and not planned
 
-- Best times of all players, a list of servers, a newsletter, other languages, a page for the press.
+- Best times of all players, a list of servers as a page, a newsletter, other languages, a page for the press.
 
 ## 7. Risks
 

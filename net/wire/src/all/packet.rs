@@ -10,12 +10,14 @@ use super::car::{CarBytes, CAR_BYTES};
 use super::input::{read_block, write_block, Block, BLOCK};
 use super::rules::Rules;
 use super::text::{read_text, write_text};
-use super::{MOST_BYTES, MOST_CODE, MOST_NAME, MOST_PLAYERS, MOST_TEXT};
+use super::{MINUTES, MOST_BYTES, MOST_CODE, MOST_NAME, MOST_PLAYERS, MOST_TEXT};
 
 /// Of `Hello` and `Proof`. No other packet begins with its first letter.
-const MAGIC: [u8; 4] = *b"TBnt";
+pub(super) const MAGIC: [u8; 4] = *b"TBnt";
 const HELLO: u8 = 1;
 const PROOF: u8 = 2;
+/// In `list.rs`.
+pub(super) const ANNOUNCEMENT: u8 = 3;
 
 const JOIN: u8 = 1;
 const PLAY: u8 = 2;
@@ -124,6 +126,10 @@ pub struct Proof {
     pub most_players: u8,
     /// It shows that whoever has it gets what is sent to their address.
     pub proof: u64,
+    /// Of the day there, below `MINUTES`.
+    pub minute: u16,
+    /// Whether it wants to be in the list of servers. Whoever keeps that leaves out all others.
+    pub is_listed: bool,
 }
 
 /// Why nobody can join.
@@ -309,7 +315,7 @@ impl ToPlayer {
     pub fn write(&self) -> Vec<u8> {
         let mut to = Writer::new();
         match self {
-            ToPlayer::Proof(Proof { number, version, content, car, track, name, players, most_players, proof }) => {
+            ToPlayer::Proof(Proof { number, version, content, car, track, name, players, most_players, proof, minute, is_listed }) => {
                 write_magic(&mut to, PROOF);
                 to.write_u64(*number);
                 write_text(&mut to, version, MOST_TEXT);
@@ -321,6 +327,8 @@ impl ToPlayer {
                 to.write_u8(*players);
                 to.write_u8(*most_players);
                 to.write_u64(*proof);
+                to.write_u16(*minute);
+                to.write_u8(*is_listed as u8);
             }
             ToPlayer::Accepted { number, connection, place, tick } => {
                 to.write_u8(ACCEPTED);
@@ -393,6 +401,8 @@ impl ToPlayer {
                     players: 0,
                     most_players: 0,
                     proof: 0,
+                    minute: 0,
+                    is_listed: false,
                 })));
             }
             ACCEPTED => ToPlayer::Accepted {
@@ -468,6 +478,8 @@ fn read_proof(from: &mut Reader<'_>, number: u64, version: &str) -> Option<Proof
         players: from.read_u8()?,
         most_players: from.read_u8()?,
         proof: from.read_u64()?,
+        minute: from.read_u16().filter(|minute| *minute < MINUTES)?,
+        is_listed: from.read_u8().filter(|word| *word < 2)? == 1,
     })
 }
 

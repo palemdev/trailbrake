@@ -1,0 +1,11 @@
+# An official server. tools/server/deploy puts this file on the machine each time, so change it here.
+[server]
+name = GT3 in the evening
+port = 47802
+track = rabenkamm.track
+car = gt3
+hour = 18.5
+opponents = yes
+practice_minutes = 8
+race_laps = 4
+most_casters = 0

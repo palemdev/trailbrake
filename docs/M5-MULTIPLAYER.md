@@ -241,16 +241,17 @@ trailbrake-server --probe ADDRESS    asks a running server for its version and n
 - **The log** goes to the standard output: who joined and left, laps, results, the longest tick, and counts of dropped packets.
 - **It comes with each release** as a download of its own on itch.io.
 
-**In the game,** the start screen has "Multiplayer", with fields for an address and a name, and the last eight servers. `--join ADDRESS` and `--player NAME` do the same from outside, and `--broadcast` with `--code CODE` joins as a broadcaster. `--name` is the window's title.
+**In the game,** the start screen has "Multiplayer", with the official servers and a field for a name. "Other servers" there has the field for an address, the servers of players and the last eight. `--join ADDRESS` and `--player NAME` do the same from outside, and `--broadcast` with `--code CODE` joins as a broadcaster. `--name` is the window's title.
 
 ### The owner's server
 
 The owner's server will run on a rented Linux server. What is known about it isn't in this repository, which is public.
 
 - **It is a service of systemd** under a user of its own without rights, with limits for memory, processor and log, and for how often it restarts. So it can't harm anything else on the machine.
+- **Since 2027-01-01 the official servers are an exception** to what follows: they are at `trailbrake.gg` and in the game's list, see [ONLINE.md](ONLINE.md). The owner decided so.
 - **Its address is never built into the game or the server program,** nor written in this repository: no default address, no entry in the list of servers, no fallback. Players type an address or give it to `--join`, and `tools/server/deploy` gets it from the environment. IPv4 and IPv6 both have to work once the port is open.
 - **The build:** stock Rust on the Mac makes one static program for Linux, for any x86-64 processor. **Not for AVX2:** that build drove wrongly in a container on the Mac, and nobody knows yet whether the compiler or Apple's emulation is to blame. So `--check` also compares the simulation's hashes on the machine that it runs on. Once the Linux PC is back, Rattle's build takes its place.
-- **`tools/server/deploy`** uses a login that can only write this one folder and restart this one service, which `tools/server/first-time` makes. It says how many players are there, copies program and content as a new folder, runs `--check` there, switches over, restarts and probes from outside. `server.txt` stays as it is there. If the probe fails, it switches back by itself. `--back` does so by hand.
+- **`tools/server/deploy`** uses a login that can only write this one folder and restart `trailbrake.target`, which is our servers and their list, which `tools/server/first-time` makes. It says how many players are there, copies program and content as a new folder, runs `--check` there, switches over, restarts and probes from outside. `server.txt` stays as it is there. If the probe fails, it switches back by itself. `--back` does so by hand.
 - **The owner's go-ahead is needed** for the first installation, for opening the port, and for each deployment. `AGENTS.md` gets that rule.
 
 ## 5. Steps

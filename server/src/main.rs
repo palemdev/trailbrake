@@ -3,8 +3,10 @@
 //! What it does with the packets is in `net/host`. Here are only the files, the port, the clock and the log.
 
 mod address;
+mod announce;
 mod check;
 mod files;
+mod list;
 mod log;
 mod probe;
 mod serve;
@@ -19,7 +21,14 @@ const USAGE: &str = "usage: trailbrake-server [OPTION]...
   --settings FILE    another file than server.txt beside the program
   --content FOLDER   another folder than content beside the program
   --check            reads everything, says whether this computer drives right and is quick enough, and ends
-  --probe ADDRESS    asks a running server for its version and its number of players, and ends";
+  --probe ADDRESS    asks a running server for its version and its number of players, and ends
+
+To keep a list of servers for the game's page Multiplayer, in place of running one:
+  --keep-list FILE   asks the servers, and writes the list into this file. --port is where others announce themselves, and is
+                     47799 if it's left out
+  --official ADDRESS one that runs on this computer, as players join it; may be given more than once
+  --refuse IP        never lists servers from there, or from the same /48 if it is IPv6; may be given more than once
+  --near             also lists servers of this network, for tests";
 
 #[derive(Default)]
 struct Wishes {
@@ -28,6 +37,7 @@ struct Wishes {
     content: Option<String>,
     is_check: bool,
     probe: Option<String>,
+    list: list::Wish,
 }
 
 fn main() -> ExitCode {
@@ -72,8 +82,18 @@ fn wishes(words: &[String]) -> Result<Option<Wishes>, String> {
             "--settings" => wishes.settings = Some(value()?),
             "--content" => wishes.content = Some(value()?),
             "--probe" => wishes.probe = Some(value()?),
+            "--keep-list" => wishes.list.file = value()?,
+            "--official" => wishes.list.officials.push(value()?),
+            "--refuse" => {
+                let text = value()?;
+                wishes.list.refused.push(text.parse().map_err(|_| format!("--refuse needs an IP address without a port, and not \"{text}\""))?);
+            },
+            "--near" => wishes.list.is_near = true,
             _ => return Err(format!("\"{word}\" isn't known")),
         }
+    }
+    if wishes.list.file.is_empty() && wishes.list != list::Wish::default() {
+        return Err(String::from("--official, --refuse and --near need --keep-list"));
     }
     Ok(Some(wishes))
 }
@@ -82,6 +102,9 @@ fn start(wishes: &Wishes, folder: &str) -> Result<(), String> {
     if let Some(address) = &wishes.probe {
         return probe::probe(address);
     }
+    if !wishes.list.file.is_empty() {
+        return list::keep(wishes.list.clone(), wishes.port.unwrap_or(settings::LIST_PORT));
+    }
     let settings = files::read_settings(folder, wishes.settings.as_deref())?;
     let content = wishes.content.clone().unwrap_or(files::beside(folder, "content"));
     let world = files::read_world(folder, &content, &settings.car, &settings.track, &settings.host)?;
@@ -89,7 +112,7 @@ fn start(wishes: &Wishes, folder: &str) -> Result<(), String> {
         return check::check(&world, &settings.host);
     }
     let port = wishes.port.unwrap_or(settings.port);
-    serve::serve(settings.host, world, port)
+    serve::serve(settings.host, world, port, settings.list)
 }
 
 #[cfg(test)]
@@ -107,12 +130,14 @@ mod tests {
         assert_eq!((found.port, found.is_check), (Some(5000), true));
         assert_eq!((found.content.as_deref(), found.settings.as_deref()), (Some("a/b"), Some("c.txt")));
         assert_eq!(of("--probe a.b:7").unwrap().unwrap().probe.as_deref(), Some("a.b:7"));
+        let list = of("--keep-list a/b --official c:1 --official c:2 --refuse 1.2.3.4").unwrap().unwrap().list;
+        assert_eq!((list.file.as_str(), list.officials.len(), list.refused.len(), list.is_near), ("a/b", 2, 1, false));
         assert!(of("--port 5000 --help").unwrap().is_none());
     }
 
     #[test]
     fn other_options_are_refused() {
-        for line in ["--port", "--port 0", "--port 65536", "--port x", "--join a", "check", "--probe"] {
+        for line in ["--port", "--port 0", "--port 65536", "--port x", "--join a", "check", "--probe", "--keep-list", "--official a:1", "--near"] {
             assert!(of(line).is_err(), "{line}");
         }
     }

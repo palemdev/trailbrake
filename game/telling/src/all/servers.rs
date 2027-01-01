@@ -1,5 +1,6 @@
 //! The player's name for others, and the servers where they were last. Both are in one file of the player's.
 
+use super::listing::Listing;
 use link::{place_of, USUAL_PORT};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -24,6 +25,8 @@ pub struct Servers {
     /// As the player writes them, and so perhaps not finished.
     pub name: String,
     pub address: String,
+    /// The servers that everybody can find.
+    pub listing: Listing,
     /// For whoever broadcasts. It isn't saved.
     pub code: String,
     /// The last one first.
@@ -37,10 +40,10 @@ pub struct Servers {
 
 impl Servers {
     /// Asks for the file. Until it is there, nothing is known.
-    pub fn new(store: &Store) -> Servers {
+    pub fn new(store: &Store, listing: Listing) -> Servers {
         let work = if store.has_folder() { Some(Work::Reading(store.read(&FILE, NAME))) } else { None };
         let (name, address, code) = (String::new(), String::new(), String::new());
-        Servers { name, address, code, last: Vec::new(), unknown: Vec::new(), work, is_changed: false }
+        Servers { name, address, listing, code, last: Vec::new(), unknown: Vec::new(), work, is_changed: false }
     }
 
     /// For whoever needs them at once. It takes at most `most`.
@@ -169,7 +172,7 @@ mod tests {
     use super::*;
 
     fn empty() -> Servers {
-        Servers::new(&Store::new(None))
+        Servers::new(&Store::new(None), Listing::new(None, String::new()))
     }
 
     #[test]

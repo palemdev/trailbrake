@@ -37,6 +37,7 @@ const TABS: f64 = 56.0;
 const ROW: f64 = 46.0;
 const LARGE_ROW: f64 = 62.0;
 const QUIET_ROW: f64 = 42.0;
+const TILE_ROW: f64 = 92.0;
 /// Between items of two weights, with a line in its middle.
 pub(super) const GAP: f64 = 18.0;
 const HEADING: f64 = 48.0;
@@ -54,7 +55,7 @@ pub(super) const BANNER: (f64, f64) = (460.0, 148.0);
 const LEAST_SCALE: f64 = 0.75;
 /// A page that is a bit too long gets smaller, down to this share. A longer one keeps its size, and its list scrolls.
 const LEAST_SHRINKING: f64 = 0.8;
-/// The most that an item takes which isn't a text.
+/// The most that an item takes which is neither a text nor a tile.
 const MOST_ROW: f64 = LARGE_ROW + GAP;
 /// A list that scrolls has at least room for this, so that a small window shows a text and an item below it.
 const LEAST_LIST: f64 = MOST_ROW + LINES as f64 * LINE + BELOW_TEXT;
@@ -195,6 +196,7 @@ pub(super) fn height_of(item: &Item) -> f64 {
         (_, Weight::Banner) => 0.0,
         (Kind::Heading(_), _) => HEADING,
         (Kind::Fact(_), _) => FACT,
+        (Kind::Tile { .. }, _) => TILE_ROW,
         (_, Weight::Large) => LARGE_ROW,
         (_, Weight::Quiet) => QUIET_ROW,
         (_, Weight::Normal) => ROW,

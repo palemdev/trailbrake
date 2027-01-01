@@ -46,9 +46,10 @@ def type_in(acts, text):
 def by_the_pages(port):
     """Types an address with a mistake in it, joins, drives, leaves, and finds the server on the page again."""
     acts = List(2500).keys(DOWN, DOWN, ENTER, gap=300)
-    type_in(acts, "a b").keys(*[BACKSPACE] * 3)
-    type_in(acts, f"localhost:{port}").keys(DOWN)
+    acts.keys(DOWN)
     type_in(acts, "Paula").keys(KEY_T, DOWN, ENTER, gap=300)
+    type_in(acts, "a b").keys(*[BACKSPACE] * 3)
+    type_in(acts, f"localhost:{port}").keys(DOWN, ENTER, gap=300)
     acts.time += 3500
     acts.do("key", KEY_W, 1, 3000).do("key", KEY_W, 0)
     acts.keys(ESCAPE, UP, UP, gap=400).keys(ENTER, gap=1500).keys(DOWN, ENTER, gap=600)
@@ -147,6 +148,10 @@ def main():
     # That track doesn't come with the game.
     own_port, own = serve("own", "car = gt3", "track = test-oval.track")
     moving_port, moving = serve("moving", "car = gt3")
+    # Who keeps the list, and then one that announces itself there at its start.
+    list_port = free_port()
+    keeper = Program(folder, "keeper", [f"{folder}/trailbrake-server", "--keep-list", f"{folder}/servers.txt", "--port", str(list_port), "--near"])
+    listed_port, listed = serve("listed", "name = In the list", "car = touring", "hour = 23", "listed = yes", f"list = localhost:{list_port}")
     time.sleep(0.5)
     # Somebody new would get the first drive in front of the start screen.
     os.makedirs(f"{folder}/pages")
@@ -205,6 +210,8 @@ def main():
     # The server's track under another name. Its content tells.
     renamed = play("renamed", stays(), *to_own, "--track", f"{folder}/renamed.track")
     lacking = play("lacking", stays(), *to_own)
+    # Its server has been in the list for a while, on the page "Other servers" and there below "Join".
+    chooser = play("chooser", List(4000).keys(DOWN, DOWN, ENTER, DOWN, DOWN, ENTER, gap=300), "--servers", f"{folder}/servers.txt")
     # The race runs by then.
     time.sleep(16)
     late = play("late", List(5000).keys(KEY_T).do("quit", wait=0), "--join", f"localhost:{race_port}", "--player", "Late")
@@ -218,6 +225,13 @@ def main():
         kept = file.read()
     check("pages", "Paula" in kept and f"localhost:{quiet_port}" in kept, "the name and the server are kept")
     check("pages", not os.path.exists(f"{folder}/pages/laps"), "nothing of it counts as a lap of a drive alone")
+
+    print("== by the list")
+    code = chooser.quit_after("Server: Online")
+    out = chooser.text()
+    with open(f"{folder}/servers.txt") as file:
+        check("list", f":{listed_port}|{VERSION}|touring|falkenbruch|1380|" in (text := file.read()), f"the server is in the list: {text!r}")
+    check("list", code == 0 and "Server: Online" in out, "choosing it leads there")
 
     print("== who can't play")
     refusals = (("refused", refused, "OtherVersion"), ("nowhere", nowhere, "NotFound"), ("guesser", guesser, "Refused(Code)"))
@@ -289,7 +303,7 @@ def main():
     check("alone", -1 < asked[0] < asked[1] < asked[2], "the server says what everybody drives, and the game changes to it")
     check("alone", "Server: Race at tick" in out, "one player is enough for a race")
 
-    for name, one in (("quiet", quiet), ("race", race), ("solo", solo), ("far", far), ("own", own), ("moved", moved[0])):
+    for name, one in (("quiet", quiet), ("race", race), ("solo", solo), ("far", far), ("own", own), ("moved", moved[0]), ("listed", listed), ("keeper", keeper)):
         check(name, one.process.poll() is None, "the server still runs")
         one.process.send_signal(signal.SIGTERM)
         one.end(5)

@@ -33,7 +33,7 @@ The game's page "Multiplayer" asks for `servers.txt`, which isn't part of the si
 
 The game asks for `releases.txt` at its start, which the build makes from `releases` in `website/site.json`: each release's commit with the systems that have it, the newest first. An older game then says that a new version is out, and its button opens `download.html` with the game's own system behind it, so the download starts at once. So **that notice comes only once the website is online with the new release in that list.**
 
-**With a release** that the website should show, prepare the texts on a branch of their own, and merge it only after the release, since the page tells only of what people can download. The last time was the release `7cc32624` of 2026-12-31. The order:
+**With a release** that the website should show, prepare the texts on a branch of their own, and merge it only after the release, since the page tells only of what people can download. The last time was the release `d26b6818` of 2027-01-01. The order:
 
 1. Film again what looks different, with `tools/photo/files content` in a checkout first, or "Photo" is quietly drawn as "High", and measure the RTX 3080's times again if the drawing has changed.
 2. After the release, merge no change to the game until the website is online, since the demo is built from the website's commit.
@@ -78,7 +78,7 @@ The game asks for `releases.txt` at its start, which the build makes from `relea
 | Mac | Offered since 2026-12-31, for Apple's own processors. Without VR, and without a download of the server. |
 | The physics | What it does, such as 1000 steps a second and tyres that heat up. No "most realistic", and no comparison with other games. |
 | AI | Said openly, as on itch.io |
-| The owner's servers | Nothing |
+| Servers | That three official ones are always open. Nothing about the machine that they run on, and no other server of the owner's. |
 
 English only, as the game is.
 

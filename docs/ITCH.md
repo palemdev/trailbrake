@@ -88,13 +88,13 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 
 ## The description
 
-This is the text for the release `7cc32624` of 2026-12-31, and it is on the page.
+This is the text for the release `d26b6818` of 2027-01-01, and it is on the page.
 
 The owner decided on 2026-12-31 that the game is in beta from that release on, so its versions are called "beta DATE COMMIT". The uploads keep their names with "alpha", such as `windows-alpha`: under a new name they would be other uploads, and the itch app and the links of players would stay with the old ones.
 
 > **Trailbrake is a sim racing game, now in beta.** Three cars, from an open roadster to a GT3, and three tracks: the fast Falkenbruchring, with its forest and its stadium, the hilly Rabenkamm, and the Möwenkai, a street circuit through a harbour town. A physics engine of its own calculates each car a thousand times a second.
 >
-> Drive alone against your own ghost, in the dry or in the rain, or race up to 11 computer opponents, also as a race weekend with practice and qualifying. Choose the time of day, from morning to night. Or, as an experiment, drive with others on a server that anybody can run. What I'd like to know is how the cars feel, and whether the game runs on your computer.
+> Drive alone against your own ghost, in the dry or in the rain, or race up to 11 computer opponents, also as a race weekend with practice and qualifying. Choose the time of day, from morning to night. Or, as an experiment, drive with others: three official servers are always open, and anybody can run one. What I'd like to know is how the cars feel, and whether the game runs on your computer.
 >
 > [trailbrake.gg](https://trailbrake.gg) shows more of the game, and there you can [drive a lap in your browser](https://trailbrake.gg/drive.html) without a download.
 >
@@ -102,14 +102,15 @@ The owner decided on 2026-12-31 that the game is in beta from that release on, s
 >
 > - Windows: the itch app is the easiest way. If you download it with a browser, unpack the whole zip and start `Trailbrake.exe`. Windows may show "Windows protected your PC", because the game isn't signed yet. Choose "More info" and then "Run anyway".
 > - Linux: unpack it and run `./Trailbrake`.
+> - Mac: unpack it and open Trailbrake. macOS may say that it can't check the app, because Apple hasn't seen it. Then open System Settings, "Privacy & Security", scroll down and choose "Open Anyway".
 > - The downloads named "server" are only for people who want to run a server.
 >
 > **You need**
 >
-> - Windows 10 or 11, or a Linux from about 2022 or later with a processor that has AVX2
-> - A graphics card with Vulkan 1.3, and its newest driver
+> - Windows 10 or 11, or a Linux from about 2022 or later with a processor that has AVX2, or a Mac with Apple's own processor (M1 or later) and macOS 12 or later
+> - On Windows and Linux, a graphics card with Vulkan 1.3, and its newest driver
 > - Best with an Xbox controller. Keyboard and mouse work too. Steering wheels work too, and were tested with direct drive. A strong one can hurt your hands, so please read [this](https://github.com/palemdev/trailbrake/blob/main/docs/WHEEL-TEST.md) before you connect it.
-> - VR is in beta, and was tested on Windows and Linux.
+> - VR is in beta, and was tested on Windows and Linux. There is no VR on a Mac.
 >
 > **Controls:** the start screen shows the main ones until you have driven once, then the pause does, and the settings list them all and let you change them. Start or Escape opens the pause. F11 changes between fullscreen and a window.
 >
@@ -117,7 +118,7 @@ The owner decided on 2026-12-31 that the game is in beta from that release on, s
 >
 > **Too slow?** Choose the low quality in the settings, under "Display". It has simpler trees and shadows, and draws the world at 70% of the resolution, unless you have set that yourself.
 >
-> **Something wrong?** Tell me what happened, with the version from the window's title or `README.txt`. If you can, send the newest file from the recordings folder too: it holds your whole drive, so I see just what you saw. `README.txt` says where it is. The game sends nothing about you by itself. At its start it only asks trailbrake.gg which versions are out, and a setting turns that off.
+> **Something wrong?** Tell me what happened, with the version from the window's title or `README.txt`. If you can, send the newest file from the recordings folder too: it holds your whole drive, so I see just what you saw. `README.txt` says where it is. The game sends nothing about you by itself. At its start it asks trailbrake.gg which versions are out, which a setting turns off, and while "Multiplayer" is open, it asks there for the list of servers.
 >
 > The code was written, and the car's model made, with the help of AI.
 

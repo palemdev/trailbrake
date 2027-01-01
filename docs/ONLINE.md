@@ -1,6 +1,6 @@
 # Online: a list of servers, and accounts
 
-Status: a plan of 2027-01-01. It replaces a much larger one with a calendar, race passes and ratings, which the owner cut down that day. Step 1 is in `main` since that day, and comes with the next release.
+Status: a plan of 2027-01-01. It replaces a much larger one with a calendar, race passes and ratings, which the owner cut down that day. Step 1 is in `main` and released since that day, with `d26b6818`, and the three official servers are open.
 
 ## What it is
 
@@ -83,9 +83,6 @@ So it is a little more than the e-mail address, and the page on privacy has to l
 | Later | Results kept for each account, then history and rating | |
 
 - **Steps 1 and 2 change the packets,** so game and servers have to be released together.
-- **With the release of step 1,** these public texts have to change, and not before:
-  - `website/pages/index.html` says that on a server it is always afternoon. Then: "A server has its own."
-  - `website/pages/privacy.md` names only the question at the start. To add: while "Multiplayer" is open, the game asks this website for the list of servers every 15 s. And whoever lists their server makes its address public.
-  - The text on itch.io in [ITCH.md](ITCH.md) says "At its start it only asks trailbrake.gg which versions are out". The list comes to that. `README.txt` of the three downloads says so already, since it goes out with the game.
+- **What the public texts say of step 1** is on the website's start page and its page on privacy, on itch.io and in `README.txt` of the three downloads. Who changes what the game asks for, or what the servers log, changes those too.
 - **Opening ports, DNS records and each deployment** need the owner's go-ahead for that very step.
 - **Race history begins on the day that it is built.** Nothing before that is kept.

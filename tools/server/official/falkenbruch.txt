@@ -1,6 +1,6 @@
 # An official server. tools/server/deploy puts this file on the machine each time, so change it here.
 [server]
-name = Official: Falkenbruchring
+name = Roadsters by day
 port = 47801
 track = falkenbruch.track
 car = roadster

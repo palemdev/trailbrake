@@ -203,7 +203,7 @@ impl Setting {
                 tab: Tab::Start,
                 name: "time_of_day",
                 label: "Time of day",
-                help: "Only the light changes. Grip, best times and opponents stay the same. On a server it is always afternoon.",
+                help: "Only the light changes. Grip, best times and opponents stay the same. A server has its own.",
                 range: Range::Choice { names: &hours::FILES, labels: &hours::NAMES },
                 default: hours::USUAL,
             },

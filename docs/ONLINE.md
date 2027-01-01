@@ -27,16 +27,17 @@ Status: a plan of 2027-01-01. It replaces a much larger one with a calendar, rac
 ## The list
 
 1. A server with `listed = yes` in `server.txt` tells trailbrake.gg every minute that it is there.
-2. There, `trailbrake-server --keep-list` asks it back as a game does, from another port, and every 15 s from then on. Only who answers is in the list, so one behind a closed router isn't. Who stops drops out within a minute.
+2. There, `trailbrake-server --keep-list` asks it back as a game does, from another port, and every 15 s from then on. Only who answers, and says in the answer that it wants to be there, is in the list. So one behind a closed router isn't, and neither is one that somebody else has announced. Who stops drops out within a minute.
 3. It writes the list as `servers.txt`, and the website's nginx hands that out. The game fetches it while the page is open, through the system's `curl`, as it does with `releases.txt`.
 
 So this step needs no web service of our own, no encryption and no new name in the DNS. The code is in `server/src/list.rs`, `server/src/announce.rs`, `net/wire/src/all/list.rs` and `game/telling/src/all/listing.rs`.
 
 - **The game asks no server of the list itself.** Otherwise opening the page would show the player's internet address to everybody who runs one.
-- **Nobody can list somebody else's address,** or use the list to flood one: the question holds a number that only who hears it can send back, and it is no longer than the announcement.
+- **Nobody can list somebody else's address,** or use the list to flood one: the question holds a number that only who hears it can send back, and it is no longer than the announcement. Strangers get at most 500 questions a second. And since every server answers such a question, the answer says whether it has `listed = yes`.
 - **A server of another version** is in the list, but can't be joined, and the list says why.
-- **Official ones come first,** and no other server can say that it is one. It can only choose its name.
-- **At most 300 others, and 8 from one address.** `--refuse IP` leaves one out.
+- **Official ones come first,** and no other server can say that it is one. It can only choose its name, so the page shows the official ones under a heading of their own.
+- **At most 300 others, and 8 from one address,** or from one /48 with IPv6. `--refuse IP` leaves all of that out.
+- **When the keeper begins anew,** the official servers are there at once, and the others within a minute.
 - **Typing an address** works as before, also if the list can't be reached.
 
 **To begin with, three official servers,** one for each track, such as Falkenbruchring with the roadster by day, Rabenkamm with the GT3 in the evening, and Möwenkai with the touring car at night. The computer's drivers fill the grid, so that one person is enough for a race. An empty server costs next to nothing, since no tick runs without players.
@@ -81,5 +82,9 @@ So it is a little more than the e-mail address, and the page on privacy has to l
 | Later | Results kept for each account, then history and rating | |
 
 - **Steps 1 and 2 change the packets,** so game and servers have to be released together.
+- **With the release of step 1,** these public texts have to change, and not before:
+  - `website/pages/index.html` says that on a server it is always afternoon. Then: "A server has its own."
+  - `website/pages/privacy.md` names only the question at the start. To add: while "Multiplayer" is open, the game asks this website for the list of servers every 15 s. And whoever lists their server makes its address public.
+  - The text on itch.io in [ITCH.md](ITCH.md) says "At its start it only asks trailbrake.gg which versions are out". The list comes to that.
 - **Opening ports, DNS records and each deployment** need the owner's go-ahead for that very step.
 - **Race history begins on the day that it is built.** Nothing before that is kept.

@@ -156,6 +156,7 @@ impl Host {
             most_players: self.settings.most_players as u8,
             proof: self.keys.proof(&from.words(), self.now / WINDOW),
             minute: self.settings.minute,
+            is_listed: self.settings.is_listed,
         };
         self.send(from, &ToPlayer::Proof(proof));
     }

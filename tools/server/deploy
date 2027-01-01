@@ -38,6 +38,28 @@ runs() { # VERSION
     done
     return 1
 }
+# The official servers and the list of them, on the machine itself: each of them has to be in the list with this version.
+# It asks every two seconds who doesn't answer yet.
+OFFICIALS=($(grep -o -- '--official [^ ]*' tools/server/trailbrake-list.service | cut -d' ' -f2))
+list_runs() { # VERSION
+    local count
+    for _ in {1..12}; do
+        count=$(there "grep '^official|' /run/trailbrake-list/servers.txt 2> /dev/null | grep -cF '|$1|'") || true
+        [ "$count" != "${#OFFICIALS[@]}" ] || { echo "  the list has all $count official servers"; return; }
+        sleep 1
+    done
+    echo "deploy: the list has ${count:-0} of ${#OFFICIALS[@]} official servers with $1" >&2
+    return 1
+}
+# The same from outside, which a closed port prevents. Going back to another version wouldn't open it.
+officials_answer() {
+    local asker=${TRAILBRAKE_SERVER_ASKER:-target/macos/crates/trailbrake_server} official failed=
+    [ -x "$asker" ] || asker=bazel-bin/server/server
+    for official in "${OFFICIALS[@]}"; do
+        "$asker" --probe "$official" || { echo "deploy: $official doesn't answer from here" >&2; failed=1; }
+    done
+    [ -z "$failed" ]
+}
 # One link names the version that runs, and is replaced in one step.
 switch_to() { # FOLDER_IN_RELEASES
     there "set -e; cd $place; [ -x 'releases/$1/trailbrake-server' ]; ln -sfn 'releases/$1' next; mv -T next current; sudo -n systemctl restart trailbrake.target"
@@ -45,8 +67,10 @@ switch_to() { # FOLDER_IN_RELEASES
 
 case "$#${1:-}" in
     1--state)
-        there "cd $place; echo \"now: \$(readlink current)\"; echo \"before: \$(cat before 2> /dev/null)\"; ls releases"
+        there "cd $place; echo \"now: \$(readlink current)\"; echo \"before: \$(cat before 2> /dev/null)\"; ls releases
+            systemctl is-active trailbrake-server trailbrake-list 'trailbrake-official@*' | xargs echo running:; cat /run/trailbrake-list/servers.txt" || true
         answers
+        officials_answer
         exit
         ;;
     1--back)
@@ -94,15 +118,16 @@ COPYFILE_DISABLE=1 tar --no-xattrs -C "$made" -czf - . | there "set -e; cd $plac
     rm -rf 'releases/$name'; mv 'releases/$name.new' 'releases/$name'" || stop "it isn't fit to run there, so nothing was changed"
 
 switch_to "$name" || stop "it couldn't be started. Look with --state"
-if ! runs "$version"; then
-    [ -n "$now" ] || stop "$version doesn't answer at $ADDRESS, and there is no version before it"
+if ! runs "$version" || ! list_runs "$version"; then
+    [ -n "$now" ] || stop "$version doesn't run as it should at $ADDRESS, and there is no version before it"
     switch_to "$now"
-    [ -n "$had_answer" ] || stop "$version doesn't answer at $ADDRESS, and the one before didn't either. That one is back"
-    runs "$(there "cat $place/current/version")" || stop "$version doesn't answer, and neither does the one before now"
-    stop "$version doesn't answer, so the one before runs again"
+    [ -n "$had_answer" ] || stop "$version doesn't run as it should at $ADDRESS, and the one before didn't answer. That one is back"
+    runs "$(there "cat $place/current/version")" || stop "$version doesn't run as it should, and the one before doesn't answer now"
+    stop "$version doesn't run as it should, so the one before runs again"
 fi
 [ -z "$now" ] || there "echo '$now' > $place/before"
 # The last three stay.
 there "cd $place/releases; ls -1t | tail -n +4 | while read -r old; do
     [ \"releases/\$old\" = \"\$(readlink ../current)\" ] || [ \"\$old\" = \"\$(cat ../before)\" ] || rm -rf \"./\$old\"; done"
+officials_answer || stop "$version runs at $ADDRESS, but players can't get to each official server. Are the ports open?"
 echo "deploy: $version runs at $ADDRESS"

@@ -11,6 +11,8 @@ use content::cars::Cars;
 use content::places::place_of;
 use content::tracks::Tracks;
 
+/// So many answers in a row may be missing until the list is too old to show.
+const PATIENCE: u32 = 4;
 /// Between two looks while the page is open.
 const AGAIN: Duration = Duration::from_secs(15);
 
@@ -19,6 +21,8 @@ const AGAIN: Duration = Duration::from_secs(15);
 pub struct Row {
     /// Stays the same for a server while the game runs, whoever else comes and goes.
     pub number: usize,
+    /// The list says so, and the server can't. Its name can claim anything.
+    pub is_official: bool,
     pub name: String,
     /// The track, the car, the time of day and how many are there.
     pub cells: [String; 4],
@@ -35,6 +39,8 @@ pub struct Listing {
     asked: Option<Instant>,
     /// The last answer was one.
     is_good: bool,
+    /// Since then.
+    missing: u32,
     servers: Vec<Listed>,
     /// The addresses of all that were in it so far.
     seen: Vec<String>,
@@ -42,7 +48,7 @@ pub struct Listing {
 
 impl Listing {
     pub fn new(file: Option<String>, version: String) -> Listing {
-        Listing { file, version, is_awaited: false, asked: None, is_good: false, servers: Vec::new(), seen: Vec::new() }
+        Listing { file, version, is_awaited: false, asked: None, is_good: false, missing: 0, servers: Vec::new(), seen: Vec::new() }
     }
 
     /// Only a release asks the website. No server there has the version of another build, and a test asks no real network.
@@ -63,12 +69,15 @@ impl Listing {
         (self.is_awaited, self.asked) = (true, Some(Instant::now()));
     }
 
-    /// `None` if none came. The list stays as it was then, for as long as the page says so.
+    /// `None` if none came. The list stays as it was then, for about a minute.
     pub fn hear(&mut self, answer: Option<&str>) {
         self.is_awaited = false;
         let servers = answer.and_then(read_list);
         self.is_good = servers.is_some();
-        self.servers = servers.unwrap_or_default();
+        self.missing = if self.is_good { 0 } else { self.missing + 1 };
+        if self.is_good || self.missing >= PATIENCE {
+            self.servers = servers.unwrap_or_default();
+        }
         for server in &self.servers {
             if !self.seen.contains(&server.address) {
                 self.seen.push(server.address.clone());
@@ -101,6 +110,7 @@ impl Listing {
             let time = format!("{:02}:{:02}", server.minute / 60, server.minute % 60);
             Row {
                 number: self.seen.iter().position(|address| *address == server.address).unwrap_or(0),
+                is_official: server.is_official,
                 name: server.name.clone(),
                 cells: [
                     String::from(track.map_or(server.track.as_str(), |track| tracks.name(track))),
@@ -148,10 +158,16 @@ mod tests {
         assert!(!listing.is_due() && !listing.is_awaited() && listing.remark().is_none());
         let first = rows(&listing);
         assert!(first[1].cells[1..] == ["GT3", "18:30", "3 / 12"] && first[1].why_not.is_none(), "{:?}", first[1]);
-        assert!(first[0].help.contains("official") && !first[1].help.contains("official"));
+        assert!(first[0].is_official && !first[1].is_official);
         listing.hear(Some(&write_list(&[server("c:1", 5), server("b:1", 3)])));
         let numbers: Vec<usize> = rows(&listing).iter().map(|row| row.number).collect();
         assert!(numbers == [2, 1] && listing.address(2) == Some("c:1"));
+        // One that is missing changes nothing, but they don't stay for ever.
+        for missing in 1..=PATIENCE {
+            listing.hear(None);
+            assert!(rows(&listing).len() == if missing < PATIENCE { 2 } else { 0 });
+        }
+        assert!(listing.remark().unwrap().contains("can't be reached"));
     }
 
     #[test]

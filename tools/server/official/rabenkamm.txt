@@ -1,6 +1,6 @@
 # An official server. tools/server/deploy puts this file on the machine each time, so change it here.
 [server]
-name = Official: Rabenkamm
+name = GT3 in the evening
 port = 47802
 track = rabenkamm.track
 car = gt3

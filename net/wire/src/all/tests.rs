@@ -235,6 +235,7 @@ fn to_player(random: &mut Random) -> ToPlayer {
             most_players: 12,
             proof: random.next(),
             minute: random.below(1440) as u16,
+            is_listed: random.is_heads(),
         }),
         1 => ToPlayer::Accepted {
             number: random.next(),

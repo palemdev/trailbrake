@@ -69,6 +69,8 @@ pub struct Settings {
     pub caster_code: Option<String>,
     /// Of the day, below `wire::MINUTES`. All see the track in its light, and it stays.
     pub minute: u16,
+    /// Whether the server wants to be in the list of servers. Here it only says so to who asks.
+    pub is_listed: bool,
 }
 
 /// What everybody drives with. The game has to have the same.

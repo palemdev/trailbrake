@@ -128,6 +128,8 @@ pub struct Proof {
     pub proof: u64,
     /// Of the day there, below `MINUTES`.
     pub minute: u16,
+    /// Whether it wants to be in the list of servers. Whoever keeps that leaves out all others.
+    pub is_listed: bool,
 }
 
 /// Why nobody can join.
@@ -313,7 +315,7 @@ impl ToPlayer {
     pub fn write(&self) -> Vec<u8> {
         let mut to = Writer::new();
         match self {
-            ToPlayer::Proof(Proof { number, version, content, car, track, name, players, most_players, proof, minute }) => {
+            ToPlayer::Proof(Proof { number, version, content, car, track, name, players, most_players, proof, minute, is_listed }) => {
                 write_magic(&mut to, PROOF);
                 to.write_u64(*number);
                 write_text(&mut to, version, MOST_TEXT);
@@ -326,6 +328,7 @@ impl ToPlayer {
                 to.write_u8(*most_players);
                 to.write_u64(*proof);
                 to.write_u16(*minute);
+                to.write_u8(*is_listed as u8);
             }
             ToPlayer::Accepted { number, connection, place, tick } => {
                 to.write_u8(ACCEPTED);
@@ -399,6 +402,7 @@ impl ToPlayer {
                     most_players: 0,
                     proof: 0,
                     minute: 0,
+                    is_listed: false,
                 })));
             }
             ACCEPTED => ToPlayer::Accepted {
@@ -475,6 +479,7 @@ fn read_proof(from: &mut Reader<'_>, number: u64, version: &str) -> Option<Proof
         most_players: from.read_u8()?,
         proof: from.read_u64()?,
         minute: from.read_u16().filter(|minute| *minute < MINUTES)?,
+        is_listed: from.read_u8().filter(|word| *word < 2)? == 1,
     })
 }
 

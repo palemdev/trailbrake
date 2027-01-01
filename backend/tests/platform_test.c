@@ -1079,9 +1079,9 @@ static void test_releases(void) {
     CHECK(tb_site_ask(TB_SITE_RELEASES) == TB_OK && answer_of(out, sizeof out) == TB_ERR_PLATFORM);
     write_program("curl", "exit 0");
     CHECK(tb_site_ask(TB_SITE_RELEASES) == TB_OK && answer_of(out, sizeof out) == TB_ERR_PLATFORM);
-    write_program("curl", "/usr/bin/head -c 32768 /dev/zero");
+    write_program("curl", "/usr/bin/head -c 131072 /dev/zero");
     CHECK(tb_site_ask(TB_SITE_RELEASES) == TB_OK && answer_of(out, sizeof out) == TB_MAX_SITE);
-    write_program("curl", "/usr/bin/head -c 32769 /dev/zero; exec /bin/sleep 100");
+    write_program("curl", "/usr/bin/head -c 131073 /dev/zero; exec /bin/sleep 100");
     CHECK(tb_site_ask(TB_SITE_RELEASES) == TB_OK && answer_of(out, sizeof out) == TB_ERR_LIMIT);
 
     // Without curl, by wget.

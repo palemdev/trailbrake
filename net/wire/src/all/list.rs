@@ -11,7 +11,7 @@ use super::{Proof, MOST_BYTES, MOST_PLAYERS, MOST_TEXT};
 /// Of a day.
 pub const MINUTES: u16 = 1440;
 /// Of the whole text, in bytes. What doesn't fit is left out.
-pub const MOST_LIST: usize = 32_768;
+pub const MOST_LIST: usize = 131_072;
 const FORM: &str = "Trailbrake servers 1";
 /// Between two values. A name can have it, and so comes last.
 const BETWEEN: char = '|';
@@ -131,6 +131,7 @@ mod tests {
             most_players: 12,
             proof: 4,
             minute: 1110,
+            is_listed: true,
         }
     }
 
@@ -171,7 +172,7 @@ mod tests {
     #[test]
     fn a_long_list_ends_with_a_whole_line() {
         let one = Listed::of(&proof(), "1.2.3.4:5", false).unwrap();
-        let many = vec![one.clone(); 1000];
+        let many = vec![one.clone(); 2000];
         let text = write_list(&many);
         assert!(text.len() <= MOST_LIST && text.len() + one.line().len() + 1 > MOST_LIST);
         assert!(read_list(&text).unwrap().iter().all(|other| *other == one));

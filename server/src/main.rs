@@ -27,7 +27,7 @@ To keep a list of servers for the game's page Multiplayer, in place of running o
   --keep-list FILE   asks the servers, and writes the list into this file. --port is where others announce themselves, and is
                      47799 if it's left out
   --official ADDRESS one that runs on this computer, as players join it; may be given more than once
-  --refuse IP        never lists servers from there; may be given more than once
+  --refuse IP        never lists servers from there, or from the same /48 if it is IPv6; may be given more than once
   --near             also lists servers of this network, for tests";
 
 #[derive(Default)]
@@ -84,7 +84,10 @@ fn wishes(words: &[String]) -> Result<Option<Wishes>, String> {
             "--probe" => wishes.probe = Some(value()?),
             "--keep-list" => wishes.list.file = value()?,
             "--official" => wishes.list.officials.push(value()?),
-            "--refuse" => wishes.list.refused.push(value()?),
+            "--refuse" => {
+                let text = value()?;
+                wishes.list.refused.push(text.parse().map_err(|_| format!("--refuse needs an IP address without a port, and not \"{text}\""))?);
+            },
             "--near" => wishes.list.is_near = true,
             _ => return Err(format!("\"{word}\" isn't known")),
         }

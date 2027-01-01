@@ -147,10 +147,10 @@ def main():
     # That track doesn't come with the game.
     own_port, own = serve("own", "car = gt3", "track = test-oval.track")
     moving_port, moving = serve("moving", "car = gt3")
-    # One that is in the list, and who keeps that.
+    # Who keeps the list, and then one that announces itself there at its start.
     list_port = free_port()
-    listed_port, listed = serve("listed", "name = In the list", "car = touring", "hour = 23", "listed = yes", f"list = localhost:{list_port}")
     keeper = Program(folder, "keeper", [f"{folder}/trailbrake-server", "--keep-list", f"{folder}/servers.txt", "--port", str(list_port), "--near"])
+    listed_port, listed = serve("listed", "name = In the list", "car = touring", "hour = 23", "listed = yes", f"list = localhost:{list_port}")
     time.sleep(0.5)
     # Somebody new would get the first drive in front of the start screen.
     os.makedirs(f"{folder}/pages")

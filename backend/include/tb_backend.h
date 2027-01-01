@@ -142,7 +142,7 @@ int32_t tb_site_ask(uint32_t file);
 // The answer, as text without a terminating zero: its length, or 0 as long as it is on its way. TB_ERR_STATE if nothing was
 // asked, TB_ERR_LIMIT if it doesn't fit into `out` and TB_ERR_PLATFORM if none came, such as without a network. After each
 // of these the question is over.
-#define TB_MAX_SITE 32768u
+#define TB_MAX_SITE 131072u
 int32_t tb_site_read(uint8_t *out, size_t out_len);
 // Opens the page with the download for this system in the player's browser, which starts it: always that one.
 int32_t tb_open_downloads(void);

@@ -107,6 +107,7 @@ pub fn parse(text: &str) -> Result<ServerFile, TextError> {
             most_casters,
             caster_code,
             minute,
+            is_listed,
         };
         ServerFile { port, track, car, list, host }
     })
@@ -125,7 +126,7 @@ mod tests {
         assert_eq!((shipped.host.practice_minutes, shipped.host.race_laps, shipped.host.has_contact), (10, 5, true));
         assert_eq!(shipped.host.qualifying_minutes, 0);
         assert_eq!((shipped.host.level, shipped.host.opponents), (Level::Warnings, None));
-        assert_eq!((shipped.host.minute, shipped.list), (900, None));
+        assert_eq!((shipped.host.minute, shipped.host.is_listed, shipped.list), (900, false, None));
         assert_eq!((shipped.host.most_casters, shipped.host.caster_code), (2, None));
     }
 

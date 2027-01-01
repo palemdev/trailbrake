@@ -5,7 +5,7 @@ use super::{done, ffi, value, Backend, Error};
 const CARD_BYTES: usize = 256;
 const PROCESSOR_BYTES: usize = 64;
 /// `TB_MAX_SITE`
-const SITE_BYTES: usize = 32_768;
+const SITE_BYTES: usize = 131_072;
 
 /// A file on trailbrake.gg that the game may ask for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

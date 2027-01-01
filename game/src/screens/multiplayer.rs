@@ -25,12 +25,21 @@ pub(super) fn page(game: &Game) -> Page {
     };
     let listing = &servers.listing;
     let columns = ["Track", "Car", "Time", "Drivers"].map(String::from).to_vec();
-    let mut items = vec![Item::new(0, "Servers", Kind::Heading(columns))];
-    items.extend(listing.remark().map(Item::text));
-    items.extend(listing.rows(&game.options.garage, &game.options.tracks).into_iter().map(|row| Item {
-        why_not: row.why_not,
-        ..Item::new(LISTED + row.number as Id, &row.name, Kind::Row(row.cells.to_vec())).with_help(&row.help)
-    }));
+    let mut items: Vec<Item> = Vec::new();
+    if let Some(remark) = listing.remark() {
+        items.extend([Item::heading("Servers"), Item::text(remark)]);
+    }
+    // Apart, since anybody can give a server the name of an official one.
+    let (official, others): (Vec<_>, Vec<_>) = listing.rows(&game.options.garage, &game.options.tracks).into_iter().partition(|row| row.is_official);
+    for (heading, rows) in [("Official servers", official), ("Players' servers", others)] {
+        if !rows.is_empty() {
+            items.push(Item::new(0, heading, Kind::Heading(columns.clone())));
+        }
+        items.extend(rows.into_iter().map(|row| Item {
+            why_not: row.why_not,
+            ..Item::new(LISTED + row.number as Id, &row.name, Kind::Row(row.cells.to_vec())).with_help(&row.help)
+        }));
+    }
     items.extend([
         Item::heading("By address"),
         field(ADDRESS, "Server", &servers.address, MOST_ADDRESS, "a name or an address")

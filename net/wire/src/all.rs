@@ -5,8 +5,8 @@
 //! unread. A tick, an epoch or a place that comes out of it can still be anything, so whoever uses it has to look.
 //!
 //! **The first bytes of `Hello` and `Proof` never change,** so that programs of different versions can tell each other
-//! theirs. The rest of `Proof` only ever gets longer, since whoever keeps the list of servers reads those of older and
-//! newer ones. All else may change with each version, since only equal ones play together.
+//! theirs. The rest of `Proof` only ever gets longer, since whoever keeps the list of servers also reads those of other
+//! versions. Whoever adds to it has to let `read_proof` do without the new part, or older servers drop out of the list. All else may change with each version, since only equal ones play together.
 //!
 //! Nothing here knows a socket or a clock.
 

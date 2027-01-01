@@ -6,11 +6,18 @@ use super::layout::{
 };
 use super::navigation::Menu;
 use super::page::{Item, Kind, Page, Weight};
-use canvas::{area, cleaned, faded, wrapped, Align, Area, Canvas, Colour, CORNER, CREAM, DARK, INK, ORANGE, QUIET, TRACK};
+use canvas::{area, cleaned, faded, wrapped, Align, Area, Canvas, Colour, Icon, CORNER, CREAM, DARK, INK, MAP_SIZE, ORANGE, QUIET, TRACK};
 use math::{clamp_finite, divide_or};
 use tb_types::Quad;
 
 const SWITCH: (f64, f64) = (44.0, 22.0);
+/// Of a tile: the side of its map and the place that this takes, what each mark takes, and its icon.
+const TILE_MAP: f64 = 66.0;
+const TILE_LABEL: f64 = 100.0;
+const MARK: f64 = 120.0;
+const ICON: f64 = 30.0;
+const SUNNY: Colour = [1.0, 0.80, 0.30, 1.0];
+const MOONLIT: Colour = [0.62, 0.74, 0.98, 1.0];
 /// Of a quiet button, between the others and what can't be used.
 const SOFT: Colour = [0.62, 0.66, 0.70, 1.0];
 /// The width of the sign, and of the place that it takes before the title.
@@ -146,6 +153,12 @@ pub(super) fn readable(page: &Page) -> Page {
                 }
             }
             Kind::Fact(value) => tidy(value),
+            Kind::Tile { about, marks, .. } => {
+                tidy(about);
+                for (_, word) in marks {
+                    tidy(word);
+                }
+            }
             Kind::Field { text, empty, is_hidden, .. } => {
                 if *is_hidden {
                     *text = "*".repeat(text.chars().count());
@@ -269,6 +282,33 @@ impl Drawing<'_> {
                 let beside = if item.state.is_empty() { 0.0 } else { 0.5 * room };
                 self.write_across(PAD, middle, Align::Left, capital, room - beside, &item.label, first);
                 self.write_across(right, middle, Align::Right, TEXT, beside - 16.0, &item.state, QUIET);
+            }
+            Kind::Tile { map, about, marks } => {
+                if let Some(map) = map {
+                    let grid = self.place.grid;
+                    let scale = grid.scale * TILE_MAP / MAP_SIZE;
+                    let (x, y) = (grid.x + grid.scale * (PAD + 8.0 + 0.5 * TILE_MAP), grid.y + grid.scale * middle);
+                    let line = if has_focus && can_be_used { ORANGE } else { colour };
+                    map.draw(&mut self.canvas, x - 0.5 * scale * map.width, y - 0.5 * scale * map.height, scale, line, line);
+                }
+                let left = PAD + TILE_LABEL;
+                let end = right - MARK * marks.len() as f64;
+                self.write_across(left, middle - 14.0, Align::Left, LARGE, end - left - 12.0, &item.label, first);
+                self.write_across(left, middle + 17.0, Align::Left, TEXT, end - left - 12.0, about, QUIET);
+                for (i, (icon, word)) in marks.iter().enumerate() {
+                    let at = end + MARK * i as f64;
+                    let tint = match icon {
+                        _ if !can_be_used => QUIET,
+                        Icon::Day => SUNNY,
+                        Icon::Low => ORANGE,
+                        Icon::Night => MOONLIT,
+                        Icon::Person => INK,
+                    };
+                    let grid = self.place.grid;
+                    let (x, y) = (grid.x + grid.scale * (at + 0.5 * ICON), grid.y + grid.scale * middle);
+                    self.canvas.icon(*icon, x, y, grid.scale * ICON, tint);
+                    self.write_across(at + ICON + 10.0, middle, Align::Left, TEXT, MARK - ICON - 14.0, word, colour);
+                }
             }
             Kind::Switch(is_on) => {
                 let (wide, high) = SWITCH;

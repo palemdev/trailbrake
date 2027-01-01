@@ -1,5 +1,6 @@
 //! What a page consists of, and what comes back from it.
 
+use canvas::{Icon, Map};
 use tb_types::Command;
 
 /// Names an item within its page, for the focus and the answers. It has to stay the same from frame to frame.
@@ -90,6 +91,8 @@ pub enum Kind {
     Row(Vec<String>),
     /// The same, but each of these can have the focus and be chosen by itself, such as the keys of a control.
     Cells(Vec<String>),
+    /// A large button with more to see: a map before the label, a line below it, and at the right icons with a word each.
+    Tile { map: Option<Map>, about: String, marks: Vec<(Icon, String)> },
     /// A heading over the items that follow, with the headings of a table's other columns.
     Heading(Vec<String>),
     /// The label is all there is. It may take several lines.

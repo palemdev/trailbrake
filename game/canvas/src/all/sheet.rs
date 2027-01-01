@@ -4,6 +4,7 @@
 //! parts of its strokes. Therefore each size has its own drawings, and text is nearly always shown pixel for pixel.
 
 use super::face::{self, Drawing, End, Measures, Stroke};
+use super::icon::{self, Icon};
 use super::sign;
 use math::clamp;
 
@@ -52,6 +53,9 @@ const CAR_WAYS: u32 = 32;
 
 /// Widths of the game's sign. Those for windows 2160, 1440, 1080 and 720 pixels high are among them.
 const SIGN_WIDTHS: [u32; 4] = [100, 67, 50, 38];
+
+/// Sides of the icons. Those for windows 2160, 1440, 1080 and 720 pixels high are among them.
+const ICON_SIDES: [u32; 4] = [60, 40, 30, 23];
 
 /// Clear pixels around each drawing, so that none shows up at the edge of another.
 const MARGIN: u32 = 1;
@@ -117,6 +121,12 @@ pub struct Sign {
     pub parts: [Cell; 2],
 }
 
+/// The icons at one size, in the order of `Icon::ALL`.
+pub struct Icons {
+    pub side: u32,
+    pub cells: [Cell; 4],
+}
+
 /// Where everything is. It comes out the same every time, so whoever draws works it out again and needs no copy.
 pub struct Sheet {
     pub height: u32,
@@ -127,6 +137,7 @@ pub struct Sheet {
     pub dashes: Vec<Dashes>,
     pub radars: Vec<Radar>,
     pub signs: Vec<Sign>,
+    pub icons: Vec<Icons>,
 }
 
 /// Fills the image in rows.
@@ -265,7 +276,11 @@ impl Sheet {
             let height = (sign::HEIGHT * width as f64).ceil() as u32;
             signs.push(Sign { parts: [shelf.put(width, height), shelf.put(width, height)] });
         }
-        Sheet { height: shelf.y + shelf.height, sizes, discs, dials, dashes, radars, signs }
+        let mut icons = Vec::new();
+        for &side in &ICON_SIDES {
+            icons.push(Icons { side, cells: Icon::ALL.map(|_| shelf.put(side, side)) });
+        }
+        Sheet { height: shelf.y + shelf.height, sizes, discs, dials, dashes, radars, signs, icons }
     }
 }
 
@@ -540,6 +555,11 @@ pub(super) fn paint() -> Letters {
         for (part, cell) in one.parts.iter().enumerate() {
             let shares = sign::paint(part, cell.width, cell.height);
             image.fill(*cell, |x, y| shares[y as usize * cell.width as usize + x as usize]);
+        }
+    }
+    for icons in &sheet.icons {
+        for (one, cell) in Icon::ALL.into_iter().zip(icons.cells) {
+            image.fill(cell, |x, y| icon::share(one, icons.side as f64, x, y));
         }
     }
     let mut rgba = vec![255; 4 * pixels];

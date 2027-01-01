@@ -199,6 +199,12 @@ impl Preview {
     }
 }
 
+/// The same of a track that isn't being driven on, by its file. `None` if that can't be read.
+pub fn start_outline(path: &str) -> Making<Option<Vec<Vec3>>> {
+    let path = String::from(path);
+    making(move || parsed("track", &path, track::parse_track).ok().map(|(track, _)| outline_of(&track)))
+}
+
 /// Points of the centreline, once round.
 pub fn outline_of(track: &Track) -> Vec<Vec3> {
     let mut points = Vec::new();

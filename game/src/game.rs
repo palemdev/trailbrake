@@ -26,6 +26,7 @@ use crate::painter::{graphics, Look, Painted, Painter, Seen, Told, Watch};
 use crate::racing::{self, Field, GridPlace, Prepared, RaceOptions, Ring};
 use recording::{self, Label, Writer};
 use crate::servers::Servers;
+use pages::sketches::Sketches;
 use crate::results::{rows, title_of};
 use crate::screens::Shown;
 use crate::sound::Sound;
@@ -206,6 +207,7 @@ pub struct Game<'a> {
     /// The player wants the page with the newer version.
     pub wants_download: bool,
     pub servers: Servers,
+    pub sketches: Sketches,
     /// The last one asked for, to try it again.
     wish: Option<Wish>,
     /// As in `Joins`.
@@ -377,6 +379,7 @@ impl<'a> Game<'a> {
             is_online: false,
             online: None,
             servers,
+            sketches: Sketches::default(),
             newest,
             wants_download: false,
             wish,
@@ -546,6 +549,11 @@ impl<'a> Game<'a> {
 
     /// Asks for the list of servers now and then while its page is open.
     pub fn follow_list(&mut self, backend: &mut Backend, is_open: bool) {
+        if is_open {
+            let rows = self.servers.listing.rows(&self.options.garage, &self.options.tracks);
+            let paths: Vec<&str> = rows.iter().filter(|row| row.is_official).filter_map(|row| row.path.as_deref()).collect();
+            self.sketches.pass(&paths);
+        }
         let listing = &mut self.servers.listing;
         if let (Some(file), true) = (&listing.file, is_open && listing.is_due()) {
             let text = std::fs::read_to_string(file).ok();

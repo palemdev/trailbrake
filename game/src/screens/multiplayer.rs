@@ -5,6 +5,7 @@ use super::{plain, side, Screen, Step};
 use crate::game::Game;
 use crate::online::Wish;
 use crate::servers::{Servers, MOST_ADDRESS};
+use canvas::Icon;
 use menu::{Answer, Id, Item, Kind, Page, Place};
 use wire::{MOST_CODE, MOST_NAME};
 
@@ -39,11 +40,12 @@ pub(super) fn page(game: &Game) -> Page {
     let mut items = vec![Item::heading("Official servers")];
     items.extend(rows.into_iter().filter(|row| row.is_official).map(|row| {
         let [track, car, time, drivers] = &row.cells;
-        let there = if row.players == 0 { String::from("empty") } else { format!("{} driving", row.players) };
-        Item { why_not: row.why_not, ..Item::button(LISTED + row.number as Id, track) }
+        let map = row.path.as_ref().and_then(|path| game.sketches.of(path)).cloned();
+        let marks = vec![(Icon::of_minute(row.minute), time.clone()), (Icon::Person, drivers.clone())];
+        let tile = Kind::Tile { map, about: car.clone(), marks };
+        Item { why_not: row.why_not, ..Item::new(LISTED + row.number as Id, track, tile) }
             .large()
-            .with_state(&format!("{car}, {time}, {there}"))
-            .with_help(&format!("{}. Everybody drives the {car}, and {drivers} places are taken.", row.name))
+            .with_help(&format!("{}. Everybody drives the {car}.", row.name))
     }));
     if items.len() == 1 {
         let why_not = servers.listing.remark().unwrap_or("No official server is running right now.");

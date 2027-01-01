@@ -23,6 +23,7 @@ pub struct Dash {
 }
 
 /// The line and where the cars are on it.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Map {
     pub line: Vec<Dash>,
     /// Across the line where a lap begins.

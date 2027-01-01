@@ -29,6 +29,15 @@ chmod 440 /etc/sudoers.d/trailbrake-server.new
 visudo -cqf /etc/sudoers.d/trailbrake-server.new
 mv /etc/sudoers.d/trailbrake-server.new /etc/sudoers.d/trailbrake-server
 (cd "$here" && install -m 644 "${units[@]}" /etc/systemd/system/)
+# What they log has players' names and internet addresses. So it is apart from all else here, and deleted after 14 days,
+# as the website's page on privacy says: one file for each day, and the system looks once a day which are older.
+# journalctl --namespace=trailbrake shows it.
+printf '[Journal]\nStorage=persistent\nMaxFileSec=1day\nSystemMaxUse=200M\n' > /etc/systemd/journald@trailbrake.conf
+echo 'e /var/log/journal/*.trailbrake - - - m:13d' > /etc/tmpfiles.d/trailbrake.conf
+for unit in trailbrake-server trailbrake-official@ trailbrake-list; do
+    install -d -m 755 "/etc/systemd/system/$unit.service.d"
+    printf '[Service]\nLogNamespace=trailbrake\n' > "/etc/systemd/system/$unit.service.d/log.conf"
+done
 systemctl daemon-reload
 systemctl enable trailbrake.target trailbrake-server trailbrake-list trailbrake-official@{falkenbruch,rabenkamm,moewenkai}
 echo "first-time: ready for tools/server/deploy"

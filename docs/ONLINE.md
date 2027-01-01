@@ -70,6 +70,7 @@ So it is a little more than the e-mail address, and the page on privacy has to l
 - **The same machine as the website,** as a user of its own, with limits for memory and processor, and behind the nginx that is there.
 - **The price of sharing:** whoever breaks into anything else on that machine as root could read the e-mail addresses, and a flood against one service can hit all of them. Nothing is kept there but what the table above says.
 - **The repository still names no server.** The game knows only the web address of the service. The rule in `AGENTS.md` and [M5-MULTIPLAYER.md](M5-MULTIPLAYER.md) that the owner's server is in no list has to change for the official ones.
+- **The servers' log** has players' names and internet addresses. `tools/server/first-time` keeps it apart from the machine's other logs, and has it deleted after 14 days, as the page on privacy says. `journalctl --namespace=trailbrake` shows it.
 - **Mail** goes out through a mail service, since mail that a new server sends by itself often ends in spam.
 
 ## Steps

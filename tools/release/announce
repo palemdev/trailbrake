@@ -28,6 +28,8 @@ def message(version):
     if len(sections) < 2:
         sys.exit(f"announce: {NEWS} has no section")
     title, _, text = sections[1].partition("\n")
+    if not title.strip() or not text.strip():
+        sys.exit(f"announce: the top section of {NEWS} has no text")
     # In angle brackets, Discord shows a link without a preview.
     made = f"## Trailbrake: {title.strip()}\n{text.strip()}\n\n**Get it:** <{PAGE}>\n-# Version: {version}. The itch app updates by itself."
     if len(made) > MOST:

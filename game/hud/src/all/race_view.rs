@@ -56,6 +56,8 @@ pub struct RaceView {
 pub const LAMPS: u32 = 5;
 
 const HEIGHT: f64 = 195.0;
+/// Of the panel with all that can be in it or below it. The lap times take 1 less, with the strip below them.
+pub(super) const FULL_HEIGHT: f64 = HEIGHT + POINTS + 8.0 + STRIP;
 /// How much more it is with points.
 const POINTS: f64 = 25.0;
 /// Heights of capitals.
@@ -76,10 +78,10 @@ pub(super) const LIGHTS_BOTTOM: f64 = MARGIN + LIGHTS_HEIGHT;
 const ASIDE: f64 = 430.0;
 const ARROW: f64 = 30.0;
 
-pub(super) fn draw(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapTimes>, has_arrows: bool, scale: f64) {
-    panel(canvas, view, times, scale);
+/// All but the panel with the place, which `panel` draws at `times`.
+pub(super) fn draw(canvas: &mut Canvas<'_>, view: &RaceView, has_arrows: bool, times: Grid, scale: f64) {
     if view.is_see_through {
-        see_through(canvas, height(view), scale);
+        see_through(canvas, height(view), times);
     }
     lights(canvas, view.lights, scale);
     if !has_arrows {
@@ -122,8 +124,8 @@ fn points((points, limit): (u32, u32)) -> (String, Colour) {
     (format!("{}/{}", points.min(999), limit.min(999)), if points.saturating_mul(2) >= limit { AMBER } else { INK })
 }
 
-fn panel(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapTimes>, scale: f64) {
-    let grid = Grid { x: scale * MARGIN, y: scale * MARGIN, scale };
+pub(super) fn panel(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapTimes>, grid: Grid) {
+    let scale = grid.scale;
     canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, height(view)), scale * CORNER, PANEL);
     let (left, right) = (grid.across(PAD), grid.across(laps::WIDTH - PAD));
     canvas.text(left, grid.down(33.0), Align::Left, scale * LABEL, "PLACE", QUIET);
@@ -155,8 +157,9 @@ fn panel(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapTimes>, sca
 }
 
 /// Below the panel, in the place of the strip for a lap that is done.
-fn see_through(canvas: &mut Canvas<'_>, below: f64, scale: f64) {
-    let grid = Grid { x: scale * MARGIN, y: scale * (MARGIN + below + 8.0), scale };
+fn see_through(canvas: &mut Canvas<'_>, below: f64, times: Grid) {
+    let scale = times.scale;
+    let grid = Grid { y: times.y - scale * MARGIN + scale * (MARGIN + below + 8.0), ..times };
     canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, STRIP), scale * CORNER, PANEL);
     canvas.text_across(grid.across(PAD), grid.down(0.5 * STRIP), Align::Left, scale * SAYS, "Others can't touch you", INK);
 }
@@ -185,8 +188,13 @@ fn lights(canvas: &mut Canvas<'_>, lights: Lights, scale: f64) {
 
 /// A panel at the top between the laps and the map, and how wide it is. `scale` is above 0.
 pub(super) fn between(canvas: &mut Canvas<'_>, height: f64, scale: f64) -> (Grid, f64) {
+    between_for(canvas, height, scale, 0.0)
+}
+
+/// One that gets as wide as `wanted`, in units of the design, if there is room.
+pub(super) fn between_for(canvas: &mut Canvas<'_>, height: f64, scale: f64, wanted: f64) -> (Grid, f64) {
     let beside = laps::WIDTH.max(map::WIDTH) + MARGIN + 8.0;
-    let width = clamp(canvas.window().w / scale - 2.0 * beside, race::WIDTH, WIDEST);
+    let width = clamp(canvas.window().w / scale - 2.0 * beside, race::WIDTH, WIDEST.max(wanted));
     let grid = Grid { x: 0.5 * (canvas.window().w - scale * width), y: scale * MARGIN, scale };
     canvas.panel(grid.area(0.0, 0.0, width, height), scale * CORNER, PANEL);
     (grid, width)

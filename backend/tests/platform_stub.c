@@ -74,7 +74,7 @@ void tb_gfx_window_changed(void) {
 
 int32_t tb_gfx_graphics_set(uint32_t quality, uint32_t scale) {
     check_owner();
-    return quality <= TB_QUALITY_HIGH && scale <= 100 ? TB_OK : TB_ERR_ARGUMENT;
+    return quality <= TB_QUALITY_PHOTO && scale <= 100 ? TB_OK : TB_ERR_ARGUMENT;
 }
 
 int32_t tb_gfx_mesh_create(const TbVertex *vertices, size_t vertex_count, const uint32_t *indices, size_t index_count) {

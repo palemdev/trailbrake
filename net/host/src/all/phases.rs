@@ -3,10 +3,14 @@
 //! | Phase | Becomes |
 //! |---|---|
 //! | Empty | Practice, with the first player |
-//! | Practice | Countdown, once enough are present and either the time is up or all of them are ready |
+//! | Practice | Qualifying, or the countdown if the server has none, once enough are present and either the time is up or all of them are ready |
+//! | Qualifying | Countdown, once all are ready, or the time is up and every lap that had begun by then is over, but at most 3 minutes later. Practice, if too few are left. |
 //! | Countdown, 10 s | Race. Practice, if too few are left. |
-//! | Race | Results, once it is over for all, 60 s after the first has finished, or at the latest after 5 minutes for each lap |
+//! | Race | Results, once it is over for all and nobody on the way can still beat a player with a penalty. That is about 60 s after the first has finished, or up to a minute more while such a place is open, and at the latest after 5 minutes for each lap |
 //! | Results, 30 s | Practice |
+//!
+//! In qualifying and the countdown after it, those who have lost the connection within the last minute still count, and the
+//! race waits for them if it needs them. So a short gap costs nobody their lap.
 //!
 //! Enough are two, or one if the computer's drivers fill the grid. Those have places from the start of a race to the end
 //! of its results. Their cars leave the road with the race. A player who comes in between and finds no free place gets
@@ -15,12 +19,12 @@
 //! Without anybody who is present or away, a race and its results end at once. Without anybody at all, each phase
 //! becomes Empty, for those who broadcast don't count. These times count in ticks, and those of a silent connection by the clock.
 
-use race::Order;
+use race::{Order, What};
 use racecraft::field_of;
 use tb_types::{ControlInput, DT};
-use wire::{hands_off, Fate, Phase, Ruling, Stage, Wish};
+use wire::{hands_off, Contact, Fate, Phase, Ruling, Stage, Wish};
 
-use super::player::Player;
+use super::player::{KeptLap, Player};
 use super::running::{Plan, Running};
 use super::{Host, Leaving, Note};
 
@@ -29,22 +33,30 @@ const COUNTDOWN: u64 = 10_000;
 const RESULTS: u64 = 30_000;
 const MOST_FOR_A_LAP: u64 = 300_000;
 const MINUTE: u64 = 60_000;
+/// For the laps that have begun when the time of qualifying is up.
+const LAST_LAPS: u64 = 180_000;
 /// In microseconds: without a packet for so long, a connection counts as gone, and a place in a race is given up.
 pub(super) const SILENCE: u64 = 5_000_000;
 const PATIENCE: u64 = 60_000_000;
+/// So many who have lost the connection.
+const MOST_KEPT: usize = 2 * wire::MOST_PLAYERS;
 
 impl Host {
     pub(super) fn enter(&mut self, phase: Phase) {
         self.phase = phase;
         self.since = self.tick;
         self.signs_at = self.now;
+        self.told_from = self.board.version() + 1;
+        if phase != Phase::Countdown {
+            self.kept.clear();
+        }
         self.notes.push(Note::Phase(phase));
         if matches!(phase, Phase::Practice | Phase::Empty) {
             for player in &mut self.players {
                 player.take_if(|player| player.is_computer);
             }
         }
-        if phase != Phase::Practice {
+        if !matches!(phase, Phase::Practice | Phase::Qualifying) {
             return;
         }
         // Everybody begins afresh, those who watched too.
@@ -65,10 +77,25 @@ impl Host {
         }
     }
 
-    /// The tick at which this phase ends by itself.
+    pub(super) fn has_qualifying(&self) -> bool {
+        self.settings.practice_minutes > 0 && self.settings.qualifying_minutes > 0
+    }
+
+    /// The last tick in which a lap may begin that counts for the grid.
+    pub(super) fn last_begin(&self) -> u64 {
+        match self.phase {
+            Phase::Qualifying => self.ends().unwrap_or(u64::MAX),
+            // The times of qualifying are fixed.
+            Phase::Countdown if self.has_qualifying() => 0,
+            _ => u64::MAX,
+        }
+    }
+
+    /// The tick at which this phase ends by itself. Qualifying waits for the last laps then.
     pub(super) fn ends(&self) -> Option<u64> {
         let time = match self.phase {
             Phase::Practice if self.settings.practice_minutes > 0 => self.settings.practice_minutes as u64 * MINUTE,
+            Phase::Qualifying => self.settings.qualifying_minutes as u64 * MINUTE,
             Phase::Countdown => COUNTDOWN,
             Phase::Results => RESULTS,
             _ => return None,
@@ -90,30 +117,57 @@ impl Host {
         if self.opponents().is_some() { 1 } else { 2 }
     }
 
+    pub(super) fn has_grid(&self) -> bool {
+        self.phase == Phase::Qualifying || (self.phase == Phase::Countdown && self.has_qualifying())
+    }
+
+    /// So many have lost the connection only just now and may come back, or are back and haven't sent an input yet.
+    fn missing(&self) -> usize {
+        if !self.has_grid() {
+            return 0;
+        }
+        let returning = self.people().filter(|player| player.stage == Stage::Accepted && player.came_with != 0).count();
+        self.kept.iter().filter(|kept| self.now - kept.lost_at < PATIENCE).count() + returning
+    }
+
     pub(super) fn change_phase(&mut self) {
-        if self.player_count() == 0 {
+        let missing = self.missing();
+        if self.player_count() + missing == 0 {
             return self.enter(Phase::Empty);
         }
         let (present, away) = (self.count(Stage::Present), self.count(Stage::Away));
         let is_up = self.ends().is_some_and(|ends| self.tick >= ends);
+        let are_ready = self.people().all(|player| player.is_ready || player.stage != Stage::Present);
         match self.phase {
             Phase::Empty => {}
             Phase::Practice => {
-                let are_ready = self.people().all(|player| player.is_ready || player.stage != Stage::Present);
                 if self.settings.practice_minutes > 0 && present >= self.enough() && (is_up || are_ready) {
+                    self.enter(if self.has_qualifying() { Phase::Qualifying } else { Phase::Countdown });
+                }
+            }
+            Phase::Qualifying => {
+                let ends = self.last_begin();
+                let is_waiting = |player: &Player| !player.is_ready && player.is_on_a_lap_of(ends);
+                let is_over = is_up && (self.tick >= ends + LAST_LAPS || !self.people().any(is_waiting));
+                if present + missing < self.enough() {
+                    self.enter(Phase::Practice);
+                } else if (are_ready && present >= self.enough()) || is_over {
                     self.enter(Phase::Countdown);
                 }
             }
             Phase::Countdown => {
-                if present < self.enough() {
+                if present + missing < self.enough() {
                     self.enter(Phase::Practice);
-                } else if is_up {
+                } else if is_up && present >= self.enough() {
                     self.begin_race();
                 }
             }
             Phase::Race => {
                 let Some(running) = &self.running else { return self.enter(Phase::Practice) };
-                let is_over = running.field().are_results_open() || self.tick - self.since >= running.race().laps() as u64 * MOST_FOR_A_LAP;
+                let field = running.field();
+                let is_open = |place: usize| self.players[place].as_ref().is_some_and(|player| !player.is_computer) && field.can_be_passed(place);
+                let is_certain = !(0..self.players.len()).any(is_open);
+                let is_over = (field.are_results_open() && is_certain) || self.tick - self.since >= running.race().laps() as u64 * MOST_FOR_A_LAP;
                 if present + away == 0 {
                     self.enter(Phase::Practice);
                 } else if is_over {
@@ -172,7 +226,7 @@ impl Host {
         let car = |place: usize| (is_in(place) && shares[place].is_none()).then(|| self.cars[place].clone());
         let cars: Vec<_> = (0..self.players.len()).map(car).collect();
         let settings = &self.settings;
-        let plan = Plan { grid: &grid, laps: settings.race_laps, seed, has_contact: settings.has_contact, has_rules: settings.has_rules };
+        let plan = Plan { grid: &grid, laps: settings.race_laps, seed, has_contact: settings.has_contact, level: settings.level };
         let circuit = &self.world.circuit;
         let running = match circuit {
             Some(circuit) if shares.iter().any(|share| share.is_some()) => Running::mixed(circuit, &cars, &shares, &plan),
@@ -266,17 +320,48 @@ impl Host {
             }
             let runner = &running.field().runners()[place];
             let fate = match runner.fate() {
-                race::Fate::Out | race::Fate::Empty | race::Fate::Disqualified { .. } => Fate::Out,
+                race::Fate::Out | race::Fate::Empty => Fate::Out,
+                race::Fate::Disqualified { .. } => Fate::Disqualified,
                 race::Fate::Finished(finish) => Fate::Finished { ticks: finish.ticks, laps: finish.laps },
                 _ => Fate::Racing,
             };
+            let has_black_flag = fate == Fate::Disqualified && player.fate != fate;
             player.fate = fate;
+            player.penalty = runner.penalty();
+            if let Some(points) = running.field().points() {
+                player.points = points.of(place);
+                if let Some(charge) = points.last(place).filter(|charge| (charge.number, charge.points) != player.charged) {
+                    player.charged = (charge.number, charge.points);
+                    let other = if let What::Contact { other, .. } = charge.what { Some(other) } else { None };
+                    if let Some(other) = other {
+                        let tick = go_at + charge.time;
+                        player.contact = Some(Contact { tick, other: other as u8, points: charge.points.min(255) as u8 });
+                    }
+                    if !player.is_computer {
+                        self.notes.push(Note::Points {
+                            name: player.name.clone(),
+                            charge: *charge,
+                            other: other.map(|other| running.names[other].clone()),
+                            metres: runner.progress().metres(),
+                            lap: self.world.track.info().length,
+                            total: player.points,
+                            limit: points.limit(),
+                        });
+                    }
+                }
+            }
+            if has_black_flag {
+                self.notes.push(Note::BlackFlag { name: player.name.clone(), points: player.points });
+            }
             player.is_apart = running.field().is_see_through(place);
             if let Some(account) = running.field().stewards().and_then(|stewards| stewards.account(place)) {
                 if account.at != player.judged_at {
                     player.judged_at = account.at;
-                    if let Some(seconds) = account.ruled {
-                        player.ruling = Some(Ruling { tick: self.tick, gained: (seconds / DT).round() as u32 });
+                    // The race is over for whoever has the black flag, and nothing costs them seconds any more.
+                    if let Some(seconds) = account.ruled.filter(|_| fate != Fate::Disqualified) {
+                        // In the tenths that the penalty goes by, or else the game could work out another one.
+                        let gained = ((seconds * 10.0).round() * 0.1 / DT).round() as u32;
+                        player.ruling = Some(Ruling { tick: self.tick, gained });
                     }
                     if is_worth_a_note(account, player.is_computer) {
                         let lap = self.world.track.info().length;
@@ -316,7 +401,15 @@ impl Host {
                 _ => (runner.progress().laps(), None),
             };
             // Who has left after all counts too.
-            self.notes.push(Note::Result { position: i + 1, name: running.names[place].clone(), laps, ticks });
+            self.notes.push(Note::Result {
+                position: i + 1,
+                name: running.names[place].clone(),
+                laps,
+                ticks,
+                penalty: runner.penalty(),
+                points: running.field().points().map_or(0, |points| points.of(place)),
+                is_disqualified: matches!(runner.fate(), race::Fate::Disqualified { .. }),
+            });
             let Some(player) = self.players[place].as_mut().filter(|player| player.is_racing) else { continue };
             // Nobody drives the computer's cars any more.
             player.has_car = runner.is_on_road() && !player.is_computer;
@@ -353,14 +446,29 @@ impl Host {
                 }
             }
         }
-        if self.phase != Phase::Empty && self.player_count() == 0 {
+        if self.phase != Phase::Empty && self.player_count() + self.missing() == 0 {
             self.enter(Phase::Empty);
         }
     }
 
-    /// The place is free. A car of a race is out.
+    /// The place is free. A car of a race is out. Who has only lost the connection still has their lap of qualifying.
     pub(super) fn remove(&mut self, place: usize, why: Leaving) {
         if let Some(player) = self.players[place].take() {
+            let has_been_here = player.stage == Stage::Present || player.came_with != 0;
+            if self.has_grid() && why == Leaving::Silent && has_been_here {
+                if self.kept.len() == MOST_KEPT {
+                    // Rather one who has no lap to lose.
+                    let i = self.kept.iter().position(|kept| kept.best.is_none()).unwrap_or(0);
+                    self.kept.remove(i);
+                }
+                self.kept.push(KeptLap {
+                    connections: [player.connection, player.came_with],
+                    lost_at: self.now,
+                    setup: player.setup,
+                    best: player.best,
+                    sectors: player.best_sectors,
+                });
+            }
             self.notes.push(Note::Left { place, name: player.name, why });
         }
     }

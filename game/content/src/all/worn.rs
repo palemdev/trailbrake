@@ -7,7 +7,7 @@ use sim::Car;
 use std::thread;
 use std::time::{Duration, Instant};
 use store::Store;
-use tb_types::CarInfo;
+use tb_types::{CarInfo, Weather};
 
 /// How long the first drive waits for the setup of the last game. The note that names it has been read while the track was
 /// loading, and its file is a small one.
@@ -22,21 +22,21 @@ pub struct Worn {
 }
 
 impl Worn {
-    /// The setups give only what makes a car, so an error would be a bug, and the car stays as it is.
-    pub fn of(dressed: &Dressed) -> Result<Worn, String> {
-        let car = car_file::parse_car(&dressed.text).map_err(|error| format!("the setup makes no car: {error}"))?;
-        let info = sim::info(&car);
+    /// On the tyres for this weather. The setups give only what makes a car, so an error would be a bug, and the car stays as it is.
+    pub fn of(dressed: &Dressed, weather: Weather) -> Result<Worn, String> {
+        let car = car_file::parse_car(&dressed.text).map_err(|error| format!("the setup makes no car: {error}"))?.for_weather(weather);
+        let info = sim::info_in(&car, weather);
         Ok(Worn { car, file: CarFile::new(&dressed.text), info })
     }
 }
 
 /// The car that the first drive begins with: `own` with the setup of the last game, if it had one. What comes too late, the
 /// car gets on the start screen.
-pub fn first(own: Worn, setups: &mut Setups, store: &Store) -> Worn {
+pub fn first(own: Worn, weather: Weather, setups: &mut Setups, store: &Store) -> Worn {
     let began = Instant::now();
     loop {
         if let Some(dressed) = setups.pass(store, true) {
-            return match Worn::of(&dressed) {
+            return match Worn::of(&dressed, weather) {
                 Ok(worn) => worn,
                 Err(message) => {
                     complain(&message);

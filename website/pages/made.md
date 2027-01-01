@@ -15,7 +15,7 @@ The first line went into the repository on 23 December 2026. [The code, the plan
 - **Test drives by a program.** It drives the same laps and manoeuvres after a change, and compares the numbers with those from before.
 - **Pictures.** The game draws the same places again and again, and any difference is shown.
 - **Proofs, for parts of the code.** The game is written in Rattle, a language in which one can prove that code keeps to its description. We don't promise that a download is proved, and the one for Windows is built without proofs.
-- **You.** No program can say whether a car feels right. That's why this is an early version, and why there is a [Discord]({discord}).
+- **You.** No program can say whether a car feels right. That's why this is a beta, and why there is a [Discord]({discord}).
 
 ## Look inside
 

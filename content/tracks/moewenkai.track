@@ -1309,6 +1309,35 @@ columns = from, to, side, kind, width
 1770.1, 3492.4, -1, 0, 3  # Promenade
 0, 653.7, -1, 0, 3  # Promenade
 
+[bumps]
+# Of the asphalt, which the wheels feel: 0 is as smooth as glass, and 1 a very good public road.
+pattern = 3
+columns = distance, strength
+20, 0.25  # Zollhaus
+95, 0.75  # Zollhaus
+165, 0.75  # Zollhaus
+272.3, 0.45  # Zollhaus
+583, 0.45  # Burgberg
+663, 0.3  # Burgberg
+801.3, 0.3  # Burgberg
+856.3, 0.7  # Rosentor
+1087.8, 0.7  # Domplatz
+1162.8, 0.85  # Lange Gasse
+1320.1, 0.85  # Lange Gasse
+1355.1, 1  # Lange Gasse
+1450.1, 1  # Kornmarkt
+1568.9, 0.85  # Kornmarkt
+1583.9, 0.85  # Kornmarkt
+1683.9, 0.6  # Apotheke
+1878.5, 0.6  # Werfttor
+1978.5, 0.5  # Werfttor
+2466, 0.5  # Fischmarkt
+2531, 0.7  # Slip
+2583.6, 0.7  # Slip
+2653.6, 0.4  # Leuchtturm
+2738.8, 0.4  # Leuchtturm
+2858.8, 0.25  # Promenade
+
 [walls]
 # The rows of a side follow each other without a gap, and one goes over smoothly into the next. Where a wall comes
 # closer or goes away, their offsets differ by up to 0.4 m.
@@ -1741,3 +1770,20 @@ columns = from, to, side, offset, depth, height
 [trees]
 # The density is in trees for each square metre.
 columns = from, to, side, offset, depth, density
+
+[water]
+# Pools, which are there only when it is wet: each one's middle, in m along the lap and to the left of the centreline, its
+# length and width in m, and its depth in mm when it rains.
+columns = at, offset, length, width, depth
+117.6, -4, 24, 2.5, 2.5
+258.3, 0, 16, 3, 2
+838.3, -1, 16, 3, 2
+1136.8, -1, 18, 3, 2.5
+1306.1, 0.5, 14, 2.5, 1.2
+1553.9, 0, 14, 3, 1.5
+1903.5, 1.5, 16, 3, 2
+2121.5, -4, 24, 2.5, 2.5
+2300.2, -1, 16, 3, 2
+2401.1, -3.5, 14, 2.5, 2
+2491, 1.8, 14, 2.5, 2
+2602.6, -0.5, 12, 2.5, 1.2

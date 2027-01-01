@@ -26,12 +26,14 @@ class Circuit:
         self.sectors = layout.sectors(at)
         self.profile = Blend(self._profile(), self.length)
         self.kerbs = self._kerbs()
+        self.bumps = [(s % self.length, strength) for s, strength in layout.bumps(at)]
         self.ground = [(a % self.length, b % self.length, side, layers) for a, b, side, layers in layout.ground(at)]
         self.wall_lines = {side: Offsets(rows, self.length) for side, rows in layout.walls(at).items()}
         self.noses = [(*self._nose(self.line.corner(number), side), side, offset) for number, side, offset in layout.NOSES]
         self.walls = self._walls()
         self.stands = [(a % self.length, b % self.length, *rest) for a, b, *rest in layout.stands(at)]
         self.trees = [(a % self.length, b % self.length, *rest) for a, b, *rest in layout.trees(at)]
+        self.pools = [(s % self.length, *rest) for s, *rest in layout.pools(at)]
         count = round(self.length / self.targets.spacing)
         self.stations = [i * self.length / count for i in range(count)]
         self._rooms = None

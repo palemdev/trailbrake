@@ -212,7 +212,10 @@ fn hillsides_are_drawn_as_they_are() {
 fn pieces_are_sound() {
     let track = oval();
     let scene = read_scene(super::scene::FULL, track.info().length).unwrap();
-    let pieces = super::pieces(&track, &scene);
+    let mut told = vec![0.0];
+    let pieces = super::pieces_told(&track, &scene, true, |share| told.push(share));
+    // The line of the loading screen goes by it.
+    assert!(told.windows(2).all(|pair| pair[1] >= pair[0]) && told.len() > 10 && told[told.len() - 1] == 1.0);
     for flags in [0, Draw::LEAVES, Draw::GLASS] {
         assert!(pieces.iter().any(|piece| piece.flags == flags));
     }
@@ -231,6 +234,16 @@ fn pieces_are_sound() {
         for &index in &shape.indices {
             assert!((index as usize) < shape.vertices.len());
         }
+        // As steep as its steepest triangle, but for the rounding of its corners.
+        let mut level: f64 = 1.0;
+        for corners in shape.indices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| shape.vertices[corners[i] as usize].position.map(f64::from)).map(|[x, y, z]| vec3(x, y, z));
+            let across = (b - a).cross(c - a);
+            if across.length() > 0.01 {
+                level = level.min(across.z.abs() / across.length());
+            }
+        }
+        assert!(piece.level >= 0.0 && piece.level <= level + 0.01);
         // Each triangle turns the way that its normals point. Only the grass in the middle of a bend, where all
         // cross-sections meet, folds over by up to 0.3 m.
         for corners in shape.indices.chunks(3) {
@@ -254,6 +267,74 @@ fn pieces_are_sound() {
     }
     assert!(mixed > 1000);
     assert!(pieces.len() < 400 && triangles < 170_000 && vertices < 400_000);
+}
+
+/// Kits replace some of it, and the rest has to stay. So a value that takes along something else leaves a gap.
+#[test]
+fn each_part_is_what_its_name_says() {
+    let track = oval();
+    let scene = read_scene(super::scene::FULL, track.info().length).unwrap();
+    let pieces = super::pieces(&track, &scene);
+    let mut found = 0;
+    for piece in &pieces {
+        assert!(piece.runs.last().map(|run| run.0) == Some(piece.shape.indices.len()) && piece.parts().count() * 3 == piece.shape.indices.len());
+        for (corners, part) in piece.shape.indices.chunks_exact(3).zip(piece.parts()) {
+            found |= part;
+            let is = |material: Material| piece.shape.vertices[corners[0] as usize].surface & 255 == material as u32;
+            assert!(!is(Material::Net) || part == Part::FENCES || part == 0);
+            assert!(match part {
+                0 | Part::STANDS | Part::SHADE => true,
+                Part::PEOPLE => piece.flags == Draw::LEAVES,
+                Part::TYRES => is(Material::Rubber),
+                Part::BARRIERS | Part::FENCES | Part::CHAPEL => !is(Material::Rubber) && !is(Material::Leaves),
+                Part::LAMPS => is(Material::Steel) || is(Material::Lantern),
+                Part::CONTAINERS => !is(Material::Concrete),
+                Part::VINES => is(Material::Leaves) || is(Material::Plain) || is(Material::Dirt),
+                // Walls and roofs stay, and so does the lawn. A box of a shop's or a window's wood is no wall.
+                _ => !is(Material::Grass) && !is(Material::Leaves),
+            });
+        }
+        for old in &piece.old {
+            assert!((old.out.length() - 1.0).abs() < 1e-6 && old.size.iter().all(|&long| long >= 0.0 && long < 200.0), "{old:?}");
+            assert!(old.part == 0 || piece.has(old.part));
+        }
+        // A kit would put two things into each other.
+        let mut feet: Vec<_> = piece.old.iter().map(|old| (old.kind, [old.foot.x, old.foot.y, old.foot.z].map(|at| (at * 1000.0).round() as i64))).collect();
+        let all_feet = feet.len();
+        feet.sort_unstable();
+        feet.dedup();
+        assert!(feet.len() == all_feet, "{} things are named twice", all_feet - feet.len());
+    }
+    let all = Part::PEOPLE | Part::BARRIERS | Part::STANDS | Part::TYRES | Part::FENCES | Part::SHADE;
+    assert!(found & all == all, "{found}");
+    // One drives by the braking boards, and starts from the boxes.
+    let mut kept = Vec::new();
+    furniture::boards(&track.parts(), &speed::Pace::new(&track.parts().lay.line), &mut kept);
+    assert!(!kept.is_empty() && kept.iter().all(|piece| !piece.has(u16::MAX)));
+}
+
+/// What a kit doesn't replace is there once with kits and once without, to the last triangle.
+#[test]
+fn what_is_left_out_leaves_the_rest() {
+    let track = oval();
+    let scene = read_scene(super::scene::FULL, track.info().length).unwrap();
+    let before = super::pieces(&track, &scene);
+    let count = |pieces: &[Piece], which: &dyn Fn(&Piece) -> bool| pieces.iter().filter(|piece| which(piece)).map(|piece| piece.shape.indices.len() / 3).sum::<usize>();
+    // What is only there for photographs goes where none lie on walls, and stays where they do.
+    let is = |piece: &Piece, when: &[When]| when.contains(&piece.when);
+    let own = |piece: &Piece| is(piece, &[When::Always, When::Old]);
+    let (plain, photo, dark) = (count(&before, &own), count(&before, &|piece| is(piece, &[When::New])), count(&before, &|piece| is(piece, &[When::Dark])));
+    assert!(plain > 0 && photo > 0 && dark > 0);
+    for left_out in [0, Part::TYRES, Part::ALL, Part::ALL | Part::PLAIN] {
+        let mut pieces = before.clone();
+        leave_out(&mut pieces, left_out);
+        let gone = before.iter().flat_map(|piece| piece.parts()).filter(|part| part & left_out != 0).count();
+        let more = if left_out & Part::PLAIN != 0 { photo } else { 0 };
+        assert!((gone > 0) == (left_out > 0) && count(&pieces, &own) == plain);
+        assert!(count(&pieces, &|piece| is(piece, &[When::Always, When::New])) + gone == plain + more);
+        // Lamps glow in the dark, whoever made them.
+        assert!(count(&pieces, &|piece| is(piece, &[When::Dark])) == if left_out & Part::LAMPS != 0 { dark } else { 0 });
+    }
 }
 
 /// Its normals could all be wrong together with the order of its corners, so ask the track where it is.
@@ -318,4 +399,35 @@ fn the_grid_is_painted_where_cars_stand() {
         }
         assert!(boxes == [12, 12]);
     }
+}
+
+/// On the way that the scene says, and nowhere else.
+#[test]
+fn the_rubber_lies_where_cars_drive() {
+    let track = oval();
+    let length = track.info().length;
+    let count = 300;
+    let offset_at = |distance: f64| 2.0 * (2.0 * std::f64::consts::PI * (distance / length + 0.2)).sin();
+    let scene = Scene::default().with_groove((0..count).map(|i| offset_at(length * i as f64 / count as f64)).collect());
+    let (mut on, mut off) = (0, 0);
+    for piece in pieces(&track, &scene) {
+        for vertex in &piece.shape.vertices {
+            if vertex.surface >> 16 & 255 != Material::Rubber as u32 || vertex.surface & 255 != Material::Asphalt as u32 {
+                continue;
+            }
+            let [x, y, z] = vertex.position;
+            let place = track.place(piece.origin + vec3(x as f64, y as f64, z as f64), &mut Segment::UNKNOWN.clone()).unwrap();
+            let away = (place.offset - offset_at(place.distance)).abs();
+            let share = vertex.surface >> 24;
+            // It is at least half as dark on the line as where cars brake, and there is none 3 m beside it.
+            if away < 0.5 {
+                assert!(share >= 120);
+                on += 1;
+            } else if away > 3.1 {
+                assert!(share == 0);
+                off += 1;
+            }
+        }
+    }
+    assert!(on > 200 && off > 200);
 }

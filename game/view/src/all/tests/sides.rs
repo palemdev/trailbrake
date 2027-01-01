@@ -150,7 +150,7 @@ fn nothing_that_shows_is_left_out() {
         let (angle, distance) = (2.399963 * i as f64, 3.0 + 0.13 * i as f64);
         let radius = distance * [0.00045, 0.004, 0.03][i % 3];
         let origin = vec3(distance * angle.cos(), distance * angle.sin(), 1.0 + 0.1 * distance * (0.7 * i as f64).sin());
-        scenery.push(Placed { mesh: Mesh(1000 + i as i32), origin, radius, casts: false, flags: 0 });
+        scenery.push(Placed { mesh: Mesh(1000 + i as i32), origin, radius, level: 0.0, casts: false, flags: 0, when: When::Always });
     }
     let balls = scenery[from..].to_vec();
     viewer.set_scenery(scenery);
@@ -203,13 +203,13 @@ fn what_is_near_is_not_cut_off() {
 #[test]
 fn a_tree_across_a_frame_has_one_shape() {
     let mut viewer = on_scenery();
-    let kinds = vec![Kind { meshes: [Some(Mesh(60)), Some(Mesh(61)), Some(Mesh(62))], height: 12.0, reach: 6.0 }];
+    let kinds = vec![Kind { meshes: [Some(Mesh(60)), Some(Mesh(61)), Some(Mesh(62))], height: 12.0, reach: 6.0, least: 0.0, ends: false }];
     let tree = |i: usize| {
         let (angle, distance) = (2.399963 * i as f64, 12.0 + 0.4 * i as f64);
         let foot = vec3(distance * angle.cos(), distance * angle.sin(), 0.0);
-        Tree { kind: 0, foot, turn: 0.0, size: 1.0, tint: [1.0; 3] }
+        Tree { kind: 0, foot, turn: 0.0, size: 1.0, tint: [1.0; 3], front: None }
     };
-    viewer.set_woods(Woods { kinds, trees: (0..900).map(tree).collect() });
+    viewer.set_woods(Woods { kinds, trees: (0..900).map(tree).collect(), photo: Default::default(), has_kits: false });
     let picture = inside(&mut viewer, Some(DESK));
     let lists = lists(&picture);
     let shapes = |list: &[Draw], place: Vec3| -> Vec<(i32, f32)> {

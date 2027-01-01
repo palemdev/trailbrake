@@ -53,12 +53,18 @@ pub struct Contest {
     pub(super) is_handed_over: Vec<bool>,
     /// Which drivers of the computer have to leave.
     is_sent_home: Vec<bool>,
+    /// No driver takes the cars of people home.
+    pub(super) keeps_people: bool,
     pub(super) sights: Sights,
     orders: Vec<Order>,
     /// What each car is up to, as far as the others know.
     pub(super) futures: Vec<Future>,
-    /// The greatest speeds of the best driver on the line, for guesses.
+    /// The greatest speeds of the best driver on the line, for guesses, and their planned lap speeds/accelerations
+    /// for estimating another driver's true cornering pace.
     caps: Vec<f64>,
+    lap_pace: Vec<(f64, f64)>,
+    /// Observed cornering pace of each car compared with the full-pace lap (1.0 = full pace), used for guesses.
+    pub(super) paces: Vec<f64>,
     // Made anew in each tick.
     pub(super) seen: Vec<Option<Sight>>,
     /// Whose futures are their own, and no guesses.
@@ -93,15 +99,20 @@ impl Contest {
         };
         let standing = |runner: &race::Runner| Future::standing(0, runner.place().map_or(0.0, |at| at.offset));
         let people = (0..seats.len()).filter(|&seat| matches!(seats[seat], Seat::Person(_))).collect();
+        let full_lap = circuit.plan(&circuit.limits, 1.0);
+        let lap_pace = full_lap.marks.iter().map(|mark| (mark.speed, mark.acceleration)).collect();
         Ok(Contest {
             pilots: seats.iter().map(pilot).collect(),
             people,
             is_handed_over: vec![false; seats.len()],
             is_sent_home: vec![false; seats.len()],
+            keeps_people: false,
             sights: Sights::new(&field, circuit.track(), circuit.form.hardest),
             orders: vec![Order::NONE; seats.len()],
             futures: field.runners().iter().map(standing).collect(),
             caps: circuit.caps(1.0).swap_remove(0),
+            lap_pace,
+            paces: vec![1.0; seats.len()],
             seen: vec![None; seats.len()],
             says_it: vec![false; seats.len()],
             desk: Desk::new(circuit),
@@ -114,6 +125,11 @@ impl Contest {
     /// The same race, in which cars drive through each other and give no tow. Its drivers still keep clear of others.
     pub fn without_contact(self) -> Contest {
         Contest { race: self.race.without_contact(), ..self }
+    }
+
+    /// The same race, in which people have their cars to the end, also once the results are open. For a server.
+    pub fn keeping_people(self) -> Contest {
+        Contest { keeps_people: true, ..self }
     }
 
     /// The same race with a judge, as `race::Race::with_reference` says. Only before the first tick.
@@ -139,7 +155,7 @@ impl Contest {
         let sights = Sights::new(&field, self.circuit.track(), self.circuit.form.hardest);
         // Nobody has decided anything yet, and a car that is taken to stand would make the others brake.
         let guess = |seat: usize| match sights.of(seat) {
-            Some(sight) => Future::guess(field.tick(), &self.circuit, &self.caps, &sight),
+            Some(sight) => Future::guess(field.tick(), &self.circuit, &self.caps, 1.0, &sight),
             None => Future::standing(field.tick(), 0.0),
         };
         let futures = (0..self.futures.len()).map(guess).collect();
@@ -176,7 +192,7 @@ impl Contest {
     }
 
     /// One tick, with an order from each person. Without one, their hands are off. Once the results are open, a driver
-    /// takes the cars of those who have finished.
+    /// takes the cars of those who have finished, unless `keeping_people` says otherwise.
     pub fn step(&mut self, people: &[Order]) {
         self.see();
         for seat in 0..self.pilots.len() {
@@ -201,28 +217,54 @@ impl Contest {
     /// What all know of each other in this tick.
     pub(super) fn see(&mut self) {
         let tick = self.field.tick();
+        for seat in 0..self.field.runners().len() {
+            // With the rules on, all drive through a car that has a reason. Once its reason is over, it may be solid
+            // again at any time, so they look out for it; what it is up to is still updated below.
+            self.seen[seat] = if self.field.has_reason(seat) { None } else { self.sights.of(seat) };
+        }
         for (seat, runner) in self.field.runners().iter().enumerate() {
-            self.seen[seat] = self.sights.of(seat);
+            let sight = self.sights.of(seat);
             // A person says nothing, only the driver who takes their car home. Nor does it count who slides.
             let is_driver = self.is_handed_over[seat] || !self.people.contains(&seat);
-            let slides = self.seen[seat].is_some_and(|sight| sight.slides);
+            let slides = sight.is_some_and(|sight| sight.slides);
             self.says_it[seat] = is_driver && runner.is_on_road() && !slides;
-            if let (false, Some(sight)) = (self.says_it[seat], &self.seen[seat]) {
-                if tick % THINKS == 0 {
-                    self.futures[seat] = Future::guess(tick, &self.circuit, &self.caps, sight);
+            if let (false, Some(sight)) = (self.says_it[seat], sight) {
+                let age = tick.saturating_sub(self.futures[seat].tick) as f64 * tb_types::DT;
+                let sudden_brake = sight.slows > 5.0
+                    && self.futures[seat].at(age).2 - self.futures[seat].at(age + 0.6).2 < 2.0;
+                if tick % THINKS == 0 || sudden_brake {
+                    // Estimate a person's true cornering pace against the full-pace lap's steady mid-corner speeds
+                    // (never against braking-only `caps`, which are far above actual exit speeds).
+                    let (lap_speed, lap_acc) = self.lap_pace[self.circuit.station(sight.distance)];
+                    let blocked = self.seen.iter().enumerate().any(|(other, its)| {
+                        other != seat
+                            && its.is_some_and(|its| {
+                                let gap = self.circuit.between(sight.distance, its.distance);
+                                gap > 0.0 && gap < 22.0
+                            })
+                    });
+                    if tick % THINKS == 0
+                        && self.circuit.bend_at(sight.distance) > 0.008
+                        && sight.speed > 8.0
+                        && !sight.slides
+                        && sight.slows < 1.5
+                        && lap_speed > 8.0
+                        && lap_speed < 55.0
+                        && lap_acc.abs() < 2.0
+                        && !blocked
+                    {
+                        let ratio = math::clamp(sight.speed / lap_speed, 0.85, 1.02);
+                        self.paces[seat] = math::blend(self.paces[seat], ratio, 0.15);
+                    }
+                    self.futures[seat] = Future::guess(tick, &self.circuit, &self.caps, self.paces[seat], &sight);
                 }
-            }
-            if self.field.has_reason(seat) {
-                // With the rules on, all drive through such a car. Once its reason is over, it may be solid again at any
-                // time, so they look out for it. What it is up to is kept until then.
-                self.seen[seat] = None;
             }
         }
     }
 
     fn hands_over(&mut self, seat: usize) -> bool {
         let is_home = matches!(self.field.runners()[seat].fate(), Fate::Finished(_));
-        if is_home && self.field.are_results_open() && !self.is_handed_over[seat] {
+        if is_home && !self.keeps_people && self.field.are_results_open() && !self.is_handed_over[seat] {
             self.is_handed_over[seat] = true;
             if let Some(pilot) = &mut self.pilots[seat] {
                 pilot.take_over(&self.orders[seat].input);
@@ -283,6 +325,7 @@ impl Contest {
             }
         }
         self.futures.iter().for_each(|future| future.add_to(&mut digest));
+        self.paces.iter().for_each(|pace| digest.add_float(*pace));
         self.sights.add_to(&mut digest);
         digest.value()
     }

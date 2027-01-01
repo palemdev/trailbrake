@@ -7,7 +7,7 @@ use crate::estimate::{Estimate, KMH};
 use crate::report::Report;
 use math::{UP, Vec3, vec3};
 use sim::Car;
-use tb_types::{Aids, ControlInput, DT, Ground, Road, Segment};
+use tb_types::{Aids, ControlInput, DT, Ground, Road, Segment, Surface, Weather};
 
 const ABS: Aids = Aids { has_abs: true, has_traction_control: false };
 /// In m/s. ABS has let go below.
@@ -15,11 +15,14 @@ const NEARLY: f64 = 10.0 * KMH;
 /// How much longer than the best possible stop one with ABS may be, from a speed where the air presses hard on a car. It's
 /// the same for every car. The roadster needs 1.2% more than the best, the GT3 car 4.3% and the touring car 2.7%.
 const ROOM: f64 = 1.10;
+/// A stop with ABS in the rain takes at most this share of one with locked wheels.
+const LEFT_BY_ABS: f64 = 0.8;
 /// In third gear.
 const START: f64 = 100.0 * KMH;
 
 pub fn abs(car: &Car, report: &mut Report) {
     straight(car, report);
+    rain(car, report);
     split(car, report);
     turning(car, report);
     changes(car, report);
@@ -82,6 +85,55 @@ fn straight(car: &Car, report: &mut Report) {
     report.at_most("greatest error of the control unit's speed", lost, 1.0, "m/s");
     // Twice as strong braking may swing by twice as much.
     report.at_most("greatest swing of the deceleration", swing, garage::expected(car, 0.5, 1.0), "m/s^2");
+}
+
+/// On rain tyres. The faster the car, the less it grips, so ABS sees the grip grow for the whole stop. A drive through a pool
+/// takes most of it away at once.
+fn rain(car: &Car, report: &mut Report) {
+    report.title("abs: a full pedal in the rain, on rain tyres");
+    let car = &car.for_weather(Weather::Rain);
+    let water = Weather::Rain.water();
+    let (mut locked, mut lost) = (0.0_f64, 0.0_f64);
+    let in_rain = |surface: Surface| Patch { weather: Weather::Rain, ..Patch::of(surface) };
+    let cases = [
+        ("asphalt in the rain", Surface { water, ..DRY }),
+        ("a kerb in the rain", Surface { water, grip: 0.8 * KERB.grip, ..KERB }),
+        ("grass in the rain", Surface { grip: 0.55 * GRASS.grip, ..GRASS }),
+    ];
+    for (name, surface) in cases {
+        let stop = |aids: Aids| {
+            let mut trip = Trip::new(car, in_rain(surface), rolling(car, START, 3), aids);
+            trip.brake_to(NEARLY, full);
+            trip
+        };
+        let (bare, aided) = (stop(Aids::NONE), stop(ABS));
+        report.at_most(name, aided.distance, LEFT_BY_ABS * bare.distance, "m");
+        locked = locked.max(aided.locked);
+        lost = lost.max(aided.lost);
+    }
+    // From 2 mm of water onto the wet road beside it.
+    let pool = Patch { until: 15.0, beyond: Surface { water, ..DRY }, ..in_rain(Surface { water: water + 1.5, ..DRY }) };
+    let mut trip = Trip::new(car, pool, rolling(car, START, 3), ABS);
+    trip.brake_to(NEARLY, full);
+    report.note(&format!("out of a pool of 15 m: {:.1} m", trip.distance));
+    report.at_most("longest that a wheel stood", locked.max(trip.locked), 0.05, "s");
+    report.at_most("greatest error of the control unit's speed", lost.max(trip.lost), 1.0, "m/s");
+
+    // The road spins a wheel up again more slowly in the wet, so what tells is a foot that leaves the pedal.
+    let after = |aids: Aids, brake: f64| {
+        let mut trip = Trip::new(car, in_rain(Surface { water, ..DRY }), rolling(car, START, 3), Aids::NONE);
+        trip.brake_to(80.0 * KMH, full);
+        trip.aids = aids;
+        rolls_after_with(&mut trip, brake)
+    };
+    let (by_abs, by_foot) = (after(ABS, 1.0), after(Aids::NONE, 0.0));
+    report.note(&format!("locked wheels all roll {by_foot:.2} s after the foot leaves the pedal"));
+    report.at_most("switched on with locked wheels: all roll after", by_abs / by_foot, 1.5, "times that");
+    let normal = vec3(0.1, 0.0, 1.0).normalized_or(UP);
+    let ground = Patch { normal, ..in_rain(Surface { water, ..DRY }) };
+    let ((bare, _), (aided, down)) = (on_slope(car, ground, Aids::NONE), on_slope(car, ground, ABS));
+    report.at_most("downhill by 10%, to rest", aided, LEFT_BY_ABS * bare, "m");
+    report.at_most("  greatest error of the speed", down.lost, 1.5, "m/s");
 }
 
 /// How far the deceleration gets from its average over 0.2 s, once the car has dived and before it is slow. The average is
@@ -275,9 +327,14 @@ fn changes(car: &Car, report: &mut Report) {
 
 /// Seconds until every wheel has less than 0.3 of slip.
 fn rolls_after(trip: &mut Trip<Patch>) -> f64 {
+    rolls_after_with(trip, 1.0)
+}
+
+/// The same with this much of the pedal.
+fn rolls_after_with(trip: &mut Trip<Patch>, brake: f64) -> f64 {
     let begun = trip.seconds;
     let mut is_locked = [true; 4];
-    while trip.speed() > NEARLY && trip.step(full(trip)) {
+    while trip.speed() > NEARLY && trip.step(pedals(0.0, 0.0, brake)) {
         for wheel in 0..4 {
             is_locked[wheel] = is_locked[wheel] && trip.slip(wheel) < -0.3;
         }
@@ -336,8 +393,9 @@ fn slopes(car: &Car, report: &mut Report) {
     report.title("abs: on a slope of 10%, from 100 km/h to rest, and then 60 s on the brake");
     for (name, tilt, limit) in [("uphill", -0.1, 33.8), ("downhill", 0.1, 39.5)] {
         let normal = vec3(tilt, 0.0, 1.0).normalized_or(UP);
-        let (bare, _) = on_slope(car, normal, Aids::NONE);
-        let (aided, mut trip) = on_slope(car, normal, ABS);
+        let ground = Patch { normal, ..Patch::of(DRY) };
+        let (bare, _) = on_slope(car, ground, Aids::NONE);
+        let (aided, mut trip) = on_slope(car, ground, ABS);
         report.note(&format!("{name}: {bare:.1} m with locked wheels"));
         report.at_most(name, aided, limit, "m");
         report.at_most("  greatest error of the speed", trip.lost, 1.0, "m/s");
@@ -350,13 +408,13 @@ fn slopes(car: &Car, report: &mut Report) {
 }
 
 /// The metres from 100 km/h to rest.
-fn on_slope(car: &Car, normal: Vec3, aids: Aids) -> (f64, Trip<'_, Patch>) {
+fn on_slope(car: &Car, ground: Patch, aids: Aids) -> (f64, Trip<'_, Patch>) {
     let mut state = rolling(car, START, 3);
-    let standing = standing_on(car, normal).chassis;
+    let standing = standing_on(car, ground.normal).chassis;
     state.chassis.position = standing.position;
     state.chassis.orientation = standing.orientation;
     state.chassis.velocity = standing.orientation.rotate(state.chassis.velocity);
-    let mut trip = Trip::new(car, Patch { normal, ..Patch::of(DRY) }, state, aids);
+    let mut trip = Trip::new(car, ground, state, aids);
     let driver = Driver::new(car);
     // A second to settle, which costs a little speed uphill.
     trip.go_on(1.0, |trip| pedals(0.0, driver.hold(&trip.state, START), 0.0));

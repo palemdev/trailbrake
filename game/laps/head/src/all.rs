@@ -5,7 +5,7 @@
 
 use store::Kind;
 use tb_text::{read_leniently, Reader, Writer};
-use tb_types::{Aids, AxleInfo, CarInfo};
+use tb_types::{Aids, AxleInfo, CarInfo, GripLeft, Weather};
 use timing::SPLITS;
 
 /// Its file. The name begins with the lap's ticks, so the quickest comes first.
@@ -16,21 +16,31 @@ pub fn folder_of(track: &str, car: &str) -> String {
     format!("laps/{}/{}", plain(track), plain(car))
 }
 
-/// The number of a car's file, before any setup. Laps of cars with different numbers aren't compared.
-pub fn number_of_car(text: &str) -> u64 {
+/// The number of a car's file for laps in this weather, before any setup. Laps of cars with different numbers aren't compared.
+pub fn number_of_car(text: &str, weather: Weather) -> u64 {
     // What a setup may change, and the setups that come with the car. They don't change the car without one.
-    tb_text::digest(text, &[("setup", ""), ("steady", ""), ("lively", ""), ("power_steering", "")])
+    number_of(text, &[("setup", ""), ("steady", ""), ("lively", ""), ("power_steering", "")], ("rain_tyre", ""), weather)
 }
 
-/// The number of a track's file, without what a lap doesn't notice.
-pub fn number_of_track(text: &str) -> u64 {
-    tb_text::digest(text, &[("track", "name"), ("track", "start"), ("stands", ""), ("trees", "")])
+/// The number of a track's file, without what a lap in this weather doesn't notice.
+pub fn number_of_track(text: &str, weather: Weather) -> u64 {
+    number_of(text, &[("track", "name"), ("track", "start"), ("stands", ""), ("trees", "")], ("water", ""), weather)
 }
 
-/// Laps are compared only if all three numbers are the same.
+/// Laps in the dry don't notice what is only `for_wet`.
+fn number_of(text: &str, unnoticed: &[(&str, &str)], for_wet: (&str, &str), weather: Weather) -> u64 {
+    let mut unnoticed = unnoticed.to_vec();
+    if !weather.is_wet() {
+        unnoticed.push(for_wet);
+    }
+    tb_text::digest(text, &unnoticed)
+}
+
+/// Laps are compared only if all of it is the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rules {
-    /// `sim::PHYSICS` of the program that drove it.
+    pub weather: Weather,
+    /// `sim::physics` of the program that drove it.
     pub physics: u64,
     /// See `number_of_car` and `number_of_track`.
     pub car: u64,
@@ -86,6 +96,7 @@ impl Head {
         let mut to = Writer::new();
         to.words("lap", "track", &self.track);
         to.words("lap", "car", &self.car.name);
+        to.words("lap", "weather", self.rules.weather.name());
         to.words("lap", "physics", &format!("{:016x}", self.rules.physics));
         to.words("lap", "car_number", &format!("{:016x}", self.rules.car));
         to.words("lap", "track_number", &format!("{:016x}", self.rules.track));
@@ -110,6 +121,8 @@ impl Head {
             turning_grip_by_square,
             locking_pedal,
             locking_pedal_by_square,
+            // Only whoever drives needs it.
+            grip_left: _,
             idle_speed,
             speed_limit,
             peak_torque,
@@ -170,6 +183,8 @@ fn listed(numbers: &[f64]) -> String {
 
 fn take(from: &mut Reader<'_>) -> Option<Head> {
     let rules = Rules {
+        // Laps from before there was any other don't say it.
+        weather: from.words_if("lap", "weather").map_or(Some(Weather::Dry), |name| Weather::named(&name))?,
         physics: digits(from, "physics")?,
         car: digits(from, "car_number")?,
         track: digits(from, "track_number")?,
@@ -188,6 +203,7 @@ fn take(from: &mut Reader<'_>) -> Option<Head> {
         turning_grip_by_square: from.number_or("car", "turning_grip_by_square", 0.0002, -1.0, 1.0),
         locking_pedal: from.number_or("car", "locking_pedal", 0.735, 0.0, 10.0),
         locking_pedal_by_square: from.number_or("car", "locking_pedal_by_square", 0.0, -1.0, 1.0),
+        grip_left: GripLeft::ALL,
         idle_speed: number(from, "car", "idle_speed", 1.0, 1e4)?,
         speed_limit: number(from, "car", "speed_limit", 1.0, 1e4)?,
         peak_torque: number(from, "car", "peak_torque", 1e-3, 1e5)?,

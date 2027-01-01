@@ -226,7 +226,7 @@ impl Setups {
 
     fn deleting_page(&self) -> Page {
         let name = self.saved(&self.chosen).map_or("", |setup| setup.name.as_str());
-        let items = vec![Item::button(KEEP, "Keep it"), Item::button(DELETE, "Delete")];
+        let items = vec![Item::button(KEEP, "Keep it").large(), Item::button(DELETE, "Delete")];
         Page {
             text: String::from("Its file will be gone."),
             place: Place::Centre,
@@ -362,6 +362,8 @@ fn page(title: &str, items: Vec<Item>) -> Page {
         darkness: 0.5,
         is_sudden: false,
         back: Some(String::from("Back")),
+        card: Vec::new(),
+        has_sign: false,
     }
 }
 

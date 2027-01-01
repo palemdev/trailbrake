@@ -1,6 +1,7 @@
 //! What stops the driver: a stalled engine.
 
 use super::gauges::{AMBER, CORNER, INK, PANEL};
+use super::race;
 use canvas::{cleaned, Align, Canvas, Grid};
 
 const SMALL: f64 = 11.0;
@@ -12,12 +13,13 @@ fn scale_for(canvas: &Canvas<'_>, scale: f64, top: f64, width: f64, height: f64)
 }
 
 /// The starter turns the engine while the throttle is pressed, and `throttle` says where that is. `top` is where a notice, the
-/// radar or the mirror ends, or 0.
+/// radar or the mirror ends, or 0. The place of the gap to the ghost stays free, also while there is none.
 pub(super) fn stalled(canvas: &mut Canvas<'_>, scale: f64, top: f64, throttle: &str) {
     let (width, height) = (480.0, 104.0);
-    let scale = scale_for(canvas, scale, top, width + 32.0, 3.0 * height);
     let window = canvas.window();
-    let grid = Grid { x: 0.5 * (window.w - scale * width), y: (0.14 * window.h).max(top + 16.0 * scale), scale };
+    let highest = (0.14 * window.h).max((scale * race::BOTTOM).ceil());
+    let scale = scale_for(canvas, scale, top, width + 32.0, 3.0 * height);
+    let grid = Grid { x: 0.5 * (window.w - scale * width), y: highest.max(top + 16.0 * scale), scale };
     canvas.panel(grid.area(0.0, 0.0, width, height), scale * CORNER, PANEL);
     let middle = grid.across(0.5 * width);
     canvas.text(middle, grid.down(48.0), Align::Centre, scale * 20.0, "Engine stalled", AMBER);

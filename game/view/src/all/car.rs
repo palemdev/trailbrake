@@ -3,6 +3,7 @@
 use math::{clamp, vec3, Quat, Vec3, FORWARD, UP};
 use tb_types::{CarInfo, Draw, Finish, Material, Mesh, Shape, Snapshot, Vertex};
 
+use super::tread::with_tread;
 use super::place::{self, Place};
 use super::dash::Display;
 use super::pose::Pose;
@@ -74,6 +75,12 @@ pub struct Places {
     pub steering_wheel: Vec3,
     /// The steering wheel turns about this. It has length 1 and points away from the driver.
     pub steering_axis: Vec3,
+    /// Of the red light on a wet road. `CarShapes::new` finds it.
+    pub rain_light: Vec3,
+    /// The x of the windscreen's foot. `CarShapes::new` finds it too.
+    pub windscreen: f64,
+    /// It reaches so far above the driver's eyes that they look through it, and so it has a wiper.
+    pub has_wiper: bool,
     /// Not every car has one.
     pub display: Option<Display>,
 }
@@ -84,6 +91,22 @@ pub struct CarShapes<T> {
     /// More than one may be of the same part.
     pub pieces: Vec<(Part, T)>,
     pub places: Places,
+}
+
+impl CarShapes<Shape> {
+    /// Finds the place of the light at the back by the shapes.
+    pub fn new(pieces: Vec<(Part, Shape)>, places: Places) -> CarShapes<Shape> {
+        let lamps = pieces.iter().find(|(part, _)| *part == Part::Lamps { are_lit: true });
+        let body = pieces.iter().filter(|(part, _)| matches!(part, Part::Body | Part::Livery(_))).map(|(_, shape)| shape);
+        let rain_light = lamps.map_or(places.rain_light, |(_, lamps)| super::rain::place_of_lamp(lamps, body));
+        let glass = || pieces.iter().filter(|(part, _)| *part == Part::Glass).flat_map(|(_, shape)| &shape.vertices);
+        // Headlamps are behind glass too, but not in the middle.
+        let middle = glass().filter(|vertex| vertex.position[1].abs() < 0.3);
+        let windscreen = middle.map(|vertex| vertex.position[0] as f64).fold(f64::MIN, f64::max);
+        let windscreen = if windscreen == f64::MIN { 0.0 } else { windscreen };
+        let has_wiper = glass().any(|vertex| vertex.position[2] as f64 > places.eye.z + 0.1);
+        CarShapes { pieces, places: Places { rain_light, windscreen, has_wiper, ..places } }
+    }
 }
 
 /// Takes the paint of this colour out of the body and the driver, in white, so that each car can have its own.
@@ -142,8 +165,8 @@ pub fn generated(car: &CarInfo) -> CarShapes<Shape> {
     let mut shapes = CarShapes {
         pieces: vec![
             (Part::Body, body::shape(car)),
-            (Part::Wheels(FRONT), wheel::shape(&car.front)),
-            (Part::Wheels(REAR), wheel::shape(&car.rear)),
+            (Part::Wheels(FRONT), with_tread(wheel::shape(&car.front), car, &car.front)),
+            (Part::Wheels(REAR), with_tread(wheel::shape(&car.rear), car, &car.rear)),
             (Part::Calipers(FRONT), wheel::caliper(&car.front)),
             (Part::Calipers(REAR), wheel::caliper(&car.rear)),
             (Part::Driver, cabin::driver(car)),
@@ -157,6 +180,9 @@ pub fn generated(car: &CarInfo) -> CarShapes<Shape> {
             bonnet_camera: from_ground(vec3(car.front.position - 0.42, 0.0, 1.0)),
             steering_wheel: cabin::wheel_place(car) + vec3(ahead, 0.0, 0.0),
             steering_axis: cabin::wheel_lean().rotate(FORWARD),
+            rain_light: math::ZERO,
+            windscreen: 0.0,
+            has_wiper: false,
             display: None,
         },
     };
@@ -168,7 +194,8 @@ pub fn generated(car: &CarInfo) -> CarShapes<Shape> {
             }
         }
     }
-    split(shapes, body::livery())
+    let CarShapes { pieces, places } = split(shapes, body::livery());
+    CarShapes::new(pieces, places)
 }
 
 /// The same lamps while they shine.
@@ -193,7 +220,12 @@ pub(super) struct Look {
     pub is_far: bool,
     /// How far its steering wheel is turned in rad, if somebody knows. It goes by the front wheels otherwise.
     pub rim: Option<f64>,
+    /// They glow while it is dark, and far less than the brake lamps, which are the same ones.
+    pub has_tail_lamps: bool,
 }
+
+/// How much of the brake lamps' light tail lamps have.
+const TAIL: f32 = 0.16;
 
 /// A car to draw.
 pub(super) struct Drawn<'a> {
@@ -243,8 +275,9 @@ fn piece(draws: &mut Vec<Draw>, places: &Places, part: Part, mesh: Mesh, car: &D
             add(&whole(body.position + body.orientation.rotate(steering_wheel), orientation), look.small, look.tint);
         }
         // On the skin, whose shadow is enough.
-        Part::Lamps { are_lit } if are_lit == brakes && look.flags & NOWHERE != NOWHERE => {
-            add(&body, look.flags & (Draw::GHOST | NOWHERE), look.tint)
+        Part::Lamps { are_lit } if are_lit == (brakes || look.has_tail_lamps) && look.flags & NOWHERE != NOWHERE => {
+            let share = if are_lit && !brakes { TAIL } else { 1.0 };
+            add(&body, look.flags & (Draw::GHOST | NOWHERE), [share * red, share * green, share * blue, solid])
         }
         Part::Lamps { .. } | Part::Glass => {}
         Part::Wheels(which) => {

@@ -1,9 +1,10 @@
 //! Which item has the focus, and what an event means for the page.
 
-use super::drawing::readable;
+use super::drawing::GLOW_WIDTH;
 use super::layout::{layout, Layout, Part, Spot, View};
-use super::page::{Answer, Id, Item, Kind, Page};
-use canvas::{Canvas, Sheet};
+use super::motion::{Entrance, Motion};
+use super::page::{Answer, Id, Item, Kind, Page, Weight};
+use canvas::{Area, Canvas, Sheet};
 use math::clamp_finite;
 use tb_types::{Event, PadId, PadKind, Texture, WheelId, WHEEL_HATS};
 
@@ -146,6 +147,15 @@ fn press_of_button(button: u32) -> Option<Press> {
     })
 }
 
+/// Where a move or a press of the mouse is, for a page that has more to point at than its items.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pointing {
+    /// In pixels, from the corner that the page's places count from.
+    pub at: (f64, f64),
+    /// Whether the page is there, as in the last picture.
+    pub is_on_page: bool,
+}
+
 /// What lasts from page to page. It has to hear of every event, also while no page is open.
 pub struct Menu {
     pub(super) letters: Texture,
@@ -158,10 +168,10 @@ pub struct Menu {
     place: usize,
     held: Option<Held>,
     /// The slider that the mouse holds.
-    dragged: Option<Id>,
+    pub(super) dragged: Option<Id>,
     pads: Vec<Pad>,
     /// Seconds since the page opened.
-    age: f64,
+    pub(super) age: f64,
     /// Which cell has the focus, in an item that has some. It stays from row to row.
     pub(super) cell: usize,
     /// The first item in sight.
@@ -179,6 +189,11 @@ pub struct Menu {
     /// Of the last picture: what the page has, and how much of it was taken above.
     pub(super) size: (u32, u32),
     pub(super) top: f64,
+    /// How much a notice takes above what is beside the page.
+    pub(super) aside: f64,
+    /// The panel of the last picture.
+    pub(super) panel: Area,
+    pub(super) motion: Motion,
 }
 
 impl Menu {
@@ -205,7 +220,21 @@ impl Menu {
             beside: (0, 0),
             size: (0, 0),
             top: 0.0,
+            aside: 0.0,
+            panel: Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
+            motion: Motion::none(),
         }
+    }
+
+    /// `None` for what isn't of the mouse, and while there is no pointer to be seen.
+    pub fn pointing(&self, event: &Event) -> Option<Pointing> {
+        let (Event::MouseMove { at, .. } | Event::MouseButton { at, .. }) = *event else { return None };
+        if self.device != Device::Mouse {
+            return None;
+        }
+        let [x, y] = self.within(at).map(|place| place as f64);
+        let Area { x: left, y: top, w, h } = self.panel;
+        Some(Pointing { at: (x, y), is_on_page: x >= left && y >= top && x < left + w && y < top + h })
     }
 
     pub fn device(&self) -> Device {
@@ -221,6 +250,16 @@ impl Menu {
         self.beside = (left.min(MOST_BESIDE), right.min(MOST_BESIDE));
         self.pointer = self.within(self.pointer);
         self.rest = self.rest.map(|at| self.within(at));
+    }
+
+    /// How far down a notice reaches that is beside the page and not above it, in pixels, or 0.
+    pub fn set_aside(&mut self, aside: f64) {
+        self.aside = aside;
+    }
+
+    /// Where the page's banner begins with its glow, in pixels from the left, if it is beside the page.
+    pub fn banner_left(&self, page: &Page) -> Option<f64> {
+        self.seen(page).banner.map(|(_, grid)| grid.across(-GLOW_WIDTH))
     }
 
     /// From the page's corner instead of the window's.
@@ -241,6 +280,16 @@ impl Menu {
         self.dragged = None;
         self.age = 0.0;
         self.end_sticks();
+    }
+
+    /// From now on, what changes on a page glides there. A press counts at once all the same.
+    pub fn begin_motion(&mut self) {
+        self.motion.begin();
+    }
+
+    /// The page that `open` told of comes like this.
+    pub fn enter(&mut self, entrance: Entrance) {
+        self.motion.enter(entrance);
     }
 
     /// Those that are held don't count until they were near their middle.
@@ -469,6 +518,7 @@ impl Menu {
     pub fn pass(&mut self, seconds: f64, page: &Page, answers: &mut Vec<Answer>) {
         let seconds = clamp_finite(seconds, 0.0, 1.0);
         self.age += seconds;
+        self.motion.pass(seconds);
         if let Some(place) = self.focused(page) {
             self.place = place;
             self.focus = Some(page.items[place].id);
@@ -601,7 +651,8 @@ impl Menu {
 
     fn is_focus_in_sight(&self, page: &Page) -> bool {
         let Some(focus) = self.focused(page) else { return true };
-        self.seen(page).rows.iter().any(|row| row.item == focus)
+        let seen = self.seen(page);
+        seen.banner.is_some_and(|(item, _)| item == focus) || seen.rows.iter().any(|row| row.item == focus)
     }
 
     fn release(&mut self, from: Origin, page: &Page, answers: &mut Vec<Answer>) {
@@ -660,6 +711,9 @@ impl Menu {
             }
             Press::Left | Press::Right => {
                 self.follows = true;
+                if matches!(item.kind, Kind::Button) {
+                    return self.go_beside(place, press == Press::Right, page);
+                }
                 if let Kind::Cells(cells) = &item.kind {
                     let cell = self.cell.min(cells.len().max(1) - 1);
                     let next = if press == Press::Right { cell + 1 } else { cell.saturating_sub(1) };
@@ -704,13 +758,22 @@ impl Menu {
 
     /// What the layout goes by now.
     pub(super) fn view(&self, page: &Page) -> View {
-        View { top: self.top, first: self.first, focus: self.focused(page), follows: self.follows, device: self.device }
+        View { top: self.top, aside: self.aside, first: self.first, focus: self.focused(page), follows: self.follows, device: self.device }
+    }
+
+    /// Where the page is in a window of this size if no notice takes any of it, in pixels.
+    pub fn place(&mut self, page: &Page, size: (u32, u32)) -> Area {
+        let before = (self.size, self.top);
+        (self.size, self.top) = (size, 0.0);
+        let place = self.seen(page);
+        (self.size, self.top) = before;
+        place.grid.area(0.0, 0.0, place.width, place.height)
     }
 
     /// As in the last picture.
     fn seen(&self, page: &Page) -> Layout {
         let canvas = Canvas::new(&self.sheet, self.letters, self.size.0 as f64, self.size.1 as f64);
-        layout(&canvas, &readable(page), &self.view(page))
+        layout(&canvas, &self.placed(page), &self.view(page))
     }
 
     /// Whether the mouse is what the player uses, now that it is at `at`.
@@ -827,6 +890,21 @@ impl Menu {
         // The layout knows where the list ends.
         let by = rows.abs() as usize;
         self.first = if rows > 0.0 { self.first.saturating_add(by) } else { self.first.saturating_sub(by) };
+    }
+
+    /// From a button to the page's banner, which is at the right of all, and back to the first item. True if that is a way.
+    fn go_beside(&mut self, from: usize, is_right: bool, page: &Page) -> bool {
+        let page = &self.placed(page);
+        let is_banner = |item: &Item| item.weight == Weight::Banner;
+        if is_banner(&page.items[from]) == is_right {
+            return false;
+        }
+        let Some(banner) = page.items.iter().position(is_banner) else { return false };
+        let first = page.items.iter().position(|item| item.is_selectable() && !is_banner(item));
+        let Some(to) = (if is_right { Some(banner) } else { first }) else { return false };
+        self.place = to;
+        self.focus = Some(page.items[to].id);
+        true
     }
 
     /// The ends of the list are joined, but whoever holds the key stops there.

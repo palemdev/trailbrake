@@ -4,12 +4,14 @@
 //! With scenery, it is what the scenery shows, and the cameras go by a `Road` or by the wheels. Positions
 //! are `f64` until they are relative to the camera, so a picture is as steady far from the origin as near it.
 
+mod air;
 mod body;
 mod cabin;
 mod camera;
 mod car;
 mod coupe;
 mod dash;
+mod dashes;
 mod feel;
 mod follow;
 mod ground;
@@ -22,6 +24,7 @@ mod mirror;
 mod others;
 mod place;
 mod pose;
+mod rain;
 mod scenery;
 mod screens;
 mod shadows;
@@ -30,13 +33,19 @@ mod site;
 mod sky;
 #[cfg(test)]
 mod tests;
+mod traces;
+mod tread;
+mod water;
 mod wheel;
 mod woods;
 
+pub use air::{tow, Air};
 use car::{Drawn, Look};
 use feel::Feel;
 use follow::Follow;
 use headset::{Calm, Eyes};
+use day::Day;
+pub use day::AFTERNOON;
 use landmarks::Landmark;
 use light::Underside;
 use math::{clamp, vec3, Vec3, FORWARD, IDENTITY};
@@ -48,23 +57,24 @@ use screens::{Views, NOWHERE};
 use site::{Footing, Site};
 pub use car::{generated, lit, plain, usual, CarShapes, Livery, Part, Places, FRONT, REAR, ZONES};
 pub use dash::{Display, Sign};
+pub use dashes::Dash;
+pub use light::Pools;
 pub use headset::{screen_of, Fit, Head, Sway, PANE};
 pub use others::Other;
-pub use screens::Monitors;
+pub use tread::with_tread;
+pub use water::{water_under, Puddle};
+pub use screens::{Middle, Monitors};
 pub use shot::{in_window, Shot};
-pub use woods::{Kind, Tree, Woods, DISTANCES};
-use tb_types::{Camera, CarInfo, Draw, Headset, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot};
+pub use woods::{Groves, Kind, Tree, Woods, DISTANCES, LAWN};
+use tb_types::{Camera, CarInfo, Draw, Headset, Light, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot, Weather, DT};
 
-/// Towards the sun: (-6, 6, 7) / 11, whose length is 1. It stands 40 degrees high in the afternoon, so that slopes and
-/// the car's sides differ in brightness.
-pub const SUN: Vec3 = Vec3 { x: -0.5454545454545454, y: 0.5454545454545454, z: 0.6363636363636364 };
 /// Around a big screen.
 const DARK: [f32; 4] = [0.004, 0.005, 0.007, 1.0];
 const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 /// The shapes that the caller has to upload, besides those of the cars and the scenery.
 pub fn world() -> World<Shape> {
-    World { ground: ground::shape(), cone: landmarks::shape(), sky: sky::sky(), land: sky::land() }
+    World { ground: ground::shape(), cone: landmarks::shape(), sky: sky::sky(), land: sky::land(), puff: traces::puff(), mark: traces::mark(), rain: rain::shape(), dash: dashes::shape() }
 }
 
 /// What a picture shows whatever the car and the track are.
@@ -77,6 +87,13 @@ pub struct World<T> {
     pub sky: T,
     /// Around the scenery, up to the horizon.
     pub land: T,
+    /// A piece of smoke, and one of a mark on the road.
+    pub puff: T,
+    pub mark: T,
+    /// Drops that fall round the camera.
+    pub rain: T,
+    /// Of the racing line, whose colour is the tint's.
+    pub dash: T,
 }
 
 impl<T> World<T> {
@@ -87,6 +104,10 @@ impl<T> World<T> {
             cone: change(self.cone)?,
             sky: change(self.sky)?,
             land: change(self.land)?,
+            puff: change(self.puff)?,
+            mark: change(self.mark)?,
+            rain: change(self.rain)?,
+            dash: change(self.dash)?,
         })
     }
 }
@@ -113,6 +134,22 @@ pub struct Tripod {
     pub field: f64,
 }
 
+/// Half of how far around a swaying tripod goes, in rad, and how long it takes there and back, in s.
+const SWAY: f64 = 0.06;
+const SWAY_TIME: f64 = 50.0;
+
+impl Tripod {
+    /// After so many seconds of a slow move around what it looks at, and back again. It begins and turns gently.
+    pub fn swayed(self, seconds: f64) -> Tripod {
+        // It comes from one end, so that it stands still at first.
+        let angle = SWAY * (1.0 - (2.0 * std::f64::consts::PI * seconds / SWAY_TIME).cos());
+        let (sin, cos) = (angle.sin(), angle.cos());
+        let (x, y) = (self.eye.x - self.target.x, self.eye.y - self.target.y);
+        let eye = Vec3 { x: self.target.x + x * cos - y * sin, y: self.target.y + x * sin + y * cos, ..self.eye };
+        Tripod { eye, ..self }
+    }
+}
+
 /// Another car that one sees through, in the same shapes as the player's. It has no glass and throws no shadow.
 #[derive(Clone, Debug)]
 pub struct Ghost {
@@ -129,10 +166,26 @@ pub struct Placed {
     pub origin: Vec3,
     /// No point of the mesh is further from the origin than this, in m.
     pub radius: f64,
-    /// Whether it throws a shadow. The ground needn't, as long as no slope is steeper than the sun's rays.
+    /// The cosine of the angle of its steepest triangle: 1 if all of it is level.
+    pub level: f64,
+    /// Whether it throws a shadow at any hour. The ground needn't: it does so only while the sun
+    /// is lower than its slopes.
     pub casts: bool,
     /// `Draw::LEAVES` if it needs a sheet, `Draw::GLASS` if one sees through it, or 0.
     pub flags: u32,
+    pub when: When,
+}
+
+/// While which scenery something is there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum When {
+    Always,
+    /// Only while all of the track's own is.
+    Old,
+    /// Only while `Woods::has_kits`.
+    New,
+    /// The same, and only while lamps shine.
+    Dark,
 }
 
 /// What one frame shows apart from the HUD.
@@ -168,6 +221,8 @@ pub struct Viewer {
     landmarks: Vec<Landmark>,
     scenery: Vec<Placed>,
     woods: Woods,
+    /// Its `trees`.
+    grown: Vec<woods::Grown>,
     quality: Quality,
     /// Of the land around the scenery.
     land_height: f64,
@@ -175,7 +230,14 @@ pub struct Viewer {
     has_horizon: bool,
     has_motion: bool,
     ghost: Option<Ghost>,
+    dashes: Vec<Dash>,
+    air: Air,
+    /// Of the others, if it isn't the player's.
+    other_car: Option<CarInfo>,
     others: Vec<Other>,
+    /// What driving has left behind.
+    puffs: Vec<effects::Seen>,
+    marks: Vec<effects::Mark>,
     /// Of all others.
     other_shapes: CarShapes<Mesh>,
     mirror: Option<[u32; 4]>,
@@ -191,6 +253,12 @@ pub struct Viewer {
     footing: Option<Footing>,
     /// The epoch that it is of, and where the car was on the road.
     near: Option<(u64, Segment)>,
+    day: Day,
+    weather: Weather,
+    /// Of the picture, in s of the simulation.
+    time: f64,
+    puddles: Vec<Puddle>,
+    pools: Option<Pools>,
 }
 
 impl Viewer {
@@ -211,12 +279,18 @@ impl Viewer {
             landmarks: landmarks::all(),
             scenery: Vec::new(),
             woods: Woods::default(),
+            grown: Vec::new(),
             quality: Quality::Medium,
             land_height: 0.0,
             has_horizon: false,
             has_motion: true,
             ghost: None,
+            dashes: Vec::new(),
+            air: Air::default(),
+            other_car: None,
             others: Vec::new(),
+            puffs: Vec::new(),
+            marks: Vec::new(),
             mirror: None,
             monitors: None,
             head: None,
@@ -227,6 +301,11 @@ impl Viewer {
             fit: Fit::STANDARD,
             footing: None,
             near: None,
+            day: day::at(day::AFTERNOON, Weather::Dry),
+            weather: Weather::Dry,
+            time: 0.0,
+            puddles: Vec::new(),
+            pools: None,
         }
     }
 
@@ -239,7 +318,29 @@ impl Viewer {
 
     /// The trees of the scenery.
     pub fn set_woods(&mut self, woods: Woods) {
+        self.grown = woods.trees.iter().map(|tree| woods::Grown::of(&woods.kinds, tree)).collect();
         self.woods = woods;
+    }
+
+    /// The time of day from now on, from 0 to 24, and the weather. It is a dry afternoon at first.
+    pub fn set_sky(&mut self, hour: f64, weather: Weather) {
+        self.day = day::at(hour, weather);
+        self.weather = weather;
+    }
+
+    /// The water that stands on the scenery's road in this weather, from now on. There is none at first.
+    pub fn set_puddles(&mut self, puddles: Vec<Puddle>) {
+        self.puddles = puddles;
+    }
+
+    /// Of the lamps beside the track, whose image the caller gives to the graphics card. There are none at first.
+    pub fn set_pools(&mut self, pools: Option<Pools>) {
+        self.pools = pools;
+    }
+
+    /// Whether the cars' tail lamps are on.
+    fn has_tail_lamps(&self) -> bool {
+        self.day.shine > 0.5
     }
 
     /// How finely trees and the shadows of other cars are drawn, from now on. It is `Medium` at first.
@@ -257,15 +358,38 @@ impl Viewer {
         self.ghost = ghost;
     }
 
+    /// What the picture shows of the air, until this is called again. No mirror shows it.
+    pub fn set_air(&mut self, air: Air) {
+        self.air = air;
+    }
+
+    /// The racing line on the road, from the furthest dash to the nearest, until this is called again. No mirror shows it.
+    pub fn set_dashes(&mut self, dashes: Vec<Dash>) {
+        self.dashes = dashes;
+    }
+
     /// What the others look like, from now on. At first they look like the player's car.
     pub fn set_other_shapes(&mut self, shapes: CarShapes<Mesh>) {
         self.other_shapes = shapes;
+    }
+
+    /// Which car the others are, from now on. At first it is the player's.
+    pub fn set_other_car(&mut self, car: CarInfo) {
+        self.other_car = Some(car);
     }
 
     /// Those that are there until this is called again, in any order.
     pub fn set_others(&mut self, others: impl IntoIterator<Item = Other>) {
         self.others.clear();
         self.others.extend(others);
+    }
+
+    /// Smoke, dust and marks on the road, until this is called again.
+    pub fn set_effects(&mut self, effects: &effects::Effects) {
+        self.puffs.clear();
+        self.puffs.extend(effects.puffs());
+        self.marks.clear();
+        self.marks.extend_from_slice(effects.marks());
     }
 
     /// From now on the pictures have a left and a right side for monitors beside the middle one. The size that `look` gets is
@@ -328,6 +452,10 @@ impl Viewer {
         self.rim = rim.filter(|rim| rim.is_finite());
     }
 
+    pub fn car(&self) -> &CarInfo {
+        &self.car
+    }
+
     /// Of the car itself, and of its ghost.
     pub fn set_livery(&mut self, livery: Livery) {
         self.livery = livery;
@@ -380,6 +508,8 @@ impl Viewer {
         size: (u32, u32),
     ) -> Picture {
         let pose = pose_between(previous, latest, share);
+        let before = if previous.epoch == latest.epoch { previous.tick.min(latest.tick) } else { latest.tick };
+        self.time = (latest.tick as f64 - (latest.tick - before) as f64 * (1.0 - clamp(share, 0.0, 1.0))) * DT;
         if self.scenery.is_empty() {
             self.paint(&Plane::FLAT, &pose, latest, share, frame_time, size)
         } else {
@@ -455,23 +585,35 @@ impl Viewer {
         let mirror = self.mirror.filter(|_| has_scenery);
         // A head turns too fast for the shadow maps to go with it.
         let ahead = eyes.map_or(eye.forward, |_| pose.body.orientation.rotate(FORWARD));
-        let shadows = Shadows::new(foot, eye.position, ahead, is_far, mirror.is_some() || eyes.is_some(), cabin);
+        let mut shadows = Shadows::new(&self.day, foot, eye.position, ahead, is_far, mirror.is_some() || eyes.is_some(), cabin);
         let views = match &self.monitors {
             _ if let Some(eyes) = &eyes => Views::worn(eyes),
             Some(monitors) if self.head.is_none() => Views::three(eye, monitors, self.is_real(), size),
             _ => Views::one(eye, camera::lens(eye.field, size)),
         };
+        shadows.look(views.onlookers());
+        if let Some(place) = mirror {
+            shadows.look([(camera::backward(&self.shapes.places, &pose.body, &site), camera::mirror_lens((place[2], place[3])), 0.0)]);
+        }
         let (middle, half) = body::underside_of(&self.car);
-        let orientation = pose.body.orientation;
+        let (orientation, underside) = (pose.body.orientation, middle);
         let middle = pose.body.position - eye.position + orientation.rotate(middle);
-        let others = others::standing(&self.others, share, &views, Some(&shadows));
-        let own = Underside { middle, orientation, half, strength: self.strength() };
-        let light = light::light(eye.position, &shadows, &others::undersides(own, &self.car, &others, eye.position));
+        let others = others::standing(&self.others, share, &views, Some(&shadows), self.day.lamps > 0.0);
+        let own = Underside { middle, orientation, half, strength: self.strength(), lamps: self.strength() };
+        let undersides = others::undersides(own, &self.car, &others, self.quality, eye.position);
+        let light = light::light(&self.day, &self.puddles, self.pools.as_ref(), eye.position, &shadows, &undersides, self.is_inside());
+        let rain = if self.is_raining() { rain::on_glass(&self.shapes.places, underside, pose.body.velocity, self.time) } else { [-rain::clock(self.time), 0.0, 0.0, 0.0] };
+        let light = Light { rain, ..light };
         let (mirror, mirror_draws) = match mirror {
             Some(place) => mirror::reflection(self, place, &pose.body, share, &site, &shadows),
             None => (Mirror::NONE, Vec::new()),
         };
-        let mut draws = self.draws(pose, latest, &others, &views, &shadows);
+        let bodies: Vec<_> = self.others.iter().filter(|other| other.solid >= 1.0).map(|other| pose_between(&other.previous, &other.latest, share).body).collect();
+        let cars = air::Cars { own: &self.car, other: self.other_car.as_ref().unwrap_or(&self.car) };
+        let dark = air::darkness(&self.day);
+        let stripes = air::stripes(self.world.dash, &self.air, cars, &bodies, &eye, dark, road);
+        let air_lines = air::lines(&self.air, cars, &bodies, &eye, views.lens.pixels, latest.tick as f64 * DT, dark, road);
+        let mut draws = self.draws(pose, latest, &others, &views, &shadows, stripes);
         let (sides, side_draws) = views.shared_out(&mut draws);
         let pixels = views.lens.pixels;
         let camera = camera::camera(&eye, &views.lens, light);
@@ -479,7 +621,7 @@ impl Viewer {
         Picture {
             camera: Camera { clear_colour: if is_on_screen { DARK } else { camera.clear_colour }, ..camera },
             draws,
-            lines: if has_scenery { Vec::new() } else { ground::grid(&eye, pixels, views.are_several(), pose.body.velocity) },
+            lines: if has_scenery { air_lines } else { ground::grid(&eye, pixels, views.are_several(), pose.body.velocity) },
             mirror,
             mirror_draws,
             sides,
@@ -495,6 +637,10 @@ impl Viewer {
     /// Whether the camera goes with the car and looks ahead, so that a mirror tells something new.
     pub fn is_on_car(&self) -> bool {
         self.tripod.is_none() && self.shot.is_none() && self.angle != Angle::Top
+    }
+
+    fn is_raining(&self) -> bool {
+        self.weather == Weather::Rain && !self.scenery.is_empty()
     }
 
     /// Of the dark place below the car itself.
@@ -520,6 +666,7 @@ impl Viewer {
         others: &[Standing],
         views: &Views,
         shadows: &Shadows,
+        stripes: Vec<Draw>,
     ) -> Vec<Draw> {
         let eye = &views.eye;
         let mut draws = Vec::new();
@@ -530,14 +677,14 @@ impl Viewer {
         // From their own eyes, only the driver's shadow shows.
         let flags = shadows.of_player();
         let driver = if self.is_inside() { flags | NOWHERE } else { flags };
-        let look = Look { flags, small: flags, driver, tint: WHITE, livery: self.livery, is_far: false, rim: self.rim };
+        let look = Look { flags, small: flags, driver, tint: WHITE, livery: self.livery, is_far: false, rim: self.rim, has_tail_lamps: self.has_tail_lamps() };
         if !self.is_absent {
             car::draws(&mut draws, &self.shapes, &[Drawn { pose, latest, look }], eye.position);
         }
         if let (true, Some(display)) = (self.has_display(), &self.shapes.places.display) {
             dash::draws(&mut draws, display, &self.signs, self.glass, pose, eye.position);
         }
-        others::draws(&mut draws, &self.other_shapes, others, self.quality, eye.position);
+        others::draws(&mut draws, &self.other_shapes, others, self.quality, self.has_tail_lamps(), eye.position);
         if self.scenery.is_empty() {
             for landmark in &self.landmarks {
                 let foot = vec3(landmark.x, landmark.y, 0.0);
@@ -550,12 +697,26 @@ impl Viewer {
                 draws.push(Draw { flags, ..Draw::new(self.world.cone, place::matrix(&cone), landmark.tint) });
             }
         } else {
-            scenery::draws(&mut draws, &self.scenery, views, Some(shadows));
-            woods::draws(&mut draws, &self.woods, self.quality, views, Some(shadows));
+            self.scenery_draws(&mut draws, views, Some(shadows));
         }
+        // Before the line, whose dashes would hide them even where they have almost faded.
+        traces::marks(&mut draws, &self.marks, self.world.mark, views);
+        // The backend draws ghosts in a row as one, of which only the nearest shows. With the sky between them, one sees the
+        // line through a ghost car.
+        dashes::draws(&mut draws, self.world.dash, &self.dashes, eye.position);
+        draws.extend(stripes);
         self.far_draws(&mut draws, eye.position);
-        self.see_through_draws(&mut draws, pose, others, eye.position);
+        self.see_through_draws(&mut draws, pose, others, views);
         draws
+    }
+
+    /// The scenery with its trees, in the order in which each part hides much of the next.
+    fn scenery_draws(&self, draws: &mut Vec<Draw>, views: &Views, shadows: Option<&Shadows>) {
+        let mut shown = scenery::shown(&self.scenery, [self.quality == Quality::Photo && self.woods.has_kits, self.day.shine > 0.0], self.quality, views, shadows);
+        draws.append(&mut shown.upright);
+        woods::draws(draws, &self.woods, &self.grown, self.quality, views, shadows);
+        draws.append(&mut shown.ground);
+        draws.append(&mut shown.see_through);
     }
 
     /// The land and the sky. They come last of what is solid, since most of them is behind something.
@@ -568,30 +729,50 @@ impl Viewer {
     }
 
     /// The ghost, the windscreens and whoever one sees through. The nearer one has to come last.
-    fn see_through_draws(&self, draws: &mut Vec<Draw>, pose: &Pose, others: &[Standing], eye: Vec3) {
-        let own = (pose.body.position - eye).length();
-        // They go from the furthest to the nearest.
-        let nearer = others.iter().position(|other| other.distance < own).unwrap_or(others.len());
-        others::see_through_draws(draws, &self.other_shapes, &others[..nearer], eye);
-        let mut ghost = Vec::new();
-        let mut is_nearer = false;
+    fn see_through_draws(&self, draws: &mut Vec<Draw>, pose: &Pose, others: &[Standing], views: &Views) {
+        let eye = views.eye.position;
+        let mut puffs = traces::puffs(&self.puffs, self.world.puff, views);
+        if self.weather.is_wet() {
+            let own = (!self.is_absent).then(|| rain::lamp(self.world.puff, &pose.body, self.shapes.places.rain_light, 0, eye));
+            puffs.extend(own.flatten());
+            others::rain_lamps(&mut puffs, self.world.puff, self.other_shapes.places.rain_light, others, eye);
+            puffs.sort_by(|a, b| b.0.total_cmp(&a.0));
+        }
+        // The ghost and the car's own glass, each with its distance.
+        let mut pieces = Vec::with_capacity(2);
         if let Some(Ghost { car, solid }) = &self.ghost {
             if *solid > 0.0 {
                 let place = pose_between(car, car, 1.0);
                 let tint = [1.0, 1.0, 1.0, clamp(*solid, 0.0, 1.0) as f32];
-                let look = Look { flags: Draw::GHOST, small: Draw::GHOST, driver: Draw::GHOST, tint, livery: self.livery, is_far: false, rim: None };
+                let look = Look { flags: Draw::GHOST, small: Draw::GHOST, driver: Draw::GHOST, tint, livery: self.livery, is_far: false, rim: None, has_tail_lamps: self.has_tail_lamps() };
+                let mut ghost = Vec::new();
                 car::draws(&mut ghost, &self.shapes, &[Drawn { pose: &place, latest: car, look }], eye);
-                is_nearer = (place.body.position - eye).length() < own;
+                pieces.push(((place.body.position - eye).length(), ghost, false));
             }
         }
-        if !is_nearer {
-            draws.append(&mut ghost);
-        }
+        let mut glass = Vec::new();
         if !self.is_absent {
-            car::glass(draws, &self.shapes, pose, 0, eye);
+            car::glass(&mut glass, &self.shapes, pose, 0, eye);
         }
-        draws.append(&mut ghost);
-        others::see_through_draws(draws, &self.other_shapes, &others[nearer..], eye);
+        pieces.push(((pose.body.position - eye).length(), glass, true));
+        pieces.sort_by(|(a, ..), (b, ..)| b.total_cmp(a));
+        // The others go from the furthest to the nearest, too.
+        let mut rest = others;
+        for (distance, mut piece, is_own) in pieces {
+            let count = rest.iter().position(|other| other.distance < distance).unwrap_or(rest.len());
+            others::see_through_draws(draws, &self.other_shapes, &rest[..count], self.has_tail_lamps(), eye, &mut puffs);
+            traces::beyond(&mut puffs, distance, draws);
+            if is_own && self.is_raining() {
+                let stands = self.tripod.is_none() && matches!(self.shot, Some(Shot::Still { .. } | Shot::Beside { .. }));
+                let velocity = if stands { math::ZERO } else { pose.body.velocity };
+                // It falls outside of the car's own windows.
+                rain::draws(draws, self.world.rain, &views.lens, velocity, self.time);
+            }
+            draws.append(&mut piece);
+            rest = &rest[count..];
+        }
+        others::see_through_draws(draws, &self.other_shapes, rest, self.has_tail_lamps(), eye, &mut puffs);
+        traces::beyond(&mut puffs, 0.0, draws);
     }
 }
 

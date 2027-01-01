@@ -1,0 +1,1 @@
+# No scans or files of its own: tools/photo/kits/port.py uses only the shared surfaces, and paints its two sheets itself.

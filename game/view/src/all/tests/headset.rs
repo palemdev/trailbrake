@@ -7,7 +7,7 @@ use super::others::{at, stage, OTHER_BODY};
 use super::*;
 
 /// Of the owner's kind: each eye sees further outwards than towards the nose.
-const STRAIGHT: Head = Head {
+pub(super) const STRAIGHT: Head = Head {
     eyes: [
         HeadEye { place: [0.0, 0.032, 0.0], turn: [0.0, 0.0, 0.0, 1.0], sides: [1.38, 0.84, 0.97, 1.43] },
         HeadEye { place: [0.0, -0.032, 0.0], turn: [0.0, 0.0, 0.0, 1.0], sides: [0.84, 1.38, 0.97, 1.43] },
@@ -130,7 +130,7 @@ fn neither_eye_misses_anything() {
             pieces.push(vec3(90.0 * round.cos(), 90.0 * round.sin(), (i % 9) as f64 * 15.0 - 60.0));
         }
         let mut viewer = viewer_of(&car());
-        viewer.set_scenery(pieces.iter().map(|at| Placed { mesh: Mesh(50), origin: *at, radius: RADIUS, casts: false, flags: 0 }).collect());
+        viewer.set_scenery(pieces.iter().map(|at| Placed { mesh: Mesh(50), origin: *at, radius: RADIUS, level: 0.0, casts: false, flags: 0, when: When::Always }).collect());
         seated(&mut viewer, Angle::Cockpit, head);
         let picture = look(&mut viewer, &own, FRAME);
         let camera = viewer.eye().unwrap();

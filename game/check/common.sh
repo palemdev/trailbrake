@@ -24,14 +24,14 @@ window() {
     swaymsg "[app_id=\"trailbrake\"] $*" > /dev/null || late "swaymsg $*"
 }
 
-# How `start` opens the game. Most runs need a window, to resize it.
+# How `start` opens the game, on `$track` unless that is empty. Most runs need a window, to resize it.
 shape=(--window)
 
 # A hung game ignores SIGTERM, so SIGKILL follows.
 start() { # NAME SECONDS ARGS..
     local name=$1 limit=$2
     shift 2
-    timeout -k 5 "$limit" $CHECK_GAME --validation "${shape[@]}" --track "$track" "$@" > "$out/$name" 2> "$out/$name.err" &
+    timeout -k 5 "$limit" $CHECK_GAME --validation "${shape[@]}" ${track:+--track "$track"} "$@" > "$out/$name" 2> "$out/$name.err" &
     running=$!
     for _ in $(seq 100); do
         swaymsg -t get_tree | grep -q '"app_id": "trailbrake"' && return
@@ -133,12 +133,13 @@ holds() { # CONDITION WHAT, with b and w of before the jump, and a and v of afte
 }
 
 # Hands press keys and buttons at the times of the list `$out/NAME.hands`, and go through it from the top.
+# The game has LIMIT seconds, or 40.
 handed() { # NAME ARGS..
     local name=$1
     shift
     sort -n -s -o "$out/$name.hands" "$out/$name.hands"
     HANDS=$out/$name.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$CHECK_HANDS \
-        start "$name" 40 --data "$out/players/$name" "$@"
+        start "$name" "${LIMIT:-40}" --data "$out/players/$name" "$@"
 }
 # What `hands` adds to the command.
 options=()
@@ -159,6 +160,20 @@ taps() {
     done
 }
 
+# The rows of the start screen, counted from "Drive", which has the focus at first. Its ends are joined, so those below 0 are
+# reached upwards, whatever comes between. A new row needs a change only here.
+declare -A row_at=([drive]=0 [race]=1 [multiplayer]=2 [car]=3 [livery]=4 [track]=5 [hour]=6 [weather]=7 [quit]=-1 [settings]=-2 [setup]=-3
+    [laps]=-4 [sample]=-5)
+# Words for `taps`, which move the focus there from one row to another, one press each 50 ms or so many.
+rows() { # FROM TO AT [EVERY] [DOWN UP], as key:81 key:82
+    local by=$((row_at[$2] - row_at[$1])) at=$3 press=${5:-key:81}
+    [ "$by" -ge 0 ] || { by=$((-by)); press=${6:-key:82}; }
+    while [ "$by" -gt 0 ]; do
+        echo "$at:$press"
+        at=$((at + ${4:-50})) by=$((by - 1))
+    done
+}
+
 # For a list: a pause, back to the start screen, which is two up there, and another drive.
 again=("4400 key 41 1" "4420 key 41 0" "4450 key 82 1" "4470 key 82 0" "4500 key 82 1" "4520 key 82 0" "4550 key 40 1"
     "4570 key 40 0" "4650 key 19 1" "4670 key 19 0")
@@ -170,6 +185,10 @@ is_set() { # LINE WHEN
 
 # What the game says of a plan of the player's AI agent, in the folder `$box`.
 state_of() { sed -n 's/^state = //p' "$box/$1.result" 2> /dev/null; }
+# A row of a table in it, such as "starts 1", from this number on.
+row_of() { # NAME TABLE NUMBER
+    sed -n "/^\[$2\]/,/^\[/s/^\($3, .*\)/\1/p" "$box/$1.result" 2> /dev/null
+}
 becomes() { # NAME STATE
     for _ in $(seq 150); do
         [ "$(state_of "$1")" != "$2" ] || return 0

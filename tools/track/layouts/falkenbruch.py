@@ -107,6 +107,27 @@ def heights(at):
     ]
 
 
+# Each track has bumps of its own.
+PATTERN = 1
+
+
+def bumps(at):
+    """How strong the asphalt's bumps are: new asphalt in the stadium and at the start, and an old road in the forest.
+    0 is as smooth as glass, and 1 a very good public road. It goes over smoothly from one place to the next."""
+    return [
+        (at.before(1, 60), 0.15), (at.after(1, 40), 0.20),
+        (at.before(2), 0.30), (at.after(3, 20), 0.30),
+        # The roots of the trees have lifted the road, most of all where the braking for the hairpin begins.
+        (at.before(4, 40), 0.60), (at.after(5, 60), 0.60),
+        (at.before(6, 130), 0.85), (at.before(6, 10), 0.85),
+        (at.after(6), 0.40), (at.after(7, 20), 0.40),
+        (at.before(8, 20), 0.50), (at.after(10, 40), 0.50),
+        # Where the quarry's lorries drove.
+        (at.before(11, 20), 0.70), (at.after(11, 10), 0.70),
+        (at.before(12), 0.20), (at.after(15, 100), 0.15),
+    ]
+
+
 def ground(at):
     """Rows of from, to, side and layers."""
     return [
@@ -189,4 +210,22 @@ def trees(at):
         (at.before(10, -20), at.before(12, 50), LEFT, 32.0, 40.0, thick),
         (at.before(1, -60), at.before(2, 170), RIGHT, 24.0, 70.0, thin),
         (at.after(10, 40), at.before(12, 60), RIGHT, 32.0, 40.0, thin),
+    ]
+
+
+def pools(at):
+    """Rows of the middle's distance and offset to the left, length, width, and depth in mm when it rains. Water stands where
+    the banking changes sides, and in dips. Only those of 1.2 mm are on the usual line."""
+    return [
+        (at.after(1, 45), 1.5, 16, 3, 2),
+        (at.after(2, 7), -2.5, 18, 3, 2.5),
+        (at.after(4, 25), -1, 14, 2.5, 1.2),
+        (at.after(5, 45), -1.5, 20, 3.5, 2.5),
+        (at.after(7, 64), 1, 16, 3, 2),
+        (at.after(8, 25), 1, 16, 3, 2),
+        (at.after(10, 46), 0.5, 18, 3, 2.5),
+        (at.after(11, 45), -2, 16, 3, 2),
+        (at.after(12, 21), -2, 14, 2.5, 1.2),
+        (at.middle(13, -24), 6.3, 24, 1.4, 3),
+        (at.after(13, 83), -2.8, 16, 3, 2),
     ]

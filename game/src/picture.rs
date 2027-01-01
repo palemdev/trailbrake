@@ -1,7 +1,6 @@
-//! Frames as files.
+//! Frames as a film.
 
 use crate::painter::graphics;
-use std::fs::File;
 use std::io::Write;
 use tb_backend::Backend;
 use tb_types::Scene;
@@ -25,22 +24,5 @@ impl Film {
         }
         backend.draw_offscreen(self.width, self.height, scene, &mut self.rgba).map_err(graphics)?;
         std::io::stdout().write_all(&self.rgba).map_err(|error| format!("can't write the film: {error}"))
-    }
-}
-
-/// `rgba` has four bytes for each pixel, from the top row down. The file is a binary PPM, which has no alpha.
-pub fn write(path: &str, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
-    let mut bytes = format!("P6\n{width} {height}\n255\n").into_bytes();
-    for i in 0..rgba.len() {
-        if i % 4 != 3 {
-            bytes.push(rgba[i]);
-        }
-    }
-    match File::create(path) {
-        Ok(mut file) => match file.write_all(&bytes) {
-            Ok(()) => Ok(()),
-            Err(error) => Err(format!("can't write the picture {path}: {error}")),
-        },
-        Err(error) => Err(format!("can't create the picture {path}: {error}")),
     }
 }

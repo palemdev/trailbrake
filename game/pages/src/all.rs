@@ -1,6 +1,11 @@
 //! What the pages of the program need that doesn't know the program.
 
+pub mod arrange;
+pub mod briefing;
+pub mod coach;
+pub mod first;
 pub mod player;
+pub mod review;
 pub mod stack;
 
 use content::bodywork::CarShapes;
@@ -54,5 +59,7 @@ pub fn side(title: &str, items: Vec<Item>) -> Page {
         darkness: 0.5,
         is_sudden: false,
         back: Some(String::from("Back")),
+        card: Vec::new(),
+        has_sign: false,
     }
 }

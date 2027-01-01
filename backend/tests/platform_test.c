@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -130,6 +131,9 @@ static void call_all_refused(bool state_allowed, bool thread_allowed) {
     REFUSED(tb_typing(1));
     REFUSED(tb_key_name(UINT32_MAX, bad, 100));
     REFUSED(tb_copy_text(bad, 100));
+    REFUSED(tb_releases_ask());
+    REFUSED(tb_releases_read(bad, 100));
+    REFUSED(tb_open_downloads());
     REFUSED(tb_computer(bad));
     REFUSED(tb_stats(bad));
     REFUSED(tb_graphics_set(UINT32_MAX, UINT32_MAX));
@@ -483,7 +487,7 @@ static void test_arguments(void) {
     memset(&stats, 0xff, sizeof stats);
     CHECK(tb_stats(&stats) == TB_OK && stats.audio_underruns == 0 && stats.validation_errors == 0);
     CHECK(tb_graphics_set(TB_QUALITY_HIGH, 100) == TB_OK);
-    CHECK(tb_graphics_set(TB_QUALITY_HIGH + 1, 100) == TB_ERR_ARGUMENT);
+    CHECK(tb_graphics_set(TB_QUALITY_PHOTO + 1, 100) == TB_ERR_ARGUMENT);
     CHECK(tb_window_set_size(0, 1) == TB_ERR_ARGUMENT);
     CHECK(tb_window_set_size(1, 16385) == TB_ERR_ARGUMENT);
 
@@ -509,7 +513,7 @@ static void test_arguments(void) {
     for (size_t i = 0; i < COUNT(bad_sides); i++) {
         CHECK(tb_images_set(TB_IMAGES_SHEET, bad_sides[i], 2, blocks, sizeof blocks) == TB_ERR_ARGUMENT);
     }
-    CHECK(tb_images_set(TB_IMAGES_SHEET, 4, 65, garbage(), 65 * 3 * 16) == TB_ERR_ARGUMENT);
+    CHECK(tb_images_set(TB_IMAGES_SHEET, 4, 129, garbage(), 129 * 3 * 16) == TB_ERR_ARGUMENT);
     CHECK(tb_images_set(TB_IMAGES_SHEET, 4, UINT32_MAX, garbage(), SIZE_MAX) == TB_ERR_ARGUMENT);
     vertices[2].colour[2] = INFINITY;
     CHECK(tb_mesh_create(vertices, 3, indices, 3) == TB_ERR_ARGUMENT);
@@ -1028,6 +1032,83 @@ static void test_pad_kinds(void) {
         CHECK(event.b == 0 && event.x == 0.0f && event.y == 0.0f);
     }
     CHECK(tb_shutdown() == TB_OK);
+}
+
+// A program of the system, as a script in a folder of its own that is the only one on the PATH besides the usual two.
+static char programs[] = "/tmp/tb-programs.XXXXXX";
+
+static void write_program(const char *name, const char *script) {
+    char path[64];
+    snprintf(path, sizeof path, "%s/%s", programs, name);
+    FILE *file = fopen(path, "w");
+    CHECK(file != NULL && fprintf(file, "#!/bin/sh\n%s\n", script) > 0 && fclose(file) == 0);
+    CHECK(chmod(path, 0700) == 0);
+}
+
+static int32_t answer_of(uint8_t *out, size_t out_len) {
+    int32_t length = 0;
+    for (int i = 0; i < 500 && (length = tb_releases_read(out, out_len)) == 0; i++) sleep_ms(10);
+    CHECK(tb_releases_read(out, out_len) == TB_ERR_STATE); // that was the end of it
+    return length;
+}
+
+static void test_releases(void) {
+    CHECK(mkdtemp(programs) != NULL);
+    // The scripts name the tools of the system by their paths, so that nothing asks the real network.
+    // Without a session bus, since SDL would open the page in the real browser of whoever runs this.
+    CHECK(setenv("PATH", programs, 1) == 0 && setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nowhere", 1) == 0);
+    CHECK(start(TB_INIT_HEADLESS) == TB_OK);
+    static uint8_t out[TB_MAX_RELEASES];
+    CHECK(tb_releases_read(out, sizeof out) == TB_ERR_STATE);
+    CHECK(tb_releases_read(NULL, 0) == TB_ERR_ARGUMENT);
+    CHECK(tb_releases_ask() == TB_ERR_PLATFORM && tb_open_downloads() != TB_ERR_STATE); // there is no program yet
+
+    write_program("curl", "echo \"$*\"; /bin/sleep 0.1; echo end; echo loud >&2");
+    CHECK(tb_releases_ask() == TB_OK && tb_releases_ask() == TB_ERR_STATE);
+    int32_t length = answer_of(out, sizeof out);
+    const char *said = "-q -sf --proto =https --max-time 10 -A Trailbrake https://trailbrake.gg/releases.txt\nend\n";
+    CHECK(length == (int32_t)strlen(said) && memcmp(out, said, strlen(said)) == 0);
+    CHECK(tb_releases_ask() == TB_OK && answer_of(out, 10) == TB_ERR_LIMIT);
+
+    // Without a network, with an empty answer, and with one that is as long as it may be and longer.
+    write_program("curl", "echo half; exit 6");
+    CHECK(tb_releases_ask() == TB_OK && answer_of(out, sizeof out) == TB_ERR_PLATFORM);
+    write_program("curl", "exit 0");
+    CHECK(tb_releases_ask() == TB_OK && answer_of(out, sizeof out) == TB_ERR_PLATFORM);
+    write_program("curl", "/usr/bin/head -c 4096 /dev/zero");
+    CHECK(tb_releases_ask() == TB_OK && answer_of(out, sizeof out) == TB_MAX_RELEASES);
+    write_program("curl", "/usr/bin/head -c 4097 /dev/zero; exec /bin/sleep 100");
+    CHECK(tb_releases_ask() == TB_OK && answer_of(out, sizeof out) == TB_ERR_LIMIT);
+
+    // Without curl, by wget.
+    char path[64];
+    snprintf(path, sizeof path, "%s/curl", programs);
+    CHECK(unlink(path) == 0);
+    write_program("wget", "for last; do :; done; echo \"$last\"");
+    CHECK(tb_releases_ask() == TB_OK && answer_of(out, sizeof out) == 35);
+    CHECK(memcmp(out, "https://trailbrake.gg/releases.txt\n", 35) == 0);
+    snprintf(path, sizeof path, "%s/wget", programs);
+    CHECK(unlink(path) == 0);
+
+    // The browser, by the desktop's own program.
+    snprintf(path, sizeof path, "%s/opened", programs);
+    write_program("xdg-open", "echo \"$1\" > \"${0%/*}/part\"; /bin/mv \"${0%/*}/part\" \"${0%/*}/opened\"");
+    CHECK(tb_open_downloads() == TB_OK);
+    FILE *opened = NULL;
+    for (int i = 0; i < 500 && (opened = fopen(path, "r")) == NULL; i++) sleep_ms(10);
+    CHECK(opened != NULL && fgets((char *)out, sizeof out, opened) != NULL && fclose(opened) == 0);
+    CHECK(strcmp((char *)out, "https://trailbrake.gg/download.html?linux\n") == 0);
+    CHECK(unlink(path) == 0);
+    snprintf(path, sizeof path, "%s/xdg-open", programs);
+    CHECK(unlink(path) == 0);
+
+    // The end of the backend doesn't wait for an answer.
+    write_program("curl", "exec /bin/sleep 100");
+    CHECK(tb_releases_ask() == TB_OK && tb_releases_read(out, sizeof out) == 0);
+    snprintf(path, sizeof path, "%s/curl", programs);
+    const time_t before = time(NULL);
+    CHECK(tb_shutdown() == TB_OK && time(NULL) - before < 5);
+    CHECK(unlink(path) == 0 && rmdir(programs) == 0);
 }
 
 static void test_copy_and_computer(void) {
@@ -1874,6 +1955,7 @@ static const struct Case {
     { "pad-kinds", test_pad_kinds },
     { "key-names", test_key_names },
     { "copy-and-computer", test_copy_and_computer },
+    { "releases", test_releases },
     { "typing", test_typing },
     { "mouse-modes", test_mouse_modes },
     { "audio", test_audio },

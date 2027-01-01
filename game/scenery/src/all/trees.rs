@@ -2,10 +2,12 @@
 
 use track::parts::{SIGNS, side_of};
 use super::plots::{self, Plot};
+use super::town;
 use super::{Piece, country, scene::Scene};
 use track::parts::Parts;
 use super::build::{Builder, chance, noise};
 use super::canopy::Canopy;
+use super::terraces::Terraces;
 use math::{UP, Vec3, blend, vec3};
 use std::f64::consts::TAU;
 use tb_types::{Finish, Material};
@@ -33,6 +35,7 @@ const PINES: usize = 2;
 const BROAD: usize = 4;
 const BUSHES: usize = 8;
 const FERN: usize = 10;
+pub(super) const BEECH: usize = BROAD;
 pub(super) const OAK: usize = BROAD + 2;
 
 /// A tree, a bush or a fern.
@@ -52,7 +55,7 @@ pub struct Tree {
 
 /// Where a tree may stand: its foot, the row of the forest, from 0 at the track, and dice of its own, which give a number
 /// from 0 to 1 for each use.
-fn places(track: &Parts, scene: &Scene, plots: &[Plot], mut each: impl FnMut(Vec3, i64, &dyn Fn(u64) -> f64)) {
+fn places(track: &Parts, scene: &Scene, terraces: &Terraces, plots: &[Plot], mut each: impl FnMut(Vec3, i64, &dyn Fn(u64) -> f64)) {
     let line = &track.lay.line;
     let mut wanted = 0.0;
     for forest in track.forests.iter().chain(&scene.forests) {
@@ -77,7 +80,7 @@ fn places(track: &Parts, scene: &Scene, plots: &[Plot], mut each: impl FnMut(Vec
                 let (x, y) = at.point(SIGNS[forest.side] * (forest.offset + out) * at.level);
                 if has_room(track, x, y, WALL_GAP) && plots::is_free(plots, x, y, HOUSE_GAP) {
                     let dice = |use_of: u64| chance(i, j, 200 + 64 * number as u64 + use_of);
-                    each(vec3(x, y, land_height(track, scene, x, y)), j, &dice);
+                    each(terraces.land(track, scene, x, y), j, &dice);
                 }
             }
         }
@@ -86,8 +89,14 @@ fn places(track: &Parts, scene: &Scene, plots: &[Plot], mut each: impl FnMut(Vec
 
 pub(super) fn grown(track: &Parts, scene: &Scene) -> Vec<Tree> {
     let mut trees = Vec::new();
-    let plots = plots::all(track, scene);
-    places(track, scene, &plots, |foot, row, dice| {
+    let [mut plots, lawns] = plots::all(track, scene);
+    let mut planted = town::square_trees(track, scene, &plots);
+    planted.extend(town::park_trees(track, scene, &plots));
+    // Nothing grows by itself on what is paved.
+    plots.extend(town::lane_plots(track, scene));
+    plots.extend(lawns);
+    let terraces = Terraces::new(track, scene);
+    places(track, scene, &terraces, &plots, |foot, row, dice| {
         // Each stretch of the forest has more of one sort.
         let grove = noise(foot.x, foot.y, 70.0, 31) + 0.35 * (dice(2) - 0.5);
         let sort = if grove < 0.42 {
@@ -122,11 +131,12 @@ pub(super) fn grown(track: &Parts, scene: &Scene) -> Vec<Tree> {
             }
             let kind = if dice(use_of + 3) < 0.45 { FERN } else { BUSHES + if dice(use_of + 4) < 0.5 { 0 } else { 1 } };
             let bright = 0.8 + 0.4 * dice(use_of + 5);
-            let foot = vec3(x, y, land_height(track, scene, x, y));
+            let foot = terraces.land(track, scene, x, y);
             trees.push(Tree { kind, foot, turn: dice(use_of + 6) * TAU, size: 0.7 + 0.7 * dice(use_of + 7), tint: [bright; 3] });
         }
     });
-    trees.extend(country::chapel_trees(track, scene, &plots));
+    trees.extend(country::chapel_trees(track, scene, &terraces, &plots));
+    trees.extend(planted);
     // The trees shade each other, and what is low below them.
     let canopy = Canopy::new(track, &trees);
     for tree in &mut trees {
@@ -145,7 +155,7 @@ pub(super) fn plain(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
     for _ in 0..columns * rows {
         squares.push(Builder::new());
     }
-    places(track, scene, &plots::all(track, scene), |foot, _, dice| {
+    places(track, scene, &Terraces::new(track, scene), &plots::all(track, scene).concat(), |foot, _, dice| {
         let column = (foot.x - land.x) / SQUARE;
         let row = (foot.y - land.y) / SQUARE;
         if column >= 0.0 && row >= 0.0 && column < columns as f64 && row < rows as f64 {
@@ -161,11 +171,6 @@ pub(super) fn plain(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
 pub(super) fn reach(tree: &Tree) -> f64 {
     let wide = if tree.kind < PINES { 2.8 } else if tree.kind < BROAD { 2.6 } else if tree.kind < BUSHES { 4.0 } else { 0.0 };
     wide * tree.size
-}
-
-fn land_height(track: &Parts, scene: &Scene, x: f64, y: f64) -> f64 {
-    let found = track.lay.line.search(x, y);
-    track.lay.lie(&found.at, found.across).height + country::rise(track, scene, x, y)
 }
 
 /// Not on a road, its run-off, a wall or a stand, of whichever stretch is there. `wall_gap` is from a wall's face, in m.

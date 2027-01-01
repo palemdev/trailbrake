@@ -1,9 +1,10 @@
 #!/bin/bash
-# Builds, proves and tests everything, and compiles the simulation crates with stock Rust. Run it before a merge.
-#   ci.sh            uses the shared cache, so it proves only what is new
-#   ci.sh --cold     uses no cache at all, for a milestone; Rattle's library alone takes three minutes
-#   ci.sh STEP...    only these steps, and those that they need
-#   ci.sh --list     the names of the steps
+# Builds, proves and tests everything, and compiles the simulation crates with stock Rust. tools/merge runs it.
+#   ci.sh                    uses the shared cache, so it proves only what is new
+#   ci.sh --cold             uses no cache at all, for a milestone; Rattle's library alone takes three minutes
+#   ci.sh --fail-fast[=S]    stop launching new steps after the first failure, and stop running ones after S s (default 0)
+#   ci.sh STEP...            only these steps, and those that they need
+#   ci.sh --list             the names of the steps
 # Steps that need nothing of each other run side by side, and those that measure time run alone. target/ci/STEP.txt has
 # what each one said, and a failure in any fails the whole. Tests tagged `gpu` need the owner's desktop, so they are built
 # and not run.
@@ -28,7 +29,7 @@ setups        9 1000 build
 gt3           6 1000 build
 touring       6 1000 build
 laps          9 1500 build
-conditions    5  300 build
+conditions    7  300 build
 opponents     4  500 build
 judge         2  500 build
 races         2  500 build
@@ -71,8 +72,32 @@ step() {
             sim/timing/clock/for_stock.py --check
             # Whether the game cuts the letters of a track's name where they are on the sheet.
             python3 assets/beside/beside.py --check
+            # That the shader and the names for whoever builds shapes go by the list of the photo's surfaces.
+            backend/shaders/scans.py --check
+            # That the shaders of the demo in a browser, which are made from the game's, still compile.
+            backend/web/shaders.py --check
             # That the comparison of pictures in game/check.sh notices small changes.
             tools/looks --test
+            # That tools/full-checks's diff scoping stays conservative.
+            tools/check_scope.py --test
+            # That tools/merge puts nothing on main but what was approved and checked.
+            tools/merge --test
+            # That tools/publish skips this file only after a whole pass, with nothing but documents changed since.
+            tools/ci_passed --test
+            # That tools/cleanup-merged removes only clean, merged worktrees and test versions.
+            tools/cleanup-merged --test
+            # That tools/stock_build.py's LRU cache eviction keeps fresh artifacts and stays bounded.
+            python3 tools/stock_build.py --test-gc
+            # That tools/check_races's input hash, stamp and parallel long-race handling work.
+            tools/check_races --test
+            # That tools/rbuild's queue fast-lane priority and anti-starvation aging work.
+            tools/rbuild --test
+            # That tools/simrun pauses on timing-checks.lock, ignores GPU locks, and backfills without starving large jobs.
+            timeout 30 tools/simrun --test
+            # That game/check/run.py leaves timing-checks.lock free during beside and holds it cleanly for # Alone: / retries.
+            timeout 30 python3 game/check/run.py --test
+            # That tools/together's --fail-fast grace window stops long steps cleanly.
+            tools/together --test
             ;;
         # The track file is made from its layout.
         track) tools/track/track.py --check ;;
@@ -90,7 +115,7 @@ step() {
         build) tools/rbuild ${CI_COLD:+--cold} build //... ;;
         verdict)
             # A green build doesn't show that the simulator is proved, so this looks at where the programs come from.
-            tools/verdict.py //simlab //simlab/lap //simlab/race:races //server
+            tools/verdict.py --no-build //simlab //simlab/lap //simlab/race:races //server
             ;;
         tests) tools/rbuild test --test_tag_filters=-gpu //... ;;
         input) last input bazel-bin/game/input/lab/lab ;;
@@ -106,8 +131,11 @@ step() {
         store) game/store/lab/check.sh ;;
         # The vehicle suite, which also measures how long a step takes.
         speed)
-            last simlab bazel-bin/simlab/simlab all
-            simlab/check/conditions.sh bazel-bin/simlab/simlab
+            mkdir -p "$HOME/.cache/trailbrake"
+            exec 8> "$HOME/.cache/trailbrake/timing-checks.lock"
+            flock --shared 8
+            last simlab bazel-bin/simlab/simlab all 8>&-
+            simlab/check/conditions.sh bazel-bin/simlab/simlab 8>&-
             ;;
         # A second model of the car in Python that has to agree.
         handling) simlab/check/handling.py bazel-bin/simlab/simlab | tail -n 1 ;;
@@ -156,7 +184,12 @@ step() {
         # Setups of the car.
         setups) last setups tools/check_setups --no-build --no-nice ;;
         stock) sim/stock.sh test ;;
-        stock-speed) sim/target/simlab ;;
+        stock-speed)
+            mkdir -p "$HOME/.cache/trailbrake"
+            exec 8> "$HOME/.cache/trailbrake/timing-checks.lock"
+            flock --shared 8
+            sim/target/simlab 8>&-
+            ;;
         # From here on: the same results from both compilers.
         same)
             sim/elementary/accuracy.py measure bazel-bin/sim/elementary/probe/probe sim/target/probe --count 3000
@@ -188,42 +221,59 @@ step() {
         # The game compiles for Windows, and the simulation gives the same bits there. What needs a window is for
         # tools/windows/check --window.
         windows) tools/windows/build ;;
-        wine) tools/windows/check --no-rules ;;
+        wine) tools/windows/check --no-rules --no-build ;;
         wine-rules) tools/windows/check --rules ;;
         *) echo "ci.sh: there is no step $1" >&2; return 2 ;;
     esac
 }
 
 only=
-case ${1:-} in
-    "") ;;
-    --cold) export CI_COLD=1 ;;
-    --list) awk 'NF { print $1 }' <<< "$steps"; exit ;;
-    --step)
-        # For tools/together, in a shell of its own: a failure in the middle of a step has to end it.
-        trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
-        step "$2"
-        exit
-        ;;
-    -*) sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
-    *)
-        # With what each needs, and what that needs.
-        only=" $* "
-        for name in "$@"; do
-            line=$(awk -v name="$name" '$1 == name' <<< "$steps")
-            [ -n "$line" ] || { echo "ci.sh: there is no step $name. \`ci.sh --list\` names them" >&2; exit 2; }
-            read -r _ _ _ after <<< "$line"
-            only+="$after "
-        done
-        steps=$(awk -v only="$only" 'index(only, " " $1 " ")' <<< "$steps")
-        ;;
-esac
+fail_fast=()
+while [ $# -gt 0 ]; do
+    case $1 in
+        --cold) export CI_COLD=1; shift ;;
+        --fail-fast) fail_fast=(--fail-fast=0); shift ;;
+        --fail-fast=*)
+            val=${1#--fail-fast=}
+            [[ $val =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "ci.sh: invalid --fail-fast value: $val" >&2; exit 2; }
+            fail_fast=("$1")
+            shift
+            ;;
+        --list) awk 'NF { print $1 }' <<< "$steps"; exit ;;
+        --step)
+            [ $# -ge 2 ] || { echo "ci.sh: --step needs a step name" >&2; exit 2; }
+            # For tools/together, in a shell of its own: a failure in the middle of a step has to end it.
+            trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
+            step "$2"
+            exit
+            ;;
+        -*) sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+if [ $# -gt 0 ]; then
+    # With what each needs, and what that needs.
+    only=" $* "
+    for name in "$@"; do
+        line=$(awk -v name="$name" '$1 == name' <<< "$steps")
+        [ -n "$line" ] || { echo "ci.sh: there is no step $name. \`ci.sh --list\` names them" >&2; exit 2; }
+        read -r _ _ _ after <<< "$line"
+        only+="$after "
+    done
+    steps=$(awk -v only="$only" 'index(only, " " $1 " ")' <<< "$steps")
+fi
 mkdir -p target
 exec 9> target/ci.lock
 flock -n 9 || { echo "ci.sh: it already runs in this folder" >&2; exit 2; }
 rm -rf target/ci
+# Only a whole run counts for tools/publish. If this can't tell what the run is about, the run goes on and doesn't count.
+began=
+[ -n "$only" ] || began=$(tools/ci_passed begin) || began=
 # Whoever waits for this waits longer than for other work, so it gets more of the processor. game/check.sh gets the most.
 first=(systemd-run --user --scope --quiet --collect -p CPUWeight=1000 --)
 "${first[@]}" true 2> /dev/null || first=()
-"${first[@]}" tools/together target/ci ./ci.sh --step <<< "$steps"
-[ -n "$only" ] || echo "ci.sh: everything passes"
+"${first[@]}" tools/together "${fail_fast[@]}" target/ci ./ci.sh --step <<< "$steps"
+if [ -z "$only" ]; then
+    [ -z "$began" ] || tools/ci_passed record "$began" || true
+    echo "ci.sh: everything passes"
+fi

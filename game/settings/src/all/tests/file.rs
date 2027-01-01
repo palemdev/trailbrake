@@ -25,6 +25,9 @@ fn changed() -> Values {
     assert!(controls.on(Control::Brake).keys == [None, Some(81)]);
     assert!(controls.assign_button(Control::Mouse, 13).is_ok());
     values.set_controls(controls);
+    values.set_place(false, 2, Some([100.0, 5.5, 120.0]));
+    values.set_place(false, 6, Some([0.0, 12.34, 60.0]));
+    values.set_place(true, 0, Some([50.0, 100.0, 150.0]));
     values
 }
 
@@ -35,7 +38,7 @@ fn what_is_written_reads_back_the_same() {
         assert!(found == Found { values, unknown: Vec::new(), complaint: None });
     }
     let text = text_of(&Found { values: changed(), unknown: Vec::new(), complaint: None });
-    for line in ["[display]", "speed_unit = mph", "rumble = 0", "mouse_speed = 25", "throttle = 23, 82", "brake = none, 81", "abs = none"] {
+    for line in ["[display]", "speed_unit = mph", "rumble = 0", "mouse_speed = 25", "throttle = 23, 82", "brake = none, 81", "abs = none", "[places]\nmap = 100, 5.5, 120\nmirror = 0, 12.3, 60\n", "[places_in_vr]\ntimes = 50, 100, 150\n"] {
         assert!(text.contains(line));
     }
 }
@@ -160,8 +163,8 @@ fn no_file_makes_it_panic() {
 /// A name in the file never gets another meaning, and neither do the defaults change by chance.
 #[test]
 fn the_names_and_defaults_are_these() {
-    let standard = "[driving]\ncar = roadster\nlivery = orange\ntrack = falkenbruch\nabs = on\ntraction_control = on\nautomatic_shifting = on\nnew_tyres = warm\nai_agent = off\n\n\
-        [display]\nfullscreen = on\nquality = automatic\nscale = automatic\nspeed_unit = km/h\ncamera = cockpit\nmonitors = one\nheadset = off\nghost = on\nattempts = on\nframe_rate = on\nwheel_force = on\nradar = on\nmirror = on\ncockpit_gauges = screen\n\n\
+    let standard = "[driving]\ncar = roadster\nlivery = orange\ntrack = falkenbruch\ntime_of_day = afternoon\nweather = dry\nhas_driven = off\nfirst_drive = not_yet\nabs = on\ntraction_control = on\nautomatic_shifting = on\nnew_tyres = warm\nai_agent = off\nnew_versions = on\n\n\
+        [display]\nfullscreen = on\nquality = automatic\nscale = automatic\nspeed_unit = km/h\ncamera = cockpit\nmonitors = one\nheadset = off\nracing_line = off\nair = off\nair_stripes = off\nghost = on\nsize = 100\ntimes = on\ngap = on\nmap = on\nspeed = on\ntyre_gauge = on\nplayers = on\nattempts = on\nradar = on\nmirror = on\nframe_rate = on\nwheel_force = on\ncockpit_gauges = screen\n\n\
         [monitors]\nwidth = 60\nframe = 10\ndistance = 65\nangle = 45\nview = 100\n\n\
         [vr]\nseat_height = 0\nseat_forward = 0\ndisplay_size = 100\ndisplay_distance = 100\ndisplay_height = 0\nbumps = calm\n\n\
         [sound]\nvolume = 100\nengine = 100\ntyres = 100\n\n\
@@ -213,5 +216,19 @@ fn a_newer_control_loses_a_key_that_has_a_job_now() {
     assert!(!written.contains("horn = 11") && !written.contains("lights = 8"));
     for line in ["shift_up = 8, 12\n", "lights = 13\n", "horn = 7\n", "field = 11\n"] {
         assert!(written.contains(line));
+    }
+}
+
+/// Whoever never moves a part has no line of it, and a wrong one costs only itself.
+#[test]
+fn a_wrong_place_is_told_and_costs_nothing_else() {
+    assert!(!text_of(&Found::standard()).contains("[places"));
+    for wrong in ["100, 5", "100, 5, 100, 1", "100, 5, 59", "101, 5, 100", "-1, 5, 100", "NaN, 5, 100", "inf, 5, 100", "left", "1, , 100", "1, x, 5, 100"] {
+        let found = read_text(&format!("[controls]\nrumble = 40\n[places]\nmap = {wrong}\ntimes = 10, 20, 100\n"));
+        let complaint = found.complaint.unwrap_or_default();
+        assert!(complaint.contains("line 4: `map` needs") && !complaint.contains("more)"), "{wrong}");
+        let places = found.values.places(false);
+        assert!(places[2].is_none() && places[0] == Some([10.0, 20.0, 100.0]) && found.values.number(Setting::Rumble) == 40.0);
+        assert!(found.values.places(true).iter().all(|place| place.is_none()));
     }
 }

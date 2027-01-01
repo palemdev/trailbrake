@@ -3,7 +3,7 @@
 use sim::{Observer, State};
 use tb_types::{Lap, LapTime, LapTimes, Snapshot, TrackPoint};
 use timing::{Splits, Timer};
-use wire::{Drive, Fate, Ruling, Stage, Values, Wish};
+use wire::{Contact, Drive, Fate, Ruling, Stage, Values, Wish};
 
 use super::inbox::Inbox;
 use super::{Address, World};
@@ -31,9 +31,23 @@ impl Rate {
     }
 }
 
+/// Of somebody whose connection was lost in qualifying or in the countdown after it.
+pub(super) struct KeptLap {
+    /// Its number, and the one before it if they may not have heard of a new one. 0 is none.
+    pub(super) connections: [u64; 2],
+    /// By the clock, in microseconds.
+    pub(super) lost_at: u64,
+    /// They drive on with it, since setups are fixed.
+    pub(super) setup: Values,
+    pub(super) best: Option<u64>,
+    pub(super) sectors: Splits,
+}
+
 pub(super) struct Player {
     pub(super) address: Address,
     pub(super) connection: u64,
+    /// The number that they came back with, until something comes from the new connection. 0 is none.
+    pub(super) came_with: u64,
     /// From the hello, by which a repeated wish to join is known.
     pub(super) number: u64,
     pub(super) name: String,
@@ -87,6 +101,12 @@ pub(super) struct Player {
     pub(super) judged_at: u64,
     pub(super) stalls: u32,
     pub(super) has_stalled: bool,
+    /// In this race too: the penalties together in s, the points, the last contact that gave some, and the number and the
+    /// points of the last charge.
+    pub(super) penalty: u32,
+    pub(super) points: u32,
+    pub(super) contact: Option<Contact>,
+    pub(super) charged: (u32, u32),
 }
 
 impl Player {
@@ -100,6 +120,7 @@ impl Player {
         Player {
             address,
             connection,
+            came_with: 0,
             number,
             name,
             livery: 0,
@@ -136,6 +157,10 @@ impl Player {
             judged_at: 0,
             stalls: 0,
             has_stalled: false,
+            penalty: 0,
+            points: 0,
+            contact: None,
+            charged: (0, 0),
         }
     }
 
@@ -156,10 +181,16 @@ impl Player {
     /// Nothing was ruled yet, as at the start of a practice or a race.
     pub(super) fn forget_rules(&mut self) {
         (self.ruling, self.judged_at, self.stalls, self.has_stalled) = (None, 0, 0, false);
+        (self.penalty, self.points, self.contact, self.charged) = (0, 0, None, (0, 0));
     }
 
     /// The clock hears of the present snapshot, at the end of this tick. It gives the lap that has just ended with a time.
     pub(super) fn time(&mut self, tick: u64) -> Option<LapTime> {
+        self.time_if(tick, true)
+    }
+
+    /// The same, but a lap that has just ended can only be the best one if it `counts`.
+    pub(super) fn time_if(&mut self, tick: u64, counts: bool) -> Option<LapTime> {
         let before = self.laps.lap;
         self.laps = self.timer.after(&self.snapshot);
         if let Lap::Timed { ticks: 0, .. } = self.laps.lap {
@@ -173,10 +204,15 @@ impl Player {
             return None;
         }
         self.last = Some(last);
-        if last.is_valid && self.best.is_none_or(|best| last.ticks < best) {
+        if counts && last.is_valid && self.best.is_none_or(|best| last.ticks < best) {
             (self.best, self.best_sectors) = (Some(last.ticks), self.timer.details().last);
         }
         Some(last)
+    }
+
+    /// Whether the lap that this car is on had begun by the tick `last` and can still count.
+    pub(super) fn is_on_a_lap_of(&self, last: u64) -> bool {
+        self.has_car && self.lap_since <= last && matches!(self.laps.lap, Lap::Timed { is_valid: true, .. })
     }
 
     /// The lap for the board.

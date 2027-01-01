@@ -34,8 +34,18 @@
 //!     races strangers [COUNT [FROM]] [trace]
 //!                                         three opponents come up behind somebody who brakes early, or who drives back onto
 //!                                         the road in front of them: how hard they hit each other. FROM is the first trial
-//!     races duel [few|KIND]               one opponent against one other car, from close starts at speed: whether it presses,
-//!                                         gets past, holds its place and drives fairly, as docs/RACECRAFT.md wants
+//!     races pack [RACES [SEED]] [trace]   twelve opponents from the grid and no person: how much time each loses to the others.
+//!                                         `trace` tells of each contact above 1 m/s
+//!     races fight [RACES [SEED]] [WAY...] [trace]
+//!                                         eleven opponents of strength 100 and a person who is as quick as the best of them and
+//!                                         begins last, and one who is a little slower and begins third: which places they
+//!                                         win and lose, how much the opponents slow down for them, and the contacts. A WAY is
+//!                                         a file with the places of a recorded drive, as in `Skill::recorded`: then somebody
+//!                                         drives that way from the last place, and doesn't give way to those beside them
+//!     races duel [few|KIND] [from TURN] [long]
+//!                                         one opponent against one other car, from close starts at speed: whether it presses,
+//!                                         gets past, holds its place and drives fairly, as docs/RACECRAFT.md wants. TURN is
+//!                                         the first start, 0 without it, and a `long` one lasts three laps
 //!     races duel trace KIND SHARE TURN    one of them, with what the opponent does and why every 0.1 s
 //!     races rude [COUNT] [trace]          one that brakes hard, stands on the line, comes the wrong way, and weaves. `trace`
 //!                                         tells of each hit
@@ -63,9 +73,11 @@
 mod attacker;
 mod clean;
 mod duel;
+mod fight;
 mod judge;
 mod lapping;
 mod limits;
+mod pack;
 mod pileup;
 mod places;
 mod points;
@@ -113,6 +125,8 @@ fn main() -> std::process::ExitCode {
         Some("line") => whole::line(&choice, &words[1..]),
         Some("chase") => rude::chase(&choice, &words[1..]),
         Some("starts") => starts::starts(&choice, &words[1..]),
+        Some("pack") => pack::pack(&choice, &words[1..]),
+        Some("fight") => fight::fight(&choice, &words[1..]),
         Some("duel") => duel::duel(&choice, &words[1..]),
         Some("rude") => rude::rude(&choice, &words[1..]),
         Some("pileup") => pileup::pileup(&choice, &words[1..]),

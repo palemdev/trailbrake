@@ -81,7 +81,7 @@ impl Observer {
         // the wheels are, and the state keeps nothing of them.
         let mut near = state.segments;
         let mut wheel = |i: usize| {
-            let Under { surface, rib_height, ribs } = road.under(centres[i], &mut near[i]);
+            let Under { surface, rib_height, ribs, bumps } = road.under(centres[i], &mut near[i]);
             let (tyre, peak): (&MagicFormula, &Peak) =
                 if i < 2 { (&car.front_tyre, &self.front) } else { (&car.rear_tyre, &self.rear) };
             let slip = &state.tyres[i];
@@ -89,7 +89,9 @@ impl Observer {
             let turning = state.chassis.angular_velocity.cross(centres[i] - state.chassis.position);
             let rate = (state.chassis.velocity + turning).dot(ribs).abs();
             let tread = &state.treads[i];
+            let speed = (state.chassis.velocity + turning).length();
             let condition = car.rubber.grip_of(tread);
+            let grip = condition * car.water.share(surface.water, speed);
             Wheel {
                 centre: poses[i].centre,
                 steer: poses[i].steer,
@@ -99,12 +101,13 @@ impl Observer {
                 load,
                 slip_ratio: slip.slip_ratio,
                 slip_tangent: slip.slip_tangent,
-                grip_used: tyre.on(&surface, condition).grip_used(peak, slip, load),
+                grip_used: tyre.on(&surface, grip).grip_used(peak, slip, load),
                 tread_temperature: tread.temperature(),
                 wear: tread.wear,
                 condition,
                 surface: surface.kind,
                 ribs: Ribs { height: rib_height, rate },
+                bumps,
             }
         };
         let wheels = [wheel(0), wheel(1), wheel(2), wheel(3)];

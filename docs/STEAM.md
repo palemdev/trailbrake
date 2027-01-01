@@ -57,10 +57,10 @@ Valve asks [six questions](https://partner.steamgames.com/doc/store/earlyaccess)
 > We don't know yet. It stays until the cars, the opponents, steering wheels and driving with others work as well as we want. We'd rather name no date than a wrong one.
 >
 > **How is the full version planned to differ from the Early Access version?**
-> We want better opponents, proven support for steering wheels, and races with others that are no longer an experiment. Plans can change, so please judge the game by what is in it today.
+> We want better opponents, support for more steering wheels, and races with others that are no longer an experiment. Plans can change, so please judge the game by what is in it today.
 >
 > **What is the current state of the Early Access version?**
-> Three cars, from an open roadster to a GT3, and three tracks. You can drive against your own ghost, race up to 11 computer opponents, and change the car's setup. Steering wheels, which nobody has tried with a real one yet, and driving with others are experiments. Known: the opponents brake too much around others, and make more mistakes on the street circuit.
+> Three cars, from an open roadster to a GT3, and three tracks. You can drive against your own ghost, race up to 11 computer opponents, and change the car's setup. Steering wheels work and were tested with direct drive, and we want to hear how other wheels feel. Driving with others is an experiment. Known: the opponents brake too much around others, and make more mistakes on the street circuit.
 >
 > **Will this game be priced differently during and after Early Access?**
 > No. Trailbrake is free and open source, and there is nothing to buy in it.
@@ -72,7 +72,7 @@ Go through the third and fourth answer again before the page is handed in.
 
 ## 3. The store page
 
-What [WEBSITE.md](WEBSITE.md) says a page may claim holds here too: no "most realistic", no proofs for the download, and wheels and driving with others only as experiments.
+What [WEBSITE.md](WEBSITE.md) says a page may claim holds here too: no "most realistic", no proofs for the download, and driving with others only as an experiment.
 
 **Name:** Trailbrake. **Short description:**
 
@@ -91,7 +91,7 @@ What [WEBSITE.md](WEBSITE.md) says a page may claim holds here too: no "most rea
 >
 > **Free.** No ads and nothing to buy. The source is open, under the MIT License.
 >
-> An Xbox controller is best. Keyboard and mouse work too. Steering wheels are an experiment that nobody has tried with a real wheel yet.
+> An Xbox controller is best. Keyboard and mouse work too. Steering wheels work too, and were tested with direct drive.
 >
 > **A strong wheel can hurt your hands.** Set its strength low in its own software, keep its switch within reach, and take your hands off for the test of the motor. If the game freezes, the wheel may go on pushing until you switch it off.
 
@@ -100,7 +100,7 @@ The page says "free" and doesn't promise it for good: the owner decided that. Va
 | Field | Value |
 |---|---|
 | Genre, tags | Racing, Simulation. Tags: Racing, Automobile Sim, Driving, Realistic, Physics, Singleplayer, Multiplayer, Controller, Free to Play, Early Access |
-| Systems | Windows and Linux. No Mac, as on itch.io. |
+| Systems | Windows and Linux. No Mac on Steam for now, though itch.io has it. |
 | Windows needs | 64-bit Windows 10 or 11, and a graphics card with Vulkan 1.3 |
 | Linux needs | glibc 2.34, a processor with AVX2, and a graphics card with Vulkan 1.3 |
 | Slowest card for the page | To measure. We know the RTX 2070 and the RTX 3080. The GTX 1650 is an aim that nobody has tried ([M2-LOOKS.md](M2-LOOKS.md)). |
@@ -138,13 +138,13 @@ Sizes from Valve's pages for the [store](https://partner.steamgames.com/doc/stor
 
 ## 5. The game under Steam
 
-**Before strangers get it.** No wheel has been tried yet, and most of Windows is open in [WINDOWS.md](WINDOWS.md):
+**Before strangers get it.** Wheels were tested with direct drive only, and most of Windows is open in [WINDOWS.md](WINDOWS.md):
 
 | Test | Why |
 |---|---|
 | Windows on a real screen: gamepad, rumble, sound, fullscreen, Alt+Tab, display scaling | Never tried there |
 | An AMD and an Intel graphics card | Only NVIDIA has been tried on Windows |
-| A real steering wheel, after [WHEEL-TEST.md](WHEEL-TEST.md) | People on Steam will connect one, whatever the page says |
+| Other steering wheels, after [WHEEL-TEST.md](WHEEL-TEST.md) | People on Steam will connect all kinds |
 | A race of several people on a server | So far only scripted players |
 
 **Once the app exists,** on its private branch:

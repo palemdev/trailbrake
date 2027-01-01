@@ -20,15 +20,16 @@ struct Exercise {
     /// The last result, and where the picture is between two ticks.
     last: Outcome,
     share: f64,
+    head_start: f64,
 }
 
 impl Exercise {
     /// Made of a drive at 20 m/s.
     fn new() -> Exercise {
-        let mut one = Exercise { drive: Drive::new(), number: 0, held: 0, last: outcome(0, End::Done, 0, false), share: 1.0 };
+        let mut one = Exercise { drive: Drive::new(), number: 0, held: 0, last: outcome(0, End::Done, 0, false), share: 1.0, head_start: 0.0 };
         one.begin(0);
         one.go(20.0, PIECE);
-        one.drive.notes.push(Note::Practice(PracticeNote::Made(outcome(0, End::Done, one.held, true), Beginning { lesson: 0, start: Start::NONE })));
+        one.drive.notes.push(Note::Practice(PracticeNote::Made(outcome(0, End::Done, one.held, true), Beginning { lesson: 0, start: Start::NONE, is_variant: false })));
         one.look(Stage::Over { left: 1500 });
         one
     }
@@ -89,7 +90,7 @@ impl Exercise {
         let time = self.drive.now();
         self.drive.laps.hear(&self.drive.notes, &time);
         self.drive.notes.clear();
-        self.drive.laps.follow(&reading)
+        self.drive.laps.follow_ahead(&reading, self.head_start)
     }
 
     fn drives(&mut self) -> Shown {
@@ -120,7 +121,11 @@ fn an_attempt_goes_against_the_first_drive_and_then_the_best_attempt() {
     let shown = one.look(Stage::LeadIn { left: 100 });
     assert!(shown.ghost.is_none() && shown.against == Some((Rival::Attempt(1), 2500)));
     // The agent gets both, each from its start to its end, and only once.
-    let read = |(_, number, bytes): (u32, u32, Vec<u8>)| (number, trace::file::read(&bytes).unwrap().1.end());
+    let read = |(_, number, bytes): (u32, u32, Vec<u8>)| {
+        let (head, path) = trace::file::read(&bytes).unwrap();
+        assert!(head == "[attempt]\nweather = dry\n");
+        (number, path.end())
+    };
     assert!(one.drive.laps.take_attempts(|_| true).into_iter().map(read).eq([(0, 5000), (1, 2500)]));
     assert!(one.drive.laps.take_attempts(|_| true).is_empty());
     // Slower than that, and off the track. The ghost is through, rolls on and is gone.
@@ -139,6 +144,23 @@ fn an_attempt_goes_against_the_first_drive_and_then_the_best_attempt() {
     assert!(one.drives().against == Some((Rival::Attempt(1), 2500)));
 }
 
+/// It waits at the start, sets off before the driver, and is where its time says at the end, so whoever is in front then has
+/// beaten it. The gap says what one sees.
+#[test]
+fn a_ghost_with_a_head_start_is_ahead_until_it_is_caught() {
+    let mut one = Exercise { head_start: 1000.0, ..Exercise::new() };
+    for (left, way) in [(2000, 0.0), (1000, 0.0), (500, 10.0)] {
+        assert!(near(way_of(&one.look(Stage::LeadIn { left })), way, 0.05), "{left}");
+    }
+    // As fast as the ghost was.
+    one.begin(1);
+    for (to, way) in [(1.0, 20.8), (50.0, 60.0), (90.0, 92.0)] {
+        one.go(20.0, to);
+        let shown = one.drives();
+        assert!(near(way_of(&shown), way, 0.3) && near(shown.gap.unwrap(), 50.0 * (way - to), 25.0), "{to}: {shown:?}");
+    }
+}
+
 /// One can end as the next exercise begins, and before anybody has asked for its path.
 #[test]
 fn an_attempt_stays_with_its_exercise() {
@@ -148,7 +170,7 @@ fn an_attempt_stays_with_its_exercise() {
     one.end(End::Done, true);
     one.begin(0);
     one.go(20.0, PIECE);
-    one.drive.notes.push(Note::Practice(PracticeNote::Made(outcome(0, End::Done, one.held, true), Beginning { lesson: 7, start: Start::NONE })));
+    one.drive.notes.push(Note::Practice(PracticeNote::Made(outcome(0, End::Done, one.held, true), Beginning { lesson: 7, start: Start::NONE, is_variant: false })));
     one.look(Stage::Over { left: 1500 });
     one.drive.notes.push(Note::Practice(PracticeNote::Ended));
     one.look(Stage::Over { left: 1400 });
@@ -181,7 +203,7 @@ fn a_best_attempt_with_a_hole_has_no_ghost() {
 fn an_exercise_begins_without_the_ghost_of_another() {
     let mut one = Exercise::new();
     let failed = outcome(0, End::Failed(Reason::OffTrack), 5000, false);
-    one.drive.notes.push(Note::Practice(PracticeNote::Made(failed, Beginning { lesson: 0, start: Start::NONE })));
+    one.drive.notes.push(Note::Practice(PracticeNote::Made(failed, Beginning { lesson: 0, start: Start::NONE, is_variant: false })));
     one.look(Stage::LeadIn { left: 100 });
     one.begin(1);
     assert!(one.drives().against.is_none());
@@ -215,4 +237,23 @@ fn after_a_fault_the_ghost_stands_still_too() {
         way_of(&one.look(Stage::Over { left: 900 }))
     });
     assert!(ways[0] == ways[1] && ways[1] == ways[2]);
+}
+
+/// The line is 50 m after the start.
+#[test]
+fn an_attempt_is_compared_with_the_first_drive_place_by_place() {
+    let mut one = Exercise::new();
+    one.begin(1);
+    one.go(20.0, 60.0);
+    one.go(40.0, 80.0);
+    one.go(10.0, PIECE);
+    one.end(End::Done, false);
+    one.look(Stage::Over { left: 1500 });
+    let (own, first) = one.drive.laps.stretches(1, &[0.0, 60.0, 80.0, PIECE]).unwrap();
+    for (found, (ticks, slowest)) in own.iter().zip([(3000.0, 20.0), (500.0, 40.0), (2000.0, 10.0)]) {
+        assert!(near(found.ticks, ticks, 25.0) && near(found.slowest, slowest, 0.01), "{own:?}");
+    }
+    assert!(first.iter().zip([3000.0, 1000.0, 1000.0]).all(|(found, ticks)| near(found.ticks, ticks, 1.0) && near(found.slowest, 20.0, 0.01)), "{first:?}");
+    // Only of the last one.
+    assert!(one.drive.laps.stretches(0, &[0.0, 60.0]).is_none() && one.drive.laps.stretches(2, &[0.0, 60.0]).is_none());
 }

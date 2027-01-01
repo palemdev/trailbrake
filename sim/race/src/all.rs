@@ -50,7 +50,7 @@ pub use rules::{penalty_for, Counted, Judged, Level, BLACK_FLAG};
 /// What the judge shows a driver, and how it judged.
 pub use stewards::{Account, Against, Flag, Kind, Measure, Outing, Reference, Ruling};
 /// Incident points, and what gave them.
-pub use stewards::{Charge, Points, What};
+pub use stewards::{limit_for, Charge, Points, What};
 
 use tb_types::ControlInput;
 

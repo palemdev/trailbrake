@@ -1,7 +1,7 @@
 //! Exercises out of recordings, on the made-up ring.
 
 use super::super::lesson::{Lesson, NoLesson, Shown, Spot};
-use super::super::practice::{PracticeNote, PracticeNow};
+use super::super::practice::{Follows, PracticeNote, PracticeNow};
 use super::practice::{by_stick, THROUGH};
 use super::*;
 use exercise::{End, Forgotten, Refusal, Stage as Step};
@@ -32,7 +32,7 @@ impl Tape for Reel {
         let file = file.clone().unwrap();
         let why = match why {
             Jump::Start => {
-                let header = Header { car: file, track: TrackFile::none(), program: String::from("test") };
+                let header = Header { car: file, track: TrackFile::none(), weather: tb_types::Weather::Dry, program: String::from("test") };
                 self.writer = Some(Writer::new(&header, state));
                 self.file.clear();
                 return;
@@ -66,7 +66,7 @@ fn of_mass(mass: u32) -> String {
 }
 
 fn prepared(car: &str) -> Prepared {
-    Prepared::of(car_file::parse_car(car).unwrap(), CarFile::new(car)).unwrap()
+    Prepared::of(car_file::parse_car(car).unwrap(), CarFile::new(car), Weather::Dry).unwrap()
 }
 
 fn stage(car: &str) -> Lane {
@@ -381,6 +381,29 @@ fn the_next_one_waits_for_the_attempt() {
     drive(&mut new, 100);
     assert!(exercise(&new).lesson == 8 && new.runner.car == car_file::parse_car(&heavier).unwrap());
 
+    // The numbers go on if they are to, and as another start of the same one it keeps the last result.
+    let (standing, said) = (exercise(&new), notes(&mut new).len());
+    assert!(standing.number == 0 && said > 0);
+    for (number, follows, is_variant) in [(20, Follows::CountsOn, false), (21, Follows::Varies, true), (22, Follows::Anew, false)] {
+        drive(&mut new, 3000);
+        let old = exercise(&new);
+        assert!(old.number == if number == 20 { 1 } else { number - 19 }, "{number} {old:?}");
+        new.shared.orders.next_lesson = Some(Box::new(made(next(3500)).numbered(number).following(follows)));
+        drive(&mut new, 10);
+        new.shared.orders.wants_reset = true;
+        drive(&mut new, 100);
+        let now = exercise(&new);
+        let is_anew = follows == Follows::Anew;
+        assert!(now.lesson == number && now.number == if is_anew { 0 } else { old.number }, "{number} {now:?}");
+        assert!(now.last.number == if is_variant { old.number } else { 0 }, "{number} {now:?}");
+        let begun = notes(&mut new).iter().any(|note| matches!(note, Note::Practice(PracticeNote::Made(first, now)) if now.is_variant == is_variant && first.number == 0));
+        assert!(begun, "{number}");
+    }
+    new.shared.orders.next_lesson = Some(of_heavier(8));
+    drive(&mut new, 10);
+    new.shared.orders.wants_reset = true;
+    drive(&mut new, 100);
+
     // One that isn't wanted any more goes, and no other one with it.
     let dropped = |stage: &mut Lane| -> Vec<u32> {
         notes(stage).iter().filter_map(|note| if let Note::Practice(PracticeNote::Dropped(number)) = note { Some(*number) } else { None }).collect()
@@ -430,4 +453,29 @@ fn the_next_one_waits_for_the_attempt() {
     own.shared.orders.wants_practice_end = true;
     drive(&mut own, 100);
     assert!(own.runner.car == car_file::parse_car(&heavy).unwrap());
+}
+
+/// A new drive that begins elsewhere ends an exercise and has the player's own car, at rest. A reset leads to the usual start.
+#[test]
+fn a_drive_can_begin_elsewhere() {
+    let mut old = stage(ROADSTER);
+    drive(&mut old, BEFORE);
+    let from = spot(&old);
+    drive(&mut old, 3000);
+    let to = spot(&old);
+    pause(&mut old);
+    let heavy = of_mass(1100);
+    let mut new = stage(&heavy);
+    new.shared.orders.lesson = Some(Box::new(find(&old.runner.tape, &from, &to).ok().unwrap()));
+    drive(&mut new, 100);
+    let place = TrackPoint { distance: 40.0, offset: 1.0 };
+    (new.shared.orders.wants_begin, new.shared.orders.begins_at) = (true, Some(place));
+    step(&mut new, RawInput::NONE);
+    let there = new.latest().place.unwrap();
+    assert!((there.distance - 40.0).abs() < 1.0 && (there.offset - 1.0).abs() < 0.5, "{there:?}");
+    assert!(new.latest().body.velocity.length() < 0.5 && new.shared.reading(0).practice == PracticeNow::Off);
+    assert!(new.runner.car == car_file::parse_car(&heavy).unwrap());
+    new.shared.orders.wants_reset = true;
+    step(&mut new, RawInput::NONE);
+    assert!((new.latest().place.unwrap().distance - 40.0).abs() > 5.0);
 }

@@ -1,42 +1,172 @@
 #!/bin/bash
-# Runs everything once, as before a merge into `main`: ci.sh, then game/check.sh. About 17 minutes on a busy PC.
+# Runs the pre-merge checks once, scoped to what this branch changes (or everything on `main` / with `--all`).
 #
-#   tools/full-checks              run it in this checkout, after whoever is running it already
+#   tools/full-checks              run the checks this branch needs, waiting for the lock only when needed
+#   tools/full-checks --all        run every step of ci.sh and game/check.sh, regardless of diff scope
 #   tools/full-checks --release    the same with game/check.sh --release
+#   tools/full-checks --dry-run    show which checks would run for this checkout, without running them
 #   tools/full-checks COMMAND...   run only this command, such as tools/publish, while nobody else runs the checks
 #
-# Only one checkout does it at a time, since parts of it measure time. Leave the checkout alone meanwhile.
+# Fails fast inside ci.sh (--fail-fast=20, stopping long builds 20 s after the first step failure) and skips
+# game/check.sh on a broken build; pass `--keep-going` to run every step and both suites.
 # What the two said is in target/ci-all.txt and target/check-all.txt.
 set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
 
 lock=$HOME/.cache/trailbrake/full-checks.lock
 mkdir -p "${lock%/*}" target
-exec 9> "$lock"
-if ! flock -n 9; then
-    echo "full-checks: another checkout runs them, waiting"
-    flock 9
+
+force_all=0
+release=0
+dry_run=0
+keep_going=0
+cmd=()
+while [ $# -gt 0 ]; do
+    case $1 in
+        --all) force_all=1; shift ;;
+        --release) force_all=1; release=1; shift ;;
+        --dry-run) dry_run=1; shift ;;
+        --keep-going) keep_going=1; shift ;;
+        -h | --help) sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 0 ;;
+        -*) echo "full-checks: see the top of this file" >&2; exit 2 ;;
+        *) cmd=("$@"); break ;;
+    esac
+done
+
+acquire_lock() {
+    exec 9> "$lock"
+    if ! flock -n 9; then
+        echo "full-checks: another checkout runs them, waiting"
+        flock 9
+    fi
+}
+
+if [ ${#cmd[@]} -gt 0 ]; then
+    if [ "$force_all" != 0 ] || [ "$release" != 0 ] || [ "$dry_run" != 0 ] || [ "$keep_going" != 0 ]; then
+        echo "full-checks: option flags can't be combined with COMMAND" >&2
+        exit 2
+    fi
+    acquire_lock
+    status=0
+    "${cmd[@]}" 9>&- || status=$?
+    exit "$status"
 fi
 
-args=()
-case ${1-} in
-    "") ;;
-    --release) args=(--release) ;;
-    -*) echo "full-checks: see the top of this file" >&2; exit 2 ;;
-    *) status=0; "$@" 9>&- || status=$?; exit $status ;;
-esac
+# What is planned below holds only for this state of the checkout.
+state() {
+    git rev-parse HEAD
+    git status --porcelain
+    git diff HEAD | sha256sum
+    # `git status` names only the folder of untracked files. tools/rbuild copies them with name and mode, so both count.
+    # Of links the target is enough, and of a repository inside this one its folder.
+    git ls-files -z --others --exclude-standard | while IFS= read -r -d '' file; do
+        stat -c '%A %N' -- "$file"
+        if [ -f "$file" ] && [ ! -L "$file" ]; then sha256sum < "$file"; fi || exit 1
+    done
+}
+planned=$(state)
+if [ "$force_all" = 1 ]; then
+    mode=full
+    reason=$([ "$release" = 1 ] && echo "--release" || echo "--all")
+    ci_steps=(ALL)
+    run_game=1
+    needs_lock=1
+    check_scripts=()
+else
+    plan_json=$(tools/check_scope.py)
+    eval "$(python3 -c '
+import json, shlex, sys
+p = json.loads(sys.argv[1])
+print("mode=" + shlex.quote(p["mode"]))
+print("reason=" + shlex.quote(p["reason"]))
+print("ci_steps=(" + " ".join(shlex.quote(s) for s in p["ci_steps"]) + ")")
+print("run_game=" + ("1" if p["run_game"] else "0"))
+print("needs_lock=" + ("1" if p["needs_lock"] else "0"))
+print("check_scripts=(" + " ".join(shlex.quote(s) for s in p["check_scripts"]) + ")")
+' "$plan_json")"
+fi
+
+echo "full-checks: scope=$mode ($reason)"
+if [ "$dry_run" = 1 ]; then
+    echo "  ci.sh: ${ci_steps[*]:-(skipped)}"
+    echo "  game/check.sh: $([ "$run_game" = 1 ] && echo "$([ "$release" = 1 ] && echo --release || echo all) --no-build" || echo "(skipped)")"
+    echo "  lock: $([ "$needs_lock" = 1 ] && echo yes || echo no)"
+    exit 0
+fi
+
+if [ "$needs_lock" = 1 ]; then
+    acquire_lock
+fi
 
 commit=$(git describe --always --dirty)
+if [ "$(state)" != "$planned" ]; then
+    echo "full-checks: the checkout changed while it waited, so it may need other checks. Start it again" >&2
+    exit 1
+fi
 failed=0
-SECONDS=0
-./ci.sh > target/ci-all.txt 2>&1 9>&- || failed=1
-echo "ci.sh $([ $failed = 0 ] && echo passes || echo FAILED) after $SECONDS s"
-SECONDS=0
+
+if [ ${#check_scripts[@]} -gt 0 ]; then
+    for file in "${check_scripts[@]}"; do
+        [ -f "$file" ] || continue
+        first=$(head -n 1 "$file" 2>/dev/null || true)
+        case $file:$first in
+            *.py:* | *:#!*python*)
+                python3 -B -c 'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[1], "exec")' "$file" || failed=1
+                ;;
+            *.sh:* | *:#!*bash* | *:#!*sh | *:#!*sh\ *)
+                bash -n "$file" || failed=1
+                ;;
+        esac
+    done
+    if [ "$failed" != 0 ]; then
+        echo "full-checks: script syntax check FAILED" >&2
+        exit 1
+    fi
+fi
+
+if [ "$mode" = docs ]; then
+    echo "full-checks: docs only, no build or runtime checks needed ($commit)"
+    exit 0
+fi
+
+rm -f target/ci-all.txt target/check-all.txt
+if [ ${#ci_steps[@]} -gt 0 ]; then
+    ci_flags=()
+    [ "$keep_going" = 1 ] || ci_flags=(--fail-fast=20)
+    SECONDS=0
+    if [ "${ci_steps[0]}" = ALL ]; then
+        ./ci.sh "${ci_flags[@]}" > target/ci-all.txt 2>&1 9>&- || failed=1
+    else
+        ./ci.sh "${ci_flags[@]}" "${ci_steps[@]}" > target/ci-all.txt 2>&1 9>&- || failed=1
+    fi
+    echo "ci.sh $([ $failed = 0 ] && echo passes || echo FAILED) after $SECONDS s"
+fi
+
+if [ "$failed" != 0 ] && [ "$keep_going" = 0 ]; then
+    grep -hE 'FAILED|quota|^  stopped ' target/ci-all.txt || true
+    echo "full-checks: stopping after ci.sh failure ($commit)" >&2
+    exit 1
+fi
+
 checked=0
-game/check.sh "${args[@]}" > target/check-all.txt 2>&1 9>&- || checked=1
-echo "game/check.sh $([ $checked = 0 ] && echo passes || echo FAILED) after $SECONDS s"
-grep -hE 'FAILED|quota' target/ci-all.txt target/check-all.txt || true
-if [ "$commit" != "$(git describe --always --dirty)" ]; then
+if [ "$run_game" = 1 ]; then
+    if [ "$failed" != 0 ] && ! grep -qE '^  ok      build ' target/ci-all.txt 2>/dev/null; then
+        echo "full-checks: skipping game/check.sh because ci.sh's build step did not pass" >&2
+        checked=1
+    else
+        args=()
+        if grep -qE '^  ok      build ' target/ci-all.txt 2>/dev/null; then
+            args+=(--no-build)
+        fi
+        [ "$release" = 0 ] || args+=(--release)
+        SECONDS=0
+        game/check.sh "${args[@]}" > target/check-all.txt 2>&1 9>&- || checked=1
+        echo "game/check.sh $([ $checked = 0 ] && echo passes || echo FAILED) after $SECONDS s"
+    fi
+fi
+
+grep -hE 'FAILED|quota|^  stopped ' target/ci-all.txt target/check-all.txt 2>/dev/null || true
+if [ "$(state)" != "$planned" ]; then
     echo "full-checks: the checkout changed meanwhile, so this says nothing about it" >&2
     exit 1
 fi

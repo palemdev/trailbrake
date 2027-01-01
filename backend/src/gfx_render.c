@@ -46,9 +46,22 @@ static void copy_colour(float out[4], const float in[3]) {
     memcpy(out, in, 3 * sizeof *in);
 }
 
+static bool has_photographed_sky(const TbLight *light) {
+    return light->photo > 0.0f && tb_gfx.images[TB_IMAGES_SKY].handle != VK_NULL_HANDLE;
+}
+
+static bool shines_in_the_dark(const TbLight *light) {
+    float sum = light->shine + light->stars + light->pools[0] + light->pools[1] + light->pools[2];
+    for (uint32_t i = 0; i < TB_DARK_CARS; i++) {
+        sum += light->lamps[i];
+    }
+    return sum != 0.0f;
+}
+
 // `place` is the viewer's, from the camera's, and may be null for the same.
 static void block_fill(TbContext *context, TbView view, const TbLight *light, const float place[3]) {
     TbFrameBlock block = {0};
+    context->is_dark[view] = shines_in_the_dark(light);
     // In double, so that no finite float overflows.
     double x = light->sun_direction[0], y = light->sun_direction[1], z = light->sun_direction[2];
     double size = sqrt(x * x + y * y + z * z);
@@ -67,6 +80,24 @@ static void block_fill(TbContext *context, TbView view, const TbLight *light, co
     copy_colour(block.from_below, light->from_below);
     copy_colour(block.trees, light->trees);
     copy_colour(block.eye, light->eye);
+    copy_colour(block.land, light->land);
+    copy_colour(block.clouds, light->clouds);
+    block.wet[0] = light->wetness;
+    block.wet[1] = light->veil;
+    memcpy(block.puddles, light->puddles, sizeof block.puddles);
+    memcpy(block.puddle_depths, light->puddle_depths, sizeof block.puddle_depths);
+    memcpy(block.lamps, light->lamps, sizeof block.lamps);
+    copy_colour(block.pools, light->pools);
+    block.pools[3] = light->shine;
+    copy_colour(block.pool_place, light->pool_place);
+    block.pool_place[3] = light->stars;
+    block.inside[0] = light->inside;
+    block.inside[1] = has_photographed_sky(light) ? 1.0f : 0.0f;
+    const bool has_plants = tb_gfx.images[TB_IMAGES_PLANTS].handle != VK_NULL_HANDLE;
+    block.inside[2] = has_plants ? light->wear : 0.0f;
+    copy_colour(block.place, light->place);
+    block.place[3] = has_plants ? light->scans : 0.0f;
+    memcpy(block.rain, light->rain, sizeof block.rain);
     memcpy(block.maps, light->maps, sizeof block.maps);
     memcpy(block.cars, light->cars, sizeof block.cars);
     for (uint32_t i = 0; i < TB_DARK_CARS; i++) {
@@ -156,7 +187,7 @@ void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize at, 
             continue;
         }
         if (!bound) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipelines[pipeline]);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx_pipeline_now(pipeline));
             bound = true;
         }
         const VkBuffer buffers[] = {mesh->buffer.handle, stream};
@@ -167,13 +198,18 @@ void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize at, 
     }
 }
 
-// All but the see-through draws.
+// All but the see-through draws, in their order: whoever made the scene knows what hides what.
 static void record_solid(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize at, const TbDraw *draws, size_t count) {
     const bool have_sheets = tb_gfx.images[TB_IMAGES_SHEET].handle != VK_NULL_HANDLE;
     const uint32_t others = TB_DRAW_UNSEEN | TB_DRAW_SEE_THROUGH | (have_sheets ? TB_DRAW_LEAVES : 0);
-    tb_gfx_record_draws(cmd, stream, at, draws, TB_PIPELINE_MESH, (TbWhich){0, count, others, 0});
-    if (have_sheets) { // after what hides many of them
-        tb_gfx_record_draws(cmd, stream, at, draws, TB_PIPELINE_LEAVES, (TbWhich){0, count, others, TB_DRAW_LEAVES});
+    const uint32_t leaves = have_sheets ? TB_DRAW_LEAVES : 0;
+    for (size_t first = 0, end = 0; first < count; first = end) {
+        const uint32_t kind = draws[first].flags & leaves;
+        while (end < count && (draws[end].flags & leaves) == kind) {
+            end++;
+        }
+        tb_gfx_record_draws(cmd, stream, at, draws, kind ? TB_PIPELINE_LEAVES : TB_PIPELINE_MESH,
+                            (TbWhich){first, end, others, kind});
     }
 }
 
@@ -218,7 +254,7 @@ static void record_lines(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize offs
     if (scene->line_vertex_count == 0) {
         return;
     }
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipelines[TB_PIPELINE_LINE]);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx_pipeline_now(TB_PIPELINE_LINE));
     vkCmdBindVertexBuffers(cmd, 0, 1, &stream, &offset);
     vkCmdDraw(cmd, (uint32_t)scene->line_vertex_count, 1, 0, 0);
 }
@@ -296,6 +332,7 @@ static bool mirror_area(const TbScene *scene, VkExtent2D final, VkExtent2D world
 }
 
 static void view_bind(const TbContext *context, TbView view, const float matrix[16]) {
+    tb_gfx.is_dark = context->is_dark[view];
     vkCmdPushConstants(context->cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 16 * sizeof *matrix, matrix);
     vkCmdBindDescriptorSets(context->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipeline_layout, 1, 1,
                             &context->block_sets[view], 0, NULL);
@@ -379,7 +416,8 @@ static void record_world(const TbContext *context, const TbShown *shown, VkExten
     // Frames in flight share the attachments, so wait for the previous frame's writes.
     if (multisampled) {
         to_attachment(cmd, attachments->colour.handle, VK_IMAGE_LAYOUT_UNDEFINED,
-                      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+                      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | (attachments->is_photo ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : 0),
+                      VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     }
     const VkPipelineStageFlags2 depth_stages =
         VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
@@ -388,7 +426,7 @@ static void record_world(const TbContext *context, const TbShown *shown, VkExten
                                   .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
                                   .from = VK_IMAGE_LAYOUT_UNDEFINED,
                                   .to = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                                  .before = depth_stages,
+                                  .before = depth_stages | (attachments->is_photo ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : 0),
                                   .before_access = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                                   .after = depth_stages,
                                   .after_access = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
@@ -404,7 +442,10 @@ static void record_world(const TbContext *context, const TbShown *shown, VkExten
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .clearValue = {.color = {.float32 = {clear[0], clear[1], clear[2], clear[3]}}},
     };
-    if (multisampled) {
+    if (attachments->is_photo) {
+        colour.imageView = attachments->colour.view;
+        colour.clearValue.color.float32[3] = 0.0f; // see photo.glsl
+    } else if (multisampled) {
         colour.imageView = attachments->colour.view;
         colour.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         colour.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
@@ -416,7 +457,7 @@ static void record_world(const TbContext *context, const TbShown *shown, VkExten
         .imageView = attachments->depth.view,
         .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
         .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-        .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+        .storeOp = attachments->is_photo ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE,
         .clearValue = {.depthStencil = {.depth = 0.0f}}, // reversed: 0 is far
     };
     begin_rendering(cmd, attachments->extent, &colour, &depth);
@@ -428,6 +469,12 @@ static void record_world(const TbContext *context, const TbShown *shown, VkExten
         record_mirror(context, shown->scene, &area);
     }
     vkCmdEndRendering(cmd);
+    if (attachments->is_photo) {
+        const TbScene *scene = shown->scene;
+        const float *matrix = shown->matrix ? shown->matrix : scene->camera->view_projection;
+        // The side monitors look elsewhere, and the shade goes by one direction.
+        tb_gfx_photo_record(cmd, attachments, matrix, shown->matrix && scene->side_count == 0, has_photographed_sky(&scene->camera->light), out);
+    }
 }
 
 static void to_be_read(VkCommandBuffer cmd, VkImage image) {

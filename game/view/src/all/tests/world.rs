@@ -1,6 +1,6 @@
 //! Scenery, slopes, walls and what tells the driver of the car's motion.
 
-use tb_types::{Barrier, Ground, Material, Surface};
+use tb_types::{Barrier, Ground, Material, Surface, Weather};
 
 use super::*;
 
@@ -47,7 +47,7 @@ fn standing_on(slope: &Slope, heading: f64) -> Snapshot {
 
 pub(super) fn on_scenery() -> Viewer {
     let mut viewer = viewer_of(&car());
-    viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: vec3(10.0, 0.0, 7.0), radius: 30.0, casts: false, flags: 0 }]);
+    viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: vec3(10.0, 0.0, 7.0), radius: 30.0, level: 0.0, casts: false, flags: 0, when: When::Always }]);
     viewer
 }
 
@@ -93,7 +93,7 @@ fn draws_only_pieces_that_can_be_seen() {
     let mut pieces = Vec::new();
     let mut add = |x: f64, y: f64, radius: f64| {
         let mesh = Mesh(100 + pieces.len() as i32);
-        pieces.push(Placed { mesh, origin: vec3(x, y, 0.0), radius, casts: false, flags: 0 });
+        pieces.push(Placed { mesh, origin: vec3(x, y, 0.0), radius, level: 0.0, casts: false, flags: 0, when: When::Always });
     };
     add(100.0, 0.0, 10.0);
     add(-30.0, 0.0, 10.0);
@@ -110,8 +110,57 @@ fn draws_only_pieces_that_can_be_seen() {
     add(1000.0, 0.0, 0.5);
     viewer.set_scenery(pieces);
     let picture = look(&mut viewer, &at_rest(), FRAME);
-    let seen: Vec<i32> = picture.draws.iter().map(|draw| draw.mesh.0).filter(|mesh| *mesh >= 100).collect();
+    let mut seen: Vec<i32> = picture.draws.iter().map(|draw| draw.mesh.0).filter(|mesh| *mesh >= 100).collect();
+    seen.sort();
     assert!(seen == [100, 102, 103, 105, 107]);
+}
+
+/// What a track's kits replace goes, also from the shadows, and only in the quality that has kits.
+#[test]
+fn only_photo_leaves_out_what_kits_replace() {
+    let mut viewer = viewer_of(&car());
+    let place = |number: i32, when: When| Placed { mesh: Mesh(number), origin: vec3(30.0, 0.0, 0.0), radius: 5.0, level: 0.0, casts: true, flags: 0, when };
+    viewer.set_scenery(vec![place(100, When::Always), place(101, When::Old), place(102, When::New), place(103, When::Dark)]);
+    let mut seen = |hour: f64, quality: Quality, has_kits: bool| {
+        viewer.set_sky(hour, Weather::Dry);
+        viewer.set_quality(quality);
+        viewer.set_woods(Woods { has_kits, ..Default::default() });
+        let picture = look(&mut viewer, &at_rest(), FRAME);
+        let mut seen: Vec<i32> = picture.draws.iter().map(|draw| draw.mesh.0).filter(|mesh| *mesh >= 100).collect();
+        seen.sort();
+        seen.dedup();
+        seen
+    };
+    for hour in [15.0, 23.0] {
+        assert!(seen(hour, Quality::Photo, false) == [100, 101] && seen(hour, Quality::High, true) == [100, 101]);
+    }
+    // The lamps' own glass shines by night, but by day it would stand in the glass of the kit.
+    assert!(seen(15.0, Quality::Photo, true) == [100, 102] && seen(23.0, Quality::Photo, true) == [100, 102, 103]);
+}
+
+/// What hides much comes first, which spares the graphics card what is behind it. What one sees through keeps its order, or
+/// the picture would be another one.
+#[test]
+fn what_hides_the_most_comes_first() {
+    let mut viewer = viewer_of(&car());
+    let place = |number: i32, ahead: f64, casts: bool, flags: u32| {
+        Placed { mesh: Mesh(number), origin: vec3(ahead, 0.0, 0.0), radius: 5.0, level: 0.0, casts, flags, when: When::Always }
+    };
+    viewer.set_scenery(vec![
+        place(100, 90.0, false, 0),
+        place(101, 30.0, false, Draw::GLASS),
+        place(102, 80.0, true, 0),
+        place(103, 60.0, false, Draw::GLASS),
+        place(104, 40.0, false, 0),
+        place(105, 50.0, true, 0),
+        place(106, 95.0, false, Draw::LEAVES),
+    ]);
+    let tall = Kind { meshes: [Some(Mesh(110)); 3], height: 12.0, reach: 3.0, least: 0.0, ends: false };
+    viewer.set_woods(Woods { kinds: vec![tall], trees: vec![Tree { kind: 0, foot: vec3(70.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3], front: None }], photo: Default::default(), has_kits: false });
+    let picture = look(&mut viewer, &at_rest(), FRAME);
+    let mut seen: Vec<i32> = picture.draws.iter().map(|draw| draw.mesh.0).filter(|mesh| *mesh >= 100).collect();
+    seen.dedup();
+    assert!(seen == [105, 102, 106, 110, 104, 100, 101, 103]);
 }
 
 /// At the sea, the scenery shows the land up to the horizon, and no other land may lie on the water.
@@ -119,7 +168,7 @@ fn draws_only_pieces_that_can_be_seen() {
 fn scenery_with_a_horizon_takes_the_lands_place() {
     for (radius, count) in [(9500.0, 1), (28_000.0, 0)] {
         let mut viewer = viewer_of(&car());
-        viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: ZERO, radius, casts: false, flags: 0 }]);
+        viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: ZERO, radius, level: 0.0, casts: false, flags: 0, when: When::Always }]);
         let picture = look(&mut viewer, &at_rest(), FRAME);
         assert!(picture.draws.iter().filter(|draw| draw.mesh == WORLD.land).count() == count);
     }
@@ -318,6 +367,9 @@ fn goes_by_the_places_of_the_shapes() {
         bonnet_camera: vec3(0.9, 0.0, 0.4),
         steering_wheel: vec3(0.5, -0.3, 0.3),
         steering_axis: axis,
+        rain_light: ZERO,
+        windscreen: 0.0,
+        has_wiper: false,
         display: None,
     };
     let mut viewer = Viewer::new(&car, shapes, WORLD);

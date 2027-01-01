@@ -5,7 +5,10 @@ use super::build::{Builder, chance};
 use super::furniture::{BAND, DARK, FOOT, ORANGE, STEEL, WHITE, axes};
 use super::ground::on_ground;
 use super::names;
+use super::pools::Lamp;
 use super::scene::{Along, Scene, Spot};
+use super::sights;
+use super::site::Site;
 use super::sheet;
 use math::{UP, Vec3};
 use tb_types::{Finish, Material};
@@ -159,6 +162,7 @@ pub(super) fn middles(track: &Parts, along: &Along, behind: f64) -> Vec<f64> {
 }
 
 const LAMP: Finish = Finish::new(Material::Plastic, [0.75, 0.75, 0.72]);
+const FLOODLIGHT: Finish = Finish { material: Material::Lantern, ..LAMP };
 
 pub(super) fn marshals(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
     for (number, &Spot { at, side }) in scene.marshals.iter().enumerate() {
@@ -196,10 +200,25 @@ pub(super) fn marshals(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
     }
 }
 
+/// How high the masts are, in m.
+const HIGH: f64 = 24.0;
+
+/// Where the masts stand that have room.
+fn mast_posts(track: &Parts, scene: &Scene) -> Vec<Post> {
+    scene.masts.iter().filter_map(|&Spot { at, side }| post(track, at, side, 0.3, 0.3)).collect()
+}
+
+/// The light of all of them, whose middle is on the track.
+pub(super) fn lights(track: &Parts, scene: &Scene) -> Vec<Lamp> {
+    let light = |post: &Post| {
+        let middle = post.point(0.0, -11.0, 0.0);
+        Lamp { x: middle.x, y: middle.y, height: HIGH - 2.0, power: 11.0 }
+    };
+    mast_posts(track, scene).iter().map(light).collect()
+}
+
 pub(super) fn masts(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
-    const HIGH: f64 = 24.0;
-    for &Spot { at, side } in &scene.masts {
-        let Some(post) = post(track, at, side, 0.3, 0.3) else { continue };
+    for post in mast_posts(track, scene) {
         let mut builder = Builder::new();
         const DEEP: f64 = 3.0;
         builder.bar(post.point(0.0, DEEP, -FOOT), post.point(0.0, DEEP, 0.5 * HIGH), 0.22, WHITE.times(0.6));
@@ -214,7 +233,9 @@ pub(super) fn masts(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
                 let corners = [(-0.31, -0.25), (0.31, -0.25), (0.31, 0.27), (-0.31, 0.27)].map(|(aside, high)| {
                     post.point(along + aside * if post.side == 0 { 1.0 } else { -1.0 }, DEEP - 0.60, up + high)
                 });
-                builder.face(&corners, LAMP);
+                let first = builder.vertices();
+                builder.face(&corners, FLOODLIGHT);
+                builder.kindle(first, [2.6, 0.0]);
             }
         }
         builder.finish(pieces);
@@ -268,5 +289,25 @@ pub(super) fn bridges(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
         }
         builder.finish(pieces);
         pictures.finish_sheet(pieces);
+    }
+}
+
+/// Old gates over the road. Their towers stand behind the walls.
+pub(super) fn gates(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
+    const DEEP: f64 = 2.6;
+    for &at in &scene.gates {
+        let [Some(left), Some(right)] = [0, 1].map(|side| post(track, at, side, DEEP, DEEP)) else { continue };
+        let ends = [left, right];
+        let frame = track.lay.line.frame_at(track.lay.line.wrapped(at));
+        let (ahead, left) = axes(&frame);
+        let (x, y) = frame.point(0.0);
+        let feet = [0, 1].map(|end| {
+            let foot = ends[end].point(0.0, BEHIND + ends[end].hollow, 0.0);
+            ((foot - math::vec3(x, y, 0.0)).dot(left) * SIGNS[end], foot.z)
+        });
+        let mut builder = Builder::new();
+        let site = Site { foot: math::vec3(x, y, 0.0), ahead, left, size: 1.0 };
+        sights::gate(&site, feet, feet[0].1.max(feet[1].1) + CLEAR, &mut builder);
+        builder.finish(pieces);
     }
 }

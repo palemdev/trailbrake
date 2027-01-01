@@ -6,11 +6,11 @@ A sim racing game with its own engine and physics, written in [Rattle](https://g
 
 ![Twelve GT3 cars just after the start, each with its own livery](assets/itch/screenshot-1.jpg)
 
-**Status:** an early test version, with three cars, from an open roadster to a GT3, and three tracks: the Falkenbruchring, the hilly Rabenkamm and the Möwenkai, a street circuit. The first three milestones are done: the test of Rattle (M0), the first drive with the real car, the track and their feel (M1), and ghosts, menus, car setup, tyre heat and a new look (M2). [docs/PLAN.md](docs/PLAN.md) has the plan and what comes next, and [docs/CONVENTIONS.md](docs/CONVENTIONS.md) tells how the code is laid out.
+**Status:** in beta, with three cars, from an open roadster to a GT3, and three tracks: the Falkenbruchring, the hilly Rabenkamm and the Möwenkai, a street circuit. The first three milestones are done: the test of Rattle (M0), the first drive with the real car, the track and their feel (M1), and ghosts, menus, car setup, tyre heat and a new look (M2). [docs/PLAN.md](docs/PLAN.md) has the plan and what comes next, and [docs/CONVENTIONS.md](docs/CONVENTIONS.md) tells how the code is laid out.
 
-**Races against computer opponents (M4) are in `main`.** They were made on a Mac, and since 2026-12-26 they are proved and tested on Linux too, and the Windows version is tested under Wine. How they race on a real Windows PC is for the testers to say.
+**Races against computer opponents (M4) are in `main`.** They were made on a Mac, and since 2026-12-26 they are proved and tested on Linux too, and the Windows version is tested under Wine. How they race on a real Windows PC is for the testers to say. A race weekend adds practice and qualifying, which decides where one starts.
 
-**Steering wheels with force feedback (M3) are in `main` as an experiment.** Nobody has tried them with a real wheel: a made-up one stands in for it in the tests. The memory safety is proved, but not yet that the limiter of the force keeps its limits. "Owed on the Linux PC" in [docs/M3-WHEELS.md](docs/M3-WHEELS.md) says what is still to be done. **A strong wheel can hurt your hands, so read [docs/WHEEL-TEST.md](docs/WHEEL-TEST.md) before you connect one.** Without its setup in the game, a wheel gets no force.
+**Steering wheels with force feedback (M3) are in `main`.** They were tested with direct drive, and we want to hear how other wheels feel. In the automatic tests, a made-up wheel stands in for a real one. The memory safety is proved, but not yet that the limiter of the force keeps its limits. "Owed on the Linux PC" in [docs/M3-WHEELS.md](docs/M3-WHEELS.md) says what is still to be done. **A strong wheel can hurt your hands, so read [docs/WHEEL-TEST.md](docs/WHEEL-TEST.md) before you connect one.** Without its setup in the game, a wheel gets no force.
 
 **Driving with others over the internet (M5) is in `main` as an experiment.** In the tests, only scripted players have driven together, on one computer. The program for a server is part of the repository, so anybody can run one. "Owed" in [docs/M5-MULTIPLAYER.md](docs/M5-MULTIPLAYER.md) says what is still to be done.
 
@@ -38,7 +38,7 @@ tools/rbuild quick //simlab   # compile and run the headless simulator, without 
 ./ci.sh                       # prove, build and test everything
 ```
 
-`tools/play` builds and starts the checkout, and `tools/install-test` installs it as "Trailbrake Test". Both keep their settings and recordings in `~/.local/share/trailbrake-test-data`, apart from those of the released game.
+`tools/play` builds and starts the checkout, and `tools/install-test Rain` installs it as "Trailbrake Test Rain", beside other test versions. All of them keep their settings and recordings in `~/.local/share/trailbrake-test-data`, apart from those of the released game.
 
 ### For Windows
 

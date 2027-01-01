@@ -1,6 +1,6 @@
 //! Laps a track with the car at its limit, headless: it plans a line and its speeds, practises, and then drives.
 //!
-//!     lap TRACK [laps N] [car CAR] [out FOLDER] [check] [unpractised] [grip SHARE] [survey] [aids] [keys] [kerbs] [line FILE]
+//!     lap TRACK [laps N] [car CAR] [out FOLDER] [check] [unpractised] [grip SHARE] [survey] [aids] [keys] [kerbs] [line FILE] [in WEATHER]
 //!
 //! `TRACK` is a track file, or `oval` or `harbour`, which are built in. It prints the laps and the corners. `out` writes
 //! plots and tables, and `check` fails unless all goes as it should. `grip 1.2` drives without practice as if the tyres
@@ -8,6 +8,9 @@
 //! drives with ABS and traction control, and `keys` with pedals that are all or nothing. `kerbs` takes a line that goes
 //! over the kerbs, where the usual one stays beside them. `line` writes the practised line, which the opponents drive. It
 //! needs a track file, and practice with the usual pedals and style.
+//!
+//! `in rain` or `in damp` makes a track file's road wet, and puts the car on its rain tyres. No line is written for that, and
+//! there is no `check`, whose bounds are for the dry.
 //!
 //! `CAR` is `FILE@TYRES`, as `garage` says: `@live` is the game's car on tyres that warm and wear. The practice is always
 //! on held ones.
@@ -30,9 +33,9 @@ use layout::{Circuit, Layout};
 use run::Pedals;
 use sim::Car;
 use std::process::ExitCode;
-use tb_types::Aids;
+use tb_types::{Aids, Weather};
 
-const USAGE: &str = "usage: lap TRACK [laps N] [car CAR] [out FOLDER] [check] [unpractised] [grip SHARE] [survey] [aids] [keys] [kerbs] [line FILE]
+const USAGE: &str = "usage: lap TRACK [laps N] [car CAR] [out FOLDER] [check] [unpractised] [grip SHARE] [survey] [aids] [keys] [kerbs] [line FILE] [in WEATHER]
 TRACK is a track file, or one of the built-in oval and harbour";
 
 struct Wishes {
@@ -46,6 +49,7 @@ struct Wishes {
     style: Style,
     is_survey: bool,
     pedals: Pedals,
+    weather: Weather,
 }
 
 fn main() -> ExitCode {
@@ -76,6 +80,7 @@ fn wishes(words: &[String]) -> Option<Wishes> {
         style: Style::FAST,
         is_survey: false,
         pedals: Pedals::PLAIN,
+        weather: Weather::Dry,
     };
     let mut i = 2;
     while i < words.len() {
@@ -96,6 +101,7 @@ fn wishes(words: &[String]) -> Option<Wishes> {
                         wishes.wants_practice = false;
                     }
                     "out" => wishes.out = Some(value.clone()),
+                    "in" => wishes.weather = Weather::named(value)?,
                     "line" => wishes.line = Some(value.clone()),
                     _ => return None,
                 }
@@ -105,7 +111,11 @@ fn wishes(words: &[String]) -> Option<Wishes> {
         i += 1;
     }
     let has = |word: &str| words[2..].iter().any(|other| other == word);
-    if wishes.line.is_some() && (!wishes.wants_practice || has("aids") || has("keys") || has("kerbs")) {
+    // What it expects of the times and the tyres is for the dry.
+    if wishes.is_check && has("in") {
+        return None;
+    }
+    if wishes.line.is_some() && (!wishes.wants_practice || has("aids") || has("keys") || has("kerbs") || has("in")) {
         return None;
     }
     Some(wishes)
@@ -117,14 +127,16 @@ fn read(path: &str) -> Result<String, String> {
 
 fn start(wishes: &Wishes) -> Result<bool, String> {
     let car_text = read(garage::file_of(&wishes.car))?;
-    let car = garage::load(&wishes.car, &car_text)?;
+    let car = garage::load(&wishes.car, &car_text)?.for_weather(wishes.weather);
     match wishes.track.as_str() {
+        "oval" | "harbour" if wishes.weather.is_wet() => Err(String::from("only a track file can be wet")),
         "oval" | "harbour" if wishes.line.is_some() => Err(String::from("only the line of a track file can be kept")),
         "oval" => Ok(go(wishes, &car, &Circuit::oval(), None)),
         "harbour" => Ok(go(wishes, &car, &Circuit::harbour(), None)),
         path => {
             let text = read(path)?;
             let track = track::parse_track(&text).map_err(|error| format!("{path}: {error}"))?;
+            let track = track.in_weather(wishes.weather);
             Ok(go(wishes, &car, &track, Some(Origin::of(&text, &car_text))))
         }
     }

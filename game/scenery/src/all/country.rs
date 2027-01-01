@@ -1,11 +1,13 @@
 //! What makes the land beside a track a place of its own: rows of vines, steep banks and a chapel. All of it stands behind
 //! the walls, where no car gets.
 
-use super::Piece;
-use super::build::{Builder, Coat, chance, noise};
+use super::{CHURCHES, Part, Piece};
+use super::build::{Builder, Coat, Here, chance, noise};
 use super::furniture::axes;
 use super::plots::{self, Plot};
+use super::scans::{GLASS, PLANKS_PAINTED, PLASTER_ROUGH, STONE_BLOCKS, TILES_CLAY, TILES_SLATE};
 use super::scene::{Bank, Scene, Vines};
+use super::terraces::{Slab, Terraces};
 use super::trees::{self, OAK, Tree};
 use math::{UP, Vec3, smooth_step, vec3};
 use tb_types::{Finish, Material};
@@ -43,19 +45,19 @@ pub(super) fn ground(track: &Parts, x: f64, y: f64) -> Vec3 {
 }
 
 /// The ground, with the banks on it.
-fn land(track: &Parts, scene: &Scene, x: f64, y: f64) -> Vec3 {
+pub(super) fn land(track: &Parts, scene: &Scene, x: f64, y: f64) -> Vec3 {
     let (ground, rise) = heights(track, scene, x, y);
     vec3(x, y, ground + rise)
 }
 
-pub(super) fn vines(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
+pub(super) fn vines(track: &Parts, scene: &Scene, terraces: &Terraces, pieces: &mut Vec<Piece>) {
     for (number, field) in scene.vines.iter().enumerate() {
-        rows(track, scene, field, number as i64, pieces);
+        rows(track, scene, terraces, field, number as i64, pieces);
     }
 }
 
 /// The rows are straight and go away from the road, as it is in the middle of the field, turned by `turn`.
-fn rows(track: &Parts, scene: &Scene, field: &Vines, number: i64, pieces: &mut Vec<Piece>) {
+fn rows(track: &Parts, scene: &Scene, terraces: &Terraces, field: &Vines, number: i64, pieces: &mut Vec<Piece>) {
     let line = &track.lay.line;
     let sign = SIGNS[field.side];
     let middle = line.frame_at(line.wrapped(field.range.from + 0.5 * field.range.reach));
@@ -86,7 +88,7 @@ fn rows(track: &Parts, scene: &Scene, field: &Vines, number: i64, pieces: &mut V
         for step in first..(long / PLANTS) as i64 + 1 {
             let place = from + side + along * (step as f64 * PLANTS);
             if step < (long / PLANTS) as i64 && is_in(place.x, place.y) {
-                feet.push(land(track, scene, place.x, place.y));
+                feet.push(terraces.land(track, scene, place.x, place.y));
                 continue;
             }
             // A few plants alone would be bushes.
@@ -113,7 +115,11 @@ impl Meshes {
         Meshes { woods: Builder::new(), leaves: Builder::new(), earth: Builder::new(), plants: 0 }
     }
 
-    fn finish(self, pieces: &mut Vec<Piece>) {
+    /// Kits bring the bare soil, too.
+    fn finish(mut self, pieces: &mut Vec<Piece>) {
+        self.woods.mark(Part::VINES);
+        self.leaves.mark(Part::VINES);
+        self.earth.mark(Part::VINES);
         self.woods.finish(pieces);
         self.leaves.finish_sheet(pieces);
         self.earth.finish_flat(pieces);
@@ -135,6 +141,8 @@ impl Meshes {
             }
             let next = feet[i + 1];
             self.plant(foot, next, across, &|use_of| dice(i, use_of));
+            let way = next - foot;
+            self.woods.note_vine((foot + next) * 0.5, across, [way.length(), LEAVES[1], 0.9]);
             // Bare soil below the vines, and grass between two rows.
             let (a, b) = (across * 0.45, UP * 0.05);
             let found = [foot + a + b, foot - a + b, next - a + b, next + a + b].map(|corner| self.earth.coated(corner, UP, Coat::plain(EARTH)));
@@ -244,6 +252,14 @@ pub(super) fn wall(track: &Parts, distance: f64, side: usize) -> Option<f64> {
     Some(wall.offset_at(wall.range.past(distance, line.length)).0)
 }
 
+/// How far a place is behind the wall's face on its side of the road, in m. Without a wall, a car may get there.
+pub(super) fn behind_wall(track: &Parts, x: f64, y: f64) -> f64 {
+    let line = &track.lay.line;
+    let found = line.search(x, y);
+    let side = usize::from(found.across < 0.0);
+    wall(track, found.at.segment as f64 * line.step + found.at.past, side).map_or(0.0, |face| (found.across.abs() / found.at.level - face).max(0.0))
+}
+
 /// Each bank there, with how far the place is after its beginning and behind the wall's face, in m.
 fn banks_at(track: &Parts, scene: &Scene, spot: Spot, mut each: impl FnMut(&Bank, f64, f64)) {
     let line = &track.lay.line;
@@ -257,11 +273,6 @@ fn banks_at(track: &Parts, scene: &Scene, spot: Spot, mut each: impl FnMut(&Bank
             each(bank, bank.range.past(distance, line.length), offset - face);
         }
     }
-}
-
-/// How high the banks are there, above the ground that wheels know.
-pub(super) fn rise(track: &Parts, scene: &Scene, x: f64, y: f64) -> f64 {
-    if scene.banks.is_empty() { 0.0 } else { heights(track, scene, x, y).1 }
 }
 
 fn rise_at(track: &Parts, scene: &Scene, spot: Spot, x: f64, y: f64) -> f64 {
@@ -287,6 +298,15 @@ pub(super) fn banks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
     for bank in &scene.banks {
         slope(track, scene, bank, pieces);
     }
+}
+
+/// Where it is steep, one sees the earth.
+pub(super) fn grass(point: Vec3, normal: Vec3) -> Coat {
+    let (x, y) = (point.x, point.y);
+    let steep = smooth_step(0.45, 1.1, normal.x.hypot(normal.y) / normal.z.max(0.01));
+    let bare = steep * (0.35 + 0.65 * smooth_step(0.35, 0.65, noise(x, y, 6.0, 78)));
+    let finish = GRASS.times(0.85 + 0.3 * noise(x, y, 17.0, 79));
+    Coat { finish, place: [0.0; 2], over: (Material::Dirt, 0.9 * bare) }
 }
 
 /// A grid of points, whose rows go away from the road.
@@ -334,12 +354,8 @@ fn slope(track: &Parts, scene: &Scene, bank: &Bank, pieces: &mut Vec<Piece>) {
             };
             let mut row = Vec::with_capacity(columns + 1);
             for (j, &point) in points.iter().enumerate() {
-                let (x, y) = (point.x, point.y);
                 let normal = normal(i, j, point);
-                let steep = smooth_step(0.45, 1.1, normal.x.hypot(normal.y) / normal.z.max(0.01));
-                let bare = steep * (0.35 + 0.65 * smooth_step(0.35, 0.65, noise(x, y, 6.0, 78)));
-                let finish = GRASS.times(0.85 + 0.3 * noise(x, y, 17.0, 79));
-                row.push(builder.coated(point, normal, Coat { finish, place: [0.0; 2], over: (Material::Dirt, 0.9 * bare) }));
+                row.push(builder.coated(point, normal, grass(point, normal)));
             }
             if let Some(last) = &last {
                 for j in 0..columns {
@@ -354,12 +370,15 @@ fn slope(track: &Parts, scene: &Scene, bank: &Bank, pieces: &mut Vec<Piece>) {
 }
 
 const PLASTER: Finish = Finish::new(Material::Plain, [0.72, 0.69, 0.61]);
-const STONE: Finish = Finish::new(Material::Concrete, [0.36, 0.33, 0.28]);
-const TILES: Finish = Finish::new(Material::Plain, [0.225, 0.085, 0.050]);
-const SLATE: Finish = Finish::new(Material::Steel, [0.055, 0.062, 0.072]);
-const PANE: Finish = Finish::new(Material::Glass, [0.03, 0.04, 0.05]);
-const DOOR: Finish = Finish::new(Material::Plain, [0.100, 0.045, 0.022]);
+const STONE: Finish = Finish::new(Material::Concrete, [0.36, 0.33, 0.28]).scanned(STONE_BLOCKS);
+const TILES: Finish = Finish::new(Material::Plain, [0.225, 0.085, 0.050]).scanned(TILES_CLAY);
+const SLATE: Finish = Finish::new(Material::Steel, [0.055, 0.062, 0.072]).scanned(TILES_SLATE);
+const PANE: Finish = Finish::new(Material::Glass, [0.03, 0.04, 0.05]).scanned(GLASS);
+const DOOR: Finish = Finish::new(Material::Plain, [0.100, 0.045, 0.022]).scanned(PLANKS_PAINTED);
 const GOLD: Finish = Finish::new(Material::Metal, [0.80, 0.52, 0.16]);
+
+/// How far its plinth goes down into a slope.
+const PLINTH: f64 = 3.0;
 
 /// Where it stands, with its axes: `front` is the way that its door looks.
 struct Site {
@@ -405,13 +424,18 @@ pub(super) fn chapel_plots(track: &Parts, scene: &Scene) -> Vec<Plot> {
     sites(track, scene).iter().map(plot).collect()
 }
 
+/// The ground that they need.
+pub(super) fn slabs(track: &Parts, scene: &Scene) -> Vec<Slab> {
+    chapel_plots(track, scene).into_iter().zip(sites(track, scene)).map(|(plot, site)| Slab { plot, tilt: 0.0, deep: PLINTH * site.size }).collect()
+}
+
 /// Old oaks beside it.
-pub(super) fn chapel_trees(track: &Parts, scene: &Scene, plots: &[Plot]) -> Vec<Tree> {
+pub(super) fn chapel_trees(track: &Parts, scene: &Scene, terraces: &Terraces, plots: &[Plot]) -> Vec<Tree> {
     let mut trees = Vec::new();
     for site in sites(track, scene) {
         for (i, (front, left, size)) in [(-3.0, 11.5, 1.35), (-14.0, -8.0, 1.15), (-4.0, -11.5, 0.95)].into_iter().enumerate() {
             let place = site.at(front, left, 0.0);
-            let tree = Tree { kind: OAK + i % 2, foot: land(track, scene, place.x, place.y), turn: 1.7 * i as f64, size: size * site.size.sqrt(), tint: [1.0; 3] };
+            let tree = Tree { kind: OAK + i % 2, foot: terraces.land(track, scene, place.x, place.y), turn: 1.7 * i as f64, size: size * site.size.sqrt(), tint: [1.0; 3] };
             // They are large, so only the outer part of a crown may be over a roof.
             if trees::has_room(track, place.x, place.y, trees::WALL_GAP) && plots::is_free(plots, place.x, place.y, 0.6 * trees::reach(&tree)) {
                 trees.push(tree);
@@ -422,14 +446,21 @@ pub(super) fn chapel_trees(track: &Parts, scene: &Scene, plots: &[Plot]) -> Vec<
 }
 
 pub(super) fn chapels(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
-    for site in sites(track, scene) {
+    for (number, site) in sites(track, scene).into_iter().enumerate() {
         let mut builder = Builder::new();
-        chapel(&site, &mut builder);
+        builder.at_house(Some(Here::alone(CHURCHES + number, "church", site.front, site.left)));
+        builder.as_part(Part::CHAPEL, |builder| {
+            // From its door to the end of its nave.
+            builder.note((Part::CHAPEL, "chapel"), site.at(3.3, 0.0, 0.0), site.front, [6.6, 18.3, 14.3].map(|long| long * site.size), None);
+            chapel(&site, builder);
+        });
         builder.finish(pieces);
     }
 }
 
 fn chapel(site: &Site, builder: &mut Builder) {
+    // A cathedral is of stone.
+    let wall = PLASTER.scanned(if site.size > 2.0 { STONE_BLOCKS } else { PLASTER_ROUGH });
     let (front, left, up) = (site.front * site.size, site.left * site.size, UP * site.size);
     let block = |builder: &mut Builder, at: (f64, f64, f64), long: f64, wide: f64, high: f64, finish: Finish| {
         builder.block(site.at(at.0, at.1, at.2), front * (0.5 * long), left * (0.5 * wide), high * site.size, finish);
@@ -437,11 +468,11 @@ fn chapel(site: &Site, builder: &mut Builder) {
     // The nave from -11 to 0, and the tower before it. A plinth of stone goes into the slope.
     const EAVES: f64 = 4.6;
     const RIDGE: f64 = 8.2;
-    block(builder, (-5.5, 0.0, -3.0), 11.3, 6.9, 3.7, STONE);
-    block(builder, (-5.5, 0.0, 0.7), 11.0, 6.6, EAVES - 0.7, PLASTER);
+    block(builder, (-5.5, 0.0, -PLINTH), 11.3, 6.9, PLINTH + 0.7, STONE);
+    block(builder, (-5.5, 0.0, 0.7), 11.0, 6.6, EAVES - 0.7, wall);
     for end in [-11.0, 0.0] {
         let corners = [site.at(end, -3.3, EAVES), site.at(end, 3.3, EAVES), site.at(end, 0.0, RIDGE - 0.12)];
-        if end == 0.0 { builder.face(&corners, PLASTER) } else { builder.face(&[corners[1], corners[0], corners[2]], PLASTER) }
+        if end == 0.0 { builder.face(&corners, wall) } else { builder.face(&[corners[1], corners[0], corners[2]], wall) }
     }
     // Its roof hangs over by half a metre, and is 15 cm thick.
     for side in [-1.0, 1.0] {
@@ -463,13 +494,13 @@ fn chapel(site: &Site, builder: &mut Builder) {
     for side in [-1.0, 1.0] {
         for i in 0..3 {
             let middle = -2.4 - 3.1 * i as f64;
-            arch(builder, |across, up, out| site.at(middle - across * side, side * (3.3 + out), up), 1.7, 0.42, 2.1);
+            arch(builder, site.size, |across, up, out| site.at(middle - across * side, side * (3.3 + out), up), 1.7, 0.42, 2.1);
         }
     }
     // The tower, with a pointed roof.
     const TOWER: f64 = 10.4;
-    block(builder, (1.5, 0.0, -3.0), 3.9, 3.9, 3.7, STONE);
-    block(builder, (1.5, 0.0, 0.7), 3.6, 3.6, TOWER - 0.7, PLASTER);
+    block(builder, (1.5, 0.0, -PLINTH), 3.9, 3.9, PLINTH + 0.7, STONE);
+    block(builder, (1.5, 0.0, 0.7), 3.6, 3.6, TOWER - 0.7, wall);
     for (up, more) in [(6.6, 0.12), (TOWER - 0.15, 0.22)] {
         block(builder, (1.5, 0.0, up), 3.6 + 2.0 * more, 3.6 + 2.0 * more, 0.2, STONE);
     }
@@ -490,23 +521,25 @@ fn chapel(site: &Site, builder: &mut Builder) {
             let far = 1.8 + out;
             site.at(1.5 + ahead * far - wide * across, wide * far + ahead * across, up)
         };
-        arch(builder, sound, 7.6, 0.45, 1.5);
+        arch(builder, site.size, sound, 7.6, 0.45, 1.5);
     }
     // The door, two steps before it, and a cross on top.
     let door = |across: f64, up: f64, out: f64| site.at(3.3 + out, across, up);
     shape(builder, door, 0.75, 0.78, 1.75, 0.02, STONE);
     shape(builder, door, 0.75, 0.62, 1.65, 0.05, DOOR);
-    block(builder, (3.9, 0.0, -1.0), 1.4, 2.4, 1.72, STONE);
-    block(builder, (4.8, 0.0, -1.2), 1.0, 2.8, 1.55, STONE);
+    block(builder, (3.9, 0.0, -PLINTH), 1.4, 2.4, PLINTH + 0.72, STONE);
+    block(builder, (4.8, 0.0, -PLINTH), 1.0, 2.8, PLINTH + 0.35, STONE);
     let top = site.at(1.5, 0.0, TOWER + 6.5);
     builder.bar(top, top + up * 1.3, 0.045 * site.size, GOLD);
     builder.bar(top + up * 0.85 - left * 0.35, top + up * 0.85 + left * 0.35, 0.045 * site.size, GOLD);
 }
 
-/// A window in a frame of stone. `place` takes how far to the side, up and out of the wall.
-fn arch(builder: &mut Builder, place: impl Fn(f64, f64, f64) -> Vec3, low: f64, half: f64, high: f64) {
-    shape(builder, &place, low - 0.12, half + 0.14, high + 0.02, 0.03, STONE);
-    shape(builder, &place, low, half, high - 0.1, 0.05, PANE);
+/// A window in a frame of stone. `place` takes how far to the side, up and out of the wall, in m of a church of the size 1.
+fn arch(builder: &mut Builder, size: f64, place: impl Fn(f64, f64, f64) -> Vec3, low: f64, half: f64, high: f64) {
+    builder.window_within("arch", &place, [0.0, low], [2.0 * half, high - 0.1, 0.05].map(|long| long * size), |builder| {
+        shape(builder, &place, low - 0.12, half + 0.14, high + 0.02, 0.03, STONE);
+        shape(builder, &place, low, half, high - 0.1, 0.05, PANE);
+    });
 }
 
 /// A flat shape with a round head: `half` wide to each side, and `high` up to where the head begins.

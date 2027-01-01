@@ -166,7 +166,16 @@ sed 's/^/  /' <<< "$(grep -c '^  ok' "$work/online.txt") checks, 0 failed"
 server/check.sh "$crates/trailbrake_server" "$crates/crowd" "$work/server" | sed 's/^/  /'
 
 echo "== how it looks"
-tools/looks --of "$app/Contents/MacOS/game" "$out/shaders" | tail -n 1
+# An M4 is off by up to 6.9 in leaves and the grain of the road, where tools/looks allows 2. The owner allowed that on
+# 2026-12-31, so here only a picture that is off by more than 8 fails, or anything else that tools/looks tells.
+tools/looks --of "$app/Contents/MacOS/game" "$out/shaders" > "$work/looks.txt" 2>&1 ||
+    awk '/: off by [0-9.]+ of 255 at / { sub(/.*: off by /, ""); if ($1 > 8) bad = 1; off++; next }
+        /^FAILED looks:$/ { told = 1; next }
+        /pixels changed a little, by / || /^  the pictures are in / { next }
+        { bad = 1 }
+        END { if (bad || !told || !off) exit 1; print "  " off " pictures are off by more than 2, and none by more than 8" }' \
+        "$work/looks.txt" || { cat "$work/looks.txt" >&2; fail "the pictures"; }
+tail -n 1 "$work/looks.txt"
 
 expect() { # WHAT TEXT_IN_THE_LOG APP ARGUMENT...
     local what=$1 text=$2 program=$3/Contents/MacOS/Trailbrake
@@ -258,16 +267,20 @@ test_crate() { # NAME ROOT
         --out-dir "$tests" --test --crate-name "$1_tests" "$2"
     within 100 "$tests/$1_tests" --quiet
 }
+game_crates_list=$(sed 's/#.*//' game/stock-crates.txt)
 for entry in elementary:sim/elementary math:sim/math tb_types:types tb_text:text tyre:sim/tyre aids:sim/aids \
     powertrain:sim/powertrain chassis:sim/chassis sim:sim/sim car_file:sim/car_file track:sim/track timing:sim/timing exercise:sim/exercise \
     codec:sim/codec fields:sim/fields replay:sim/replay trace:sim/trace garage:simlab/garage telemetry:simlab/telemetry \
     driver:sim/driver stewards:sim/stewards race:sim/race racecraft:sim/racecraft approach:sim/approach tape:sim/race/tape wheel_limit:game/wheel/limit wheel:game/wheel \
     wire:net/wire guest:net/guest host:net/host link:net/link drives:simlab/physics/drives \
-    model:game/model moment:game/moment view:game/view scenery:game/scenery canvas:game/canvas hud:game/hud caption:game/caption menu:game/menu input:game/input \
-    wheel_seat:game/wheel/seat wheel_file:game/wheel/file wheel_desk:game/wheel/desk audio:game/audio session:game/session \
-    store:game/store lap_head:game/laps/head laps:game/laps settings:game/settings setups:game/setups coach:game/coach \
-    content:game/content spectator:game/spectator telling:game/telling pages:game/pages; do
+    $game_crates_list; do
     crate=${entry%%:*} root=${entry#*:}/src/stock.rs
+    if [ ! -e "$root" ] && [ ! -e "$tests/$crate/stock.rs" ]; then
+        # sim/stock.sh doesn't leave the source that it compiled.
+        mkdir -p "$tests/$crate"
+        cp -RL "${entry#*:}/src/" "$tests/$crate/"
+        "${entry#*:}/stock.py" "$tests/$crate"
+    fi
     [ ! -e "$tests/$crate/stock.rs" ] || root=$tests/$crate/stock.rs
     start "test-$crate" test_crate "$crate" "$root"
     [ ${#running[@]} -lt 6 ] || collect

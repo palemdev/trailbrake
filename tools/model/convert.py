@@ -58,14 +58,20 @@ LOOKS = {
 MAGIC = b"TBCM"
 VERSION = 3
 # The file's own numbers, which the reader turns into the game's. The zones are the paint, which each car has in its own colours.
-MATERIALS = {"Plain": 0, "Glow": 1, "Paint": 2, "Plastic": 3, "Rubber": 4, "Metal": 5, "Glass": 6, "Steel": 7, **{f"Zone {i}": 8 + i for i in range(len(fit.ZONES))}}
+MATERIALS = {"Plain": 0, "Glow": 1, "Paint": 2, "Plastic": 3, "Rubber": 4, "Metal": 5, "Glass": 6, "Steel": 7, **{f"Zone {i}": 8 + i for i in range(len(fit.ZONES))}, "Lantern": 16}
 # The cars with a roof, as in assets/cars/modelling/dimensions.py. All others are open.
 CLOSED = ("gt3", "touring")
+# Below a roof, light also comes from the seats, the floor and the driver, which the shade of the file leaves out. So nothing
+# there gets less than this share of the sky's light. Without it, a closed cabin is almost black.
+BOUNCED = 0.50
+INSIDE = ("cabin", "steering_wheel", "driver")
+# And its dark materials are so many times lighter there, up to a middle grey.
+LIGHTER, DARK = 1.8, 0.13
 # The reader refuses more.
 MOST_BYTES, MOST_VERTICES, MOST_INDICES = 20_000_000, 300_000, 1_000_000
 
 
-def encode(nodes):
+def encode(nodes, is_closed=False):
     """The bytes of a model. The parts are numbered as in `gltf.PARTS`."""
     axis = nodes["steering_axis"]
     places = []
@@ -77,12 +83,18 @@ def encode(nodes):
     table, vertices, indices = [], [], []
     for number, name in enumerate(gltf.PARTS):
         pieces = nodes[name].pieces
+        least = BOUNCED if is_closed and name in INSIDE else 0.0
         table.append(struct.pack("<BB", number, len(pieces)))
         for piece in pieces:
             material, colour = LOOKS[piece.material]
+            if not is_closed and name == "cabin" and piece.material == "marking":
+                # On the dials of an open car, which shine at night. Below a roof it is on belts and cloth.
+                material = "Lantern"
+            if is_closed and name == "cabin" and max(colour) < DARK:
+                colour = tuple(LIGHTER * part for part in colour)
             table.append(struct.pack("<B3fII", MATERIALS[material], *colour, len(piece.points), 3 * len(piece.triangles)))
             for point, normal, sky in zip(piece.points, piece.normals, piece.opens):
-                vertices.append(struct.pack("<6fB", *point, *normal, int(sky * 255 + 0.5)))
+                vertices.append(struct.pack("<6fB", *point, *normal, int((least + (1.0 - least) * sky) * 255 + 0.5)))
             indices += [struct.pack("<3I", *triangle) for triangle in piece.triangles]
     refuse_if(len(vertices) > MOST_VERTICES or 3 * len(indices) > MOST_INDICES, "the model has too many vertices or triangles")
     head = MAGIC + struct.pack("<HII22f", VERSION, len(vertices), 3 * len(indices), *places)
@@ -132,7 +144,7 @@ def convert(glb, car, is_closed=False):
     """The model's bytes, and the fit that the caller has to look at. `car` is the text of a car file."""
     nodes = gltf.read(glb, LOOKS)
     agree(nodes)
-    return encode(nodes), fit.check(nodes, fit.read_car(car), is_closed)
+    return encode(nodes, is_closed), fit.check(nodes, fit.read_car(car), is_closed)
 
 
 def names():

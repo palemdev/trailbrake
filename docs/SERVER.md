@@ -2,7 +2,7 @@
 
 Up to twelve people drive together on a server. Anybody can run one: on the PC they play on, at home, or on a rented machine. It has no window, and needs no graphics card.
 
-**It is an early test version.** Nothing about it is secret or protected: whoever knows the address can join under any name, and names and inputs aren't encrypted on the way.
+**It is in beta.** Nothing about it is secret or protected: whoever knows the address can join under any name, and names and inputs aren't encrypted on the way.
 
 ## Start it
 
@@ -43,18 +43,29 @@ To see whether it can be reached, run this from another network:
 
 Everybody drives freely at first. The race begins after `practice_minutes`, or as soon as all have pressed "I'm ready to race", with at least two players unless the computer fills the grid. After the countdown they start from the grid. Who comes later watches until the race is over. With `practice_minutes = 0` there are no races, and practice never ends.
 
+**Qualifying before the race:** write `qualifying_minutes = 5` in `server.txt`, or as many as you like. Usually it is 0, so there is none, and the best laps of practice set the grid.
+
+- After practice everybody goes to the start, and the times begin again. The best valid lap of qualifying decides where one starts, and who has none stands behind those with one.
+- All drive as many laps as they like. Nobody can hit another car or get a tow, and the setup can't be changed.
+- Laps that have begun when the time is up still count. The server waits for them for up to three minutes, but not for those who have pressed "I'm ready to race". If all press "I'm ready to race", it ends at once.
+- Who loses the connection and comes back before the race keeps their best lap. If there are too few for a race without them, qualifying or the countdown waits for up to a minute, and then practice begins again.
+- The computer's drivers have no part in it and start behind the players.
+- **An older server stops at this line.** Take it out before you go back to one.
+
 **With too few players, the computer can fill the grid.** Write `opponents = yes` in `server.txt`, and its drivers take the places that nobody has, up to `most_players`. Then one player is enough for a race. `strength`, from 0 to 100, says how quick they are, as in a race alone. They start behind the players, have no part in practice, and leave the road as soon as the results are shown. The race waits only for people. Who joins while it is on still gets in, and one of the computer's drivers gives up its place.
 
 **Everybody drives the same car,** the computer's drivers too: the roadster, or the car that `car` in `server.txt` names, `gt3` or `touring`. Nobody has to know before: the game changes to the server's car when it joins.
 
-**And on the same track,** which `track` in `server.txt` names: `falkenbruch.track`, `rabenkamm.track` or `moewenkai.track`. The game changes to that by itself too, if it offers it. For a track of your own, everybody needs the same file and has to start the game with `--track FILE`.
+**And on the same track,** which `track` in `server.txt` names: `falkenbruch.track`, `rabenkamm.track` or `moewenkai.track`. The game changes to that by itself too, if it offers it. For a track of your own, its files go into the server's `content/tracks`, and everybody needs the same ones in the folder `tracks` among their own data.
 
-**Races have rules,** as a race alone does. `rules = warnings` in `server.txt` is the usual setting, also if the line is missing, and `rules = off` leaves them out. The table shows it to everybody.
+**Races have rules,** as a race alone does. `rules = warnings` in `server.txt` is the usual setting, also if the line is missing. `rules = penalties` is stricter, and `rules = off` leaves them out. The table shows it to everybody.
 
 - Players see blue and yellow flags, "Wrong way", and a message if they gained time off the road. The server decides that, so everybody gets the same.
 - Nobody can hit a car that drives the wrong way, stands in the way, or whose connection stalls. Others see it half transparent.
-- **Nobody gets a penalty.** The times and the order stay as they were driven.
-- **`server.txt` of this version doesn't work with an older server,** which stops at the line `rules`. Take the line out before you go back to one.
+- **Contact, spins, hitting a wall and leaving the road give incident points.** Players see their own in the panel, and whom a contact was with. Both cars of a contact get them, since a program can't tell whose fault it was. The table has everybody's points after the race.
+- **With `warnings`, nobody gets a penalty.** The points are only counted, and the times and the order stay as they were driven.
+- **With `penalties`, too many points bring the black flag:** 10, and 3 more for each lap, so 25 in a race of 5 laps. Then nobody can hit this car any more, and after 10 s it is off the road. Its driver watches until the next practice, also if they leave and come back. Time gained off the road costs about twice as much, added at the finish.
+- **A `server.txt` with `rules = penalties` doesn't work with an older server,** which stops at that line. Even older ones stop at any line `rules`. Take it out before you go back to one.
 
 Who loses the connection keeps their place for a while, and gets it back when the game reaches the server again.
 
@@ -81,6 +92,8 @@ Somebody can broadcast the race, for a stream or for friends. They join with "Jo
 It goes to the screen: who joined and left, laps, results, and once a minute how busy the server was. **It holds the names and the internet addresses of your players.** Keep it only as long as you need it.
 
 With rules, there is also a line for each longer stretch that a player drove off the road in a race. It says how far into the race that was, on which lap and from where to where in metres from the line, how long it took, what time it was compared with, and whether the player was told. So you can look afterwards at what the judge said. Another line says when a player's inputs stayed out or came too late for a quarter of a second, and how often that was so in this race.
+
+With rules, there is also a line whenever a player gets points, or more for a contact that got worse, but at most 40 in a minute for all of them: how many, for what, with whom and how hard, where, and how many they have now. So does each black flag, and the results have the points and seconds of all.
 
 If the server says at the start that the judge has no reference lap, the file with the practised line is missing for this car on this track. Then it compares a player only once they have driven that piece of the track cleanly themselves in this race, from 1,000 m after the start on, and says nothing before.
 

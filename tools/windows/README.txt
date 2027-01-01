@@ -1,5 +1,5 @@
 Trailbrake, VERSION
-An early test version of a sim racing game. Thank you for trying it.
+A sim racing game, now in beta. Thank you for trying it.
 
 START
   Unpack the whole zip into a folder, then start Trailbrake.exe there.
@@ -12,15 +12,16 @@ YOU NEED
   An Xbox controller is best. Keyboard and mouse work too.
 
 CONTROLS
-  The start screen shows the main ones, and "Settings" lists them all and lets
-  you change them. Start or Escape opens the pause while you drive.
+  The start screen shows the main ones until you have driven once, and the pause
+  after that. "Settings" lists them all and lets you change them. Start or Escape
+  opens the pause while you drive.
 
-VR HEADSETS (EXPERIMENTAL)
+VR HEADSETS (BETA)
   Start the headset's software first, such as SteamVR, then switch the headset on in
   "Settings", "Display", and start the game again. There is a page for the seat
   and the display. Use a gamepad, a wheel or the keyboard: the mouse and the
-  headset's controllers don't work in the menus yet. So far it was only tried
-  with a Quest 3 on Linux, so please tell us how it goes with yours.
+  headset's controllers don't work in the menus yet. It was tested on
+  Windows and Linux. Please tell us how it goes with your headset.
 
 YOUR OWN AI AGENT
   An AI agent such as Claude can look at your laps and set you exercises. Switch
@@ -46,13 +47,23 @@ IF SOMETHING IS WRONG
   Both are in this folder. Paste it into the address bar of the Explorer:
     %LOCALAPPDATA%\Trailbrake
 
-  The game sends nothing by itself. A recording holds the car, the track's
-  name, your inputs and how the car moved. The log names your Windows version,
-  your graphics card and folders on your PC.
+  The game sends nothing about you by itself. At its start it asks
+  trailbrake.gg which versions are out, to tell you of a new one. "Look for
+  new versions" in Settings, Driving, turns that off. A recording holds the
+  car, the track's name, your inputs and how the car moved. The log names
+  your Windows version, your graphics card and folders on your PC.
 
 SETTINGS
   They are in settings.txt in the same folder. Without that file, the game
   starts with its defaults.
+
+MORE TRACKS
+  Somebody has drawn one and sent you its files? Put them into the folder
+  "tracks" there, and start the game again. The start screen offers it after
+  the game's own ones.
+  Trailbrake is still in beta: a new version can change how tracks work, so
+  one made for an older version may drive differently or need to be made
+  again.
 
 REMOVE IT
   Delete this folder, and the one above.

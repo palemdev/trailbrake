@@ -32,8 +32,26 @@ impl Plot {
 
     /// With this much more around it.
     fn holds(&self, x: f64, y: f64, more: f64) -> bool {
+        let (place, half) = self.place(x, y);
+        place[0].abs() < half[0] + more && place[1].abs() < half[1] + more
+    }
+
+    /// Where a place is from its middle along both sides, and half of how long these are.
+    pub fn place(&self, x: f64, y: f64) -> ([f64; 2], [f64; 2]) {
         let way = vec3(x - self.middle.x, y - self.middle.y, 0.0);
-        self.sides.iter().all(|side| flat(way, side.normalized_or(vec3(1.0, 0.0, 0.0))).abs() < flat(*side, *side).sqrt() + more)
+        (self.sides.map(|side| flat(way, side.normalized_or(vec3(1.0, 0.0, 0.0)))), self.sides.map(|side| flat(side, side).sqrt()))
+    }
+
+    /// Its middle, its corners and the middles of its sides.
+    pub fn spots(&self) -> impl Iterator<Item = Vec3> {
+        let Plot { middle, sides: [along, across] } = *self;
+        (0..9).map(move |i| middle + along * ((i % 3) as f64 - 1.0) + across * ((i / 3) as f64 - 1.0))
+    }
+
+    /// How far a place is from it, and 0 on it.
+    pub fn away(&self, x: f64, y: f64) -> f64 {
+        let (place, half) = self.place(x, y);
+        (place[0].abs() - half[0]).max(0.0).hypot((place[1].abs() - half[1]).max(0.0))
     }
 }
 
@@ -49,10 +67,12 @@ pub(super) fn landmarks(track: &Parts, scene: &Scene) -> Vec<Plot> {
     plots
 }
 
-pub(super) fn all(track: &Parts, scene: &Scene) -> Vec<Plot> {
+/// Those with something on them that no tree goes through, and the lawns.
+pub(super) fn all(track: &Parts, scene: &Scene) -> [Vec<Plot>; 2] {
     let mut plots = landmarks(track, scene);
-    plots.extend(town::lots(track, scene).iter().map(|lot| lot.plot));
-    plots
+    let lots = town::lots(track, scene);
+    plots.extend(lots.iter().filter(|lot| !lot.is_garden()).map(|lot| lot.plot));
+    [plots, lots.iter().filter(|lot| lot.is_garden()).map(|lot| lot.plot).collect()]
 }
 
 pub(super) fn is_free(plots: &[Plot], x: f64, y: f64, more: f64) -> bool {

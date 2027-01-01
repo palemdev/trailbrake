@@ -24,7 +24,13 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 
 CACHE_VERSION = "v2"
 TOP = Path(__file__).resolve().parents[1]
@@ -290,6 +296,12 @@ class Builder:
             if not blob.is_file():
                 return False
             copy_atomic(blob, target_path)
+            # Refresh mtime so LRU eviction keeps hot artifacts.
+            try:
+                os.utime(blob, None)
+                os.utime(meta_path, None)
+            except OSError:
+                pass
             return True
         except (OSError, ValueError):
             return False
@@ -306,6 +318,11 @@ class Builder:
         blob = bucket / f"{key}-{extras_digest}"
         if not blob.is_file():
             copy_atomic(built_path, blob)
+        else:
+            try:
+                os.utime(blob, None)
+            except OSError:
+                pass
         meta_tmp = bucket / f".{key}.json.tmp-{os.getpid()}-{threading.get_ident()}"
         try:
             meta_tmp.write_text(json.dumps({"extras": extras}))
@@ -349,6 +366,8 @@ class Builder:
                 cmd += ["--test"]
             cmd += [
                 "--crate-name", name,
+                # For its object files, or else two builds side by side would write over each other's in `TOP`.
+                "--out-dir", str(tmp_dir),
                 "--emit=dep-info=" + str(dep_file) + ",link=" + str(out_tmp),
                 str(root),
             ]
@@ -389,7 +408,181 @@ def transitive_closure(start_deps, dep_map):
     return seen
 
 
+DEFAULT_CACHE_MAX_MB = 4096
+GC_THROTTLE_SECONDS = 600
+GC_MIN_AGE_SECONDS = 300
+
+
+def cache_max_bytes():
+    raw = os.environ.get("STOCK_CACHE_MAX_MB", "")
+    if not raw:
+        return DEFAULT_CACHE_MAX_MB * 1024 * 1024
+    try:
+        mb = int(raw)
+        return max(0, mb) * 1024 * 1024
+    except ValueError:
+        return DEFAULT_CACHE_MAX_MB * 1024 * 1024
+
+
+def prune_cache(cache_dir, max_bytes=None, min_age_seconds=GC_MIN_AGE_SECONDS, throttle_seconds=GC_THROTTLE_SECONDS, force=False):
+    """Best-effort LRU eviction for stock-cache so it stays bounded across concurrent builds."""
+    if not cache_dir or not cache_dir.is_dir():
+        return 0
+    if max_bytes is None:
+        max_bytes = cache_max_bytes()
+    if max_bytes <= 0:
+        return 0
+
+    now = time.time()
+    stamp = cache_dir / ".gc.stamp"
+    if not force:
+        try:
+            if now - stamp.stat().st_mtime < throttle_seconds:
+                return 0
+        except OSError:
+            pass
+
+    lock_file = None
+    try:
+        if fcntl is not None:
+            lock_file = open(cache_dir / ".gc.lock", "a+")
+            try:
+                fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return 0
+        # Re-check throttle stamp inside lock so concurrent builds don't scan back-to-back.
+        if not force:
+            try:
+                if time.time() - stamp.stat().st_mtime < throttle_seconds:
+                    return 0
+            except OSError:
+                pass
+
+        blobs = []  # (mtime, size, path)
+        metas = []  # (mtime, path)
+        total = 0
+        for bucket in cache_dir.iterdir():
+            if not bucket.is_dir() or len(bucket.name) != 2:
+                continue
+            try:
+                entries = list(bucket.iterdir())
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.name.startswith("."):
+                    continue
+                try:
+                    st = entry.stat()
+                except OSError:
+                    continue
+                if entry.suffix == ".json":
+                    metas.append((st.st_mtime, entry))
+                else:
+                    total += st.st_size
+                    blobs.append((st.st_mtime, st.st_size, entry))
+
+        removed = 0
+        if total > max_bytes:
+            target = int(max_bytes * 0.85)
+            blobs.sort(key=lambda item: item[0])
+            for mtime, size, path in blobs:
+                if total <= target:
+                    break
+                if now - mtime < min_age_seconds:
+                    continue
+                try:
+                    path.unlink()
+                    total -= size
+                    removed += 1
+                except OSError:
+                    pass
+
+        # Sweep orphaned .json metadata whose blob was evicted (skipping fresh files).
+        if removed > 0 or force:
+            live_prefixes = set()
+            for bucket in cache_dir.iterdir():
+                if not bucket.is_dir() or len(bucket.name) != 2:
+                    continue
+                try:
+                    for entry in bucket.iterdir():
+                        if not entry.name.startswith(".") and entry.suffix != ".json" and "-" in entry.name:
+                            live_prefixes.add((bucket.name, entry.name.split("-", 1)[0]))
+                except OSError:
+                    continue
+            for _mtime, meta_path in metas:
+                try:
+                    if time.time() - meta_path.stat().st_mtime < min_age_seconds:
+                        continue
+                except OSError:
+                    continue
+                if (meta_path.parent.name, meta_path.stem) not in live_prefixes:
+                    try:
+                        meta_path.unlink()
+                    except OSError:
+                        pass
+
+        try:
+            stamp.write_text(f"{int(now)}\n")
+        except OSError:
+            pass
+        return removed
+    except OSError:
+        return 0
+    finally:
+        if lock_file is not None:
+            try:
+                lock_file.close()
+            except OSError:
+                pass
+
+
+def self_test_gc():
+    with tempfile.TemporaryDirectory(prefix="stock-gc-test-") as tmp:
+        cdir = Path(tmp)
+        b0 = cdir / "ab"
+        b0.mkdir()
+        now = time.time()
+
+        def mk(name, size, age):
+            p = b0 / name
+            p.write_bytes(b"x" * size)
+            os.utime(p, (now - age, now - age))
+            return p
+
+        old1 = mk("aaaa-1111", 500, 1000)
+        old1_meta = mk("aaaa.json", 20, 1000)
+        old2 = mk("bbbb-2222", 500, 800)
+        old2_meta = mk("bbbb.json", 20, 800)
+        # Fresh blob is 900 bytes > target (850), so only min_age_seconds protects it after old1 & old2 are evicted.
+        fresh = mk("cccc-3333", 900, 10)
+        fresh_meta = mk("cccc.json", 20, 10)
+        fresh_orphan = mk("eeee.json", 20, 10)
+
+        removed = prune_cache(cdir, max_bytes=1000, min_age_seconds=300, throttle_seconds=600, force=True)
+        assert removed == 2, f"expected 2 evicted, got {removed}"
+        assert not old1.exists() and not old1_meta.exists(), "oldest blob/meta not evicted"
+        assert not old2.exists() and not old2_meta.exists(), "second-oldest blob/meta not evicted"
+        assert fresh.exists() and fresh_meta.exists(), "fresh blob must be protected by min_age_seconds"
+        assert fresh_orphan.exists(), "fresh orphaned meta must be protected by min_age_seconds"
+
+        # Throttling: with force=False immediately after GC, another old blob is skipped until throttle expires.
+        throttled = mk("ffff-5555", 1200, 1000)
+        assert prune_cache(cdir, max_bytes=100, min_age_seconds=0, throttle_seconds=600, force=False) == 0
+        assert throttled.exists(), "throttle did not skip immediate re-scan"
+
+        # When .gc.lock is held, prune_cache must skip without blocking.
+        if fcntl is not None:
+            with open(cdir / ".gc.lock", "a+") as lf:
+                fcntl.flock(lf, fcntl.LOCK_EX)
+                assert prune_cache(cdir, max_bytes=100, min_age_seconds=0, force=True) == 0
+                assert throttled.exists()
+    print("stock_build --test-gc: all assertions passed")
+
+
 def main():
+    if sys.argv[1:] == ["--test-gc"]:
+        self_test_gc()
+        return 0
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--cache", default=None)
@@ -430,14 +623,21 @@ def main():
         list_path = TOP / list_file
         if not list_path.exists():
             continue
-        m = re.search(r"crates=\((.*?)\)", list_path.read_text(), re.S)
-        if m:
+        for m in re.finditer(r"crates\+?=\((.*?)\)", list_path.read_text(), re.S):
             body = re.sub(r"#[^\n]*", "", m.group(1))
             for tok in body.split():
                 if ":" in tok:
                     c, f = tok.split(":", 1)
                     pkg_to_crate.setdefault(f, c)
                     pre_pkg.setdefault(c, TOP / f)
+    game_list = TOP / "game/stock-crates.txt"
+    if game_list.exists():
+        body = re.sub(r"#[^\n]*", "", game_list.read_text())
+        for tok in body.split():
+            if ":" in tok:
+                c, f = tok.split(":", 1)
+                pkg_to_crate.setdefault(f, c)
+                pre_pkg.setdefault(c, TOP / f)
 
     builder = Builder(out_dir, cache_dir, args.flag, args.link_arg_file, max(1, args.jobs))
     allowed_rlibs = ({c for c, _ in crate_list} | set(pre_pkg.keys())) if args.clean_rlibs else None
@@ -586,6 +786,7 @@ def main():
     if waiting:
         print(f"stock_build: dependency cycle involving {sorted(waiting)}", file=sys.stderr)
         return 1
+    prune_cache(cache_dir)
     return 0
 
 

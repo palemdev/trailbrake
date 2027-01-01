@@ -1,16 +1,22 @@
 Trailbrake, VERSION
-An early test version of a sim racing game. Thank you for trying it.
+A sim racing game, now in beta. Thank you for trying it.
 
 START
-  Unpack the archive, and open Trailbrake. You can move it to Applications.
+  The itch app is the easiest way. If you download it with a browser, unpack
+  the archive and open Trailbrake. You can move it to Applications.
+  macOS may say that it can't check the app, because Apple hasn't seen it.
+  Then open System Settings, "Privacy & Security", scroll down and choose
+  "Open Anyway" beside Trailbrake. Before macOS 13 that is in "System
+  Preferences", "Security & Privacy".
 
 YOU NEED
   A Mac with Apple's own processor (M1 or later) and macOS 12 or later.
   An Xbox controller is best. Keyboard and mouse work too.
 
 CONTROLS
-  The start screen shows the main ones, and "Settings" lists them all and lets
-  you change them. Start or Escape opens the pause while you drive.
+  The start screen shows the main ones until you have driven once, and the pause
+  after that. "Settings" lists them all and lets you change them. Start or Escape
+  opens the pause while you drive.
 
 IF IT IS SLOW
   Choose a lower quality or resolution in "Settings", "Display". The change
@@ -25,12 +31,23 @@ IF SOMETHING IS WRONG
       It holds the whole drive, so that we can see just what you saw.
   Both are in ~/Library/Application Support/Trailbrake
 
-  The game sends nothing by itself. A recording holds the car, the track's
-  name, your inputs and how the car moved. The log names folders on your PC.
+  The game sends nothing about you by itself. At its start it asks
+  trailbrake.gg which versions are out, to tell you of a new one. "Look for
+  new versions" in Settings, Driving, turns that off. A recording holds the
+  car, the track's name, your inputs and how the car moved. The log names
+  folders on your PC.
 
 SETTINGS
   They are in settings.txt in the same folder. Without that file, the game
   starts with its defaults.
+
+MORE TRACKS
+  Somebody has drawn one and sent you its files? Put them into the folder
+  "tracks" there, and start the game again. The start screen offers it after
+  the game's own ones.
+  Trailbrake is still in beta: a new version can change how tracks work, so
+  one made for an older version may drive differently or need to be made
+  again.
 
 REMOVE IT
   Delete the app, and the folder above.

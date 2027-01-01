@@ -33,11 +33,12 @@ use tb_types::ControlInput;
 use track::Track;
 use wire::{Phase, Refusal, MOST_CASTERS, MOST_PLAYERS};
 
-pub use race::{Account, Against, Measure, MOST_LAPS};
+pub use race::{Account, Against, Charge, Measure, What, MOST_LAPS};
+pub use wire::Level;
 
 use casters::Caster;
 use keys::Keys;
-use player::Player;
+use player::{KeptLap, Player};
 use running::Running;
 
 /// What the owner of the server chooses.
@@ -50,13 +51,15 @@ pub struct Settings {
     pub most_per_address: usize,
     /// 0 is practice without end, and then there are no races.
     pub practice_minutes: u32,
+    /// 0 is none, and then the best laps of practice set the grid. Without races there is none either.
+    pub qualifying_minutes: u32,
     /// 1 to `race::MOST_LAPS`.
     pub race_laps: u32,
     /// Whether cars touch and tow each other.
     pub has_contact: bool,
-    /// Whether races have a judge, who shows flags, makes cars see-through that nobody should run into, and says who gained
-    /// time off the road.
-    pub has_rules: bool,
+    /// How strict the judge of the races is. Unless it is off, there are flags, cars are see-through that nobody should run
+    /// into, and incident points are counted.
+    pub level: Level,
     /// The strength from 0 to 100 of the computer's drivers, who take the places in a race that no player has, up to
     /// `most_players`. `None` is a race of people alone. It needs a `circuit` in the `World`.
     pub opponents: Option<f64>,
@@ -109,9 +112,15 @@ pub enum Note {
     OffRoad { name: String, account: Account, lap: f64 },
     /// In a race with rules: a player's inputs stay out, for the so-many-th time in it.
     Stall { name: String, count: u32 },
+    /// In a race with rules: a player got incident points, or more for the same thing, so many m since the line at the
+    /// start on a lap of so many m. `other` is whom a contact was with, and `total` what they have now.
+    Points { name: String, charge: Charge, other: Option<String>, metres: f64, lap: f64, total: u32, limit: u32 },
+    /// Somebody has so many points, which are too many.
+    BlackFlag { name: String, points: u32 },
     Phase(Phase),
-    /// Of a finished race, one for each car from the first to the last. `ticks` is `None` for one that didn't finish.
-    Result { position: usize, name: String, laps: u32, ticks: Option<u64> },
+    /// Of a finished race, one for each car from the first to the last. `ticks` is `None` for one that didn't finish, and
+    /// without the `penalty` in s.
+    Result { position: usize, name: String, laps: u32, ticks: Option<u64>, penalty: u32, points: u32, is_disqualified: bool },
     /// The computer was so slow that this many ticks were left out.
     Stalled { ticks: u64 },
 }
@@ -149,6 +158,10 @@ pub struct Host {
     now: u64,
     phase: Phase,
     since: u64,
+    /// The first version of the board that tells of this phase. Who has an older one was ready for the phase before.
+    told_from: u32,
+    /// Those who have lost the connection in qualifying or since, for when they come back before the race.
+    kept: Vec<KeptLap>,
     /// By place, as all that follow. In a race and its results, the computer's drivers have places too.
     players: Vec<Option<Player>>,
     casters: Vec<Option<Caster>>,
@@ -194,6 +207,8 @@ impl Host {
             now,
             phase: Phase::Empty,
             since: 0,
+            told_from: 0,
+            kept: Vec::new(),
             players: (0..MOST_PLAYERS).map(|_| None).collect(),
             casters: (0..MOST_CASTERS).map(|_| None).collect(),
             signs_at: now,

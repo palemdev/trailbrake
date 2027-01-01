@@ -1,20 +1,62 @@
 #!/bin/bash
-# Installs this checkout's proved game for the owner to test, as "Trailbrake Test" in the app launcher.
+# Installs this checkout's game for the owner to test, as an app of its own in the app launcher: with "Test" and
+# what is to be tested in its name.
 #
-#   tools/install-test            build and install, in place of the test version before
-#   tools/install-test --remove   take it away again
-#   tools/install-test --compare FILE...
-#                                 the same as the first, and F5 goes on to each of these cars in turn
+#   tools/install-test WORDS      build (fast, unproved) and install, such as Rain: "Trailbrake Test Rain". At most two
+#                                 words. It takes the place of an older test version of the same name, and leaves all others alone.
+#   tools/install-test [--proved] WORDS [--compare FILE...]
+#                                 `--proved` builds the proved game and agent; `--compare` lets F5 cycle through FILE...
+#   tools/install-test --new-player WORDS
+#                                 a second entry beside it, "... New Player": each start of it has an empty folder, as
+#                                 for somebody who has never played. Its recordings are kept.
+#   tools/install-test ... WORDS ... -- OPTION...
+#                                 the installed app starts with these options of the game, so that it opens right in what
+#                                 is to be tested: -- --go --track content/tracks/moewenkai.track --race 5
+#                                 It draws a few frames with them out of sight first. `game --help` lists them.
+#   tools/install-test --remove WORDS
+#                                 take it away again. Without WORDS, the one from before they had names.
 #
 # It is a copy with an icon and a window of its own, so later work in the repository doesn't change it, and it can
-# stand beside the real game. It also offers the tracks that aren't finished. It opens no window. The version is in the window's title and in the launcher.
+# stand beside the real game. All test versions share the folder trailbrake-test-data for their settings, laps and
+# recordings. It also offers the tracks that aren't finished. It opens no window. The version is in the window's title and
+# in the launcher.
 set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
 
+usage() {
+    sed -n '2,22s/^# \{0,1\}//p' tools/install-test >&2
+    exit 2
+}
+
+proved=0
+remove=
+new_player=
+while [[ ${1:-} = --proved || ${1:-} = --new-player ]]; do
+    [ "$1" = --new-player ] && new_player=yes || proved=1
+    shift
+done
+if [ "${1:-}" = --remove ]; then
+    [ "$proved$new_player" = 0 ] || usage
+    remove=yes
+    shift
+fi
 id=trailbrake-test
+name="Trailbrake Test"
+if [ -z "$remove" ] || [ $# -gt 0 ]; then
+    [[ ${1:-} =~ ^[A-Za-z0-9]+(\ [A-Za-z0-9]+)?$ ]] || usage
+    id=$id-$(tr 'A-Z ' 'a-z-' <<< "$1")
+    name="$name $1"
+    shift
+    # Those two folders belong to all test versions.
+    [[ $id != trailbrake-test-data && $id != trailbrake-test-edited ]] || {
+        echo "install-test: \"$name\" can't be a name, since its folder has another use" >&2
+        exit 2
+    }
+fi
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 place=$data/$id
 entry=$data/applications/$id.desktop
+new_entry=$data/applications/$id-new-player.desktop
 icons=$data/icons/hicolor
 
 refresh() {
@@ -26,65 +68,125 @@ refresh() {
 # The installed car's file can be changed and tried with F5, and such work isn't to be lost.
 keep_edits() {
     [ -e "$place/version" ] && [ -d "$place/content" ] || return 0
-    local kept="$data/$id-edited/$(date '+%F-%H%M%S')"
+    local kept="$data/trailbrake-test-edited/${id#trailbrake-}/$(date '+%F-%H%M%S')"
     (cd "$place" && find content -type f -newer version -print0) | while IFS= read -r -d '' file; do
         install -D -m 644 "$place/$file" "$kept/$file"
         echo "install-test: kept the changed $kept/$file"
     done
 }
 
-if [ "${1:-}" = --remove ]; then
+# Somebody plays, and would lose the car's file that F5 reads and the log.
+refuse_if_running() {
+    [ -n "$(find /proc/[0-9]*/exe -maxdepth 0 -lname "$place/game" 2> /dev/null)" ] || return 0
+    echo "install-test: $name is running, so nothing was $1. Close it first." >&2
+    exit 1
+}
+
+if [ -n "$remove" ]; then
+    [ $# = 0 ] || usage
+    # What an install that broke off has left goes too.
+    [ -e "$place" ] || [ -e "$place.old" ] || [ -e "$place.new" ] || [ -e "$entry" ] || { echo "install-test: $name isn't installed" >&2; exit 1; }
+    refuse_if_running removed
     keep_edits
     rm -rf "$place" "$place.old" "$place.new"
-    rm -f "$entry" "$icons"/*/apps/"$id".{png,svg}
+    rm -f "$entry" "$new_entry" "$icons"/*/apps/"$id".{png,svg}
     refresh
-    [ ! -e "$data/$id-data" ] || echo "install-test: the settings and recordings stay in $data/$id-data"
-    echo "install-test: removed"
+    echo "install-test: removed $name. The settings and recordings of all test versions stay in $data/trailbrake-test-data"
     exit
 fi
 others=()
-if [ "${1:-}" = --compare ] && [ $# -gt 1 ]; then
-    others=("${@:2}")
-    set --
-fi
-[ $# = 0 ] || { sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+scenario=()
+while [ $# -gt 0 ]; do
+    case $1 in
+        --proved) proved=1; shift ;;
+        --new-player) new_player=yes; shift ;;
+        --compare)
+            shift
+            [[ $# -gt 0 && $1 != -- ]] || usage
+            while [[ $# -gt 0 && $1 != -- ]]; do
+                others+=("$1")
+                shift
+            done
+            ;;
+        --)
+            shift
+            [ $# -gt 0 ] || usage
+            scenario=("$@")
+            for option in "$@"; do
+                [[ $option != "$PWD"/* ]] || {
+                    echo "install-test: $option goes with this checkout. Only content/ is installed, so say content/..." >&2
+                    exit 2
+                }
+            done
+            break
+            ;;
+        *) usage ;;
+    esac
+done
 for other in "${others[@]}"; do
     [ -f "$other" ] || { echo "install-test: there is no file $other" >&2; exit 2; }
 done
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-if ! tools/rbuild build //game //agent //backend:shaders > "$log" 2>&1; then
-    cat "$log" >&2
-    echo "install-test: the build failed, and the installed version stays as it was" >&2
-    exit 1
+if [ "$proved" = 1 ]; then
+    game_bin=bazel-bin/game/game
+    if ! tools/rbuild build //game //agent //backend:shaders > "$log" 2>&1; then
+        cat "$log" >&2
+        echo "install-test: the build failed, and the installed version stays as it was" >&2
+        exit 1
+    fi
+else
+    game_bin=bazel-bin/game/game_fast
+    if ! { tools/rbuild build //game:game_fast //backend:shaders && tools/rbuild quick --build-only //agent; } > "$log" 2>&1; then
+        cat "$log" >&2
+        echo "install-test: the build failed, and the installed version stays as it was" >&2
+        exit 1
+    fi
 fi
 
 version="$(git branch --show-current) $(git rev-parse --short HEAD)"
 [ -z "$(git status --porcelain)" ] || version="$version, changed"
 version="${version# }, $(date '+%F %H:%M')"
 
-# Somebody plays, and would lose the car's file that F5 reads and the log.
-if [ -n "$(find /proc/[0-9]*/exe -maxdepth 0 -lname "$place/game" 2> /dev/null)" ]; then
-    echo "install-test: Trailbrake Test is running, so nothing was installed. Close it first." >&2
-    exit 1
-fi
+# Two at once under the same name would take each other's files away.
+exec 9> "${XDG_RUNTIME_DIR:-/tmp}/$id.lock"
+flock 9
+refuse_if_running installed
+before=$(cat "$place/version" 2> /dev/null || true)
 rm -rf "$place.new"
 mkdir -p "$place.new/shaders" "$data/applications" "$icons"/{48x48,128x128,256x256,512x512,scalable}/apps
-install -m 755 bazel-bin/game/game "$place.new/game"
+install -m 755 "$game_bin" "$place.new/game"
 install -m 644 bazel-bin/backend/shaders/*.spv "$place.new/shaders/"
 cp -r content "$place.new/content"
+# In a checkout where somebody works on it, this is a link to what they have made last.
+if [ -L content/photo ]; then
+    rm "$place.new/content/photo"
+    cp -rL content/photo "$place.new/content/photo"
+    (cd content/photo && sha256sum -c --quiet <(sed 's/ /  /' "$OLDPWD/tools/photo/files.txt") > /dev/null 2>&1) ||
+        echo "install-test: content/photo isn't what tools/photo/files.txt names, so a release would look different" >&2
+else
+    tools/photo/files "$place.new/content"
+fi
 compare=
 for other in "${others[@]}"; do
-    name=$(basename "$other")
-    [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || { echo "install-test: $name isn't a plain name for a file" >&2; exit 2; }
+    file=$(basename "$other")
+    [[ $file =~ ^[A-Za-z0-9._-]+$ ]] || { echo "install-test: $file isn't a plain name for a file" >&2; exit 2; }
     # One that is in the content already is itself, and another one mustn't take its place.
-    cmp -s "$other" "$place.new/content/cars/$name" || [ ! -e "$place.new/content/cars/$name" ] || {
-        echo "install-test: there are two different cars named $name" >&2
+    cmp -s "$other" "$place.new/content/cars/$file" || [ ! -e "$place.new/content/cars/$file" ] || {
+        echo "install-test: there are two different cars named $file" >&2
         exit 2
     }
-    install -m 644 "$other" "$place.new/content/cars/$name"
-    compare+=" --compare \"\$here/content/cars/$name\""
+    install -m 644 "$other" "$place.new/content/cars/$file"
+    compare+=" --compare \"\$here/content/cars/$file\""
+done
+# Quoted for the shell that starts it. The content is that of the installed version.
+options=
+for option in "${scenario[@]}"; do
+    case $option in
+        content/*) options+=" \"\$here\"/$(printf %q "$option")" ;;
+        *) options+=" $(printf %q "$option")" ;;
+    esac
 done
 install -m 755 bazel-bin/agent/agent "$place.new/agent"
 cat > "$place.new/TrailbrakeAgent" <<'END'
@@ -100,20 +202,47 @@ cat > "$place.new/start" <<'END'
 #!/bin/bash
 # Starts the installed test version. What it says goes to log.txt, and a failure also to a notification.
 here=$(dirname "$(realpath "$0")")
-export SDL_APP_ID=trailbrake-test
-# Its settings and recordings are its own, so it can't harm those of the released game.
+export SDL_APP_ID=@ID@
+# Test versions have settings and recordings of their own, so they can't harm those of the released game.
 data=${XDG_DATA_HOME:-$HOME/.local/share}/trailbrake-test-data
+if [ "${1:-}" = --new-player ]; then
+    shift
+    # The game goes by the player's folder, and the recordings say how the newcomer drove.
+    folder=$(mktemp -d)
+    trap 'rm -rf "$folder"' EXIT
+    set -- --recordings "$data/new-players/$(date '+%F-%H%M%S')" "$@"
+    data=$folder
+fi
 "$here/empty-workspace"
-"$here/game" --name "Trailbrake Test ($(cat "$here/version"))" --content "$here/content" --shaders "$here/shaders" --data "$data" --all-tracks@COMPARE@ "$@" \
+"$here/game" --name "@NAME@ ($(cat "$here/version"))" --content "$here/content" --shaders "$here/shaders" --data "$data" --all-tracks@COMPARE@@SCENARIO@ "$@" \
     > "$here/log.txt" 2>&1
 status=$?
 if [ "$status" != 0 ]; then
-    notify-send -i trailbrake-test "Trailbrake Test stopped" "$(tail -n 3 "$here/log.txt")" 2> /dev/null
+    notify-send -i @ID@ "@NAME@ stopped" "$(tail -n 3 "$here/log.txt")" 2> /dev/null
 fi
 exit "$status"
 END
-sed -i "s|@COMPARE@|$(sed 's/[&|\\]/\\&/g' <<< "$compare")|" "$place.new/start"
+sed -i "s|@ID@|$id|; s|@NAME@|$name|; s|@COMPARE@|$(sed 's/[&|\\]/\\&/g' <<< "$compare")|; s|@SCENARIO@|$(sed 's/[&|\\]/\\&/g' <<< "$options")|" "$place.new/start"
 chmod 755 "$place.new/start"
+
+# A mistake in the options would otherwise meet the owner. A server would see somebody come and go.
+if [ ${#scenario[@]} -gt 0 ] && [[ " ${scenario[*]} " != *" --join "* ]]; then
+    trial=$(mktemp -d)
+    trap 'rm -rf "$log" "$trial"' EXIT
+    echo "install-test: trying these options out of sight, as soon as no check needs the graphics card for itself"
+    # From another folder, as the launcher does. A busy PC may take most of a minute to load a track. Without the bus,
+    # a failure sends no notification to the desktop.
+    if ! (cd / && XDG_DATA_HOME=$trial SDL_AUDIO_DRIVER=dummy DBUS_SESSION_BUS_ADDRESS=disabled: \
+        "$OLDPWD/tools/offscreen" --beside timeout 180 "$place.new/start" --mute --frames 5) > "$log" 2>&1; then
+        cat "$log" "$place.new/log.txt" >&2 || true
+        rm -rf "$place.new"
+        echo "install-test: it doesn't start with these options, and the installed version stays as it was" >&2
+        exit 1
+    fi
+    rm -f "$place.new/log.txt"
+    # The trial may have waited long, and somebody may play the old version by now.
+    refuse_if_running installed
+fi
 
 for size in 48 128 256 512; do
     rsvg-convert -w "$size" -h "$size" assets/trailbrake-test.svg -o "$icons/${size}x$size/apps/$id.png"
@@ -129,7 +258,7 @@ rm -rf "$place.old"
 cat > "$entry" <<END
 [Desktop Entry]
 Type=Application
-Name=Trailbrake Test
+Name=$name
 Comment=Test version: $version
 Exec="$place/start"
 Icon=$id
@@ -139,5 +268,15 @@ Categories=Game;Simulation;
 Keywords=racing;car;
 END
 desktop-file-validate "$entry"
+rm -f "$new_entry"
+if [ -n "$new_player" ]; then
+    sed "s|^Name=.*|Name=$name New Player|; s|^Exec=.*|Exec=\"$place/start\" --new-player|" "$entry" > "$new_entry"
+    desktop-file-validate "$new_entry"
+fi
 refresh
-echo "install-test: installed Trailbrake Test ($version)"
+echo "install-test: installed $name ($version)${before:+, in place of $before}"
+if [ ${#scenario[@]} -gt 0 ]; then
+    echo "install-test: it opens with ${scenario[*]}"
+else
+    echo "install-test: it opens on the start screen. To open it in what is to be tested, add -- and the game's options"
+fi

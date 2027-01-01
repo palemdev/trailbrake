@@ -483,6 +483,29 @@ fn laps_of_a_track_that_changed_are_only_in_the_list() {
     game.end();
 }
 
+/// The rain neither hides nor beats the laps of the dry, and no ghost of the one drives in the other.
+#[test]
+#[unconfined]
+fn each_weather_has_laps_of_its_own() {
+    let mut game = Game::new("weather");
+    game.laps(&[12.0]);
+    let mut game = game.again();
+    let wet = Road { weather: Weather::Rain, ..road().unwrap() };
+    game.drive.laps = Laps::new(Some(wet), car("one", 1), PHYSICS + 1, "Trailbrake test");
+    game.drive.jump(Jump::Start, -50.0);
+    game.wait();
+    // Over the line, where the ghost of an earlier version would drive along.
+    let (lines, shown) = (game.listed(), game.drive.go(300.0, 50.0));
+    assert!(lines.is_empty() && shown.against.is_none() && ghost_of(&shown).is_none());
+    game.drive.jump(Jump::Start, -50.0);
+    game.laps(&[15.0]);
+    game.wait();
+    assert!(game.listed() == [150]);
+    let game = game.again();
+    assert!(game.listed() == [120] && game.files().len() == 2);
+    game.end();
+}
+
 #[test]
 #[unconfined]
 fn a_lap_that_is_deleted_while_it_is_saved_stays_away() {

@@ -25,6 +25,11 @@ impl Take {
         Take { voice, rate: rate as f64, frame: frame.max(DT), samples: Vec::new(), table, has_fault: false }
     }
 
+    /// From now on.
+    pub fn set_wet(&mut self, water: f64, rain: f64) {
+        self.voice.set_wet(audio::Wet { water, rain });
+    }
+
     fn seconds(&self) -> f64 {
         self.samples.len() as f64 / self.rate
     }
@@ -84,11 +89,11 @@ impl Road for Verge {
         let surface = if point.y < self.edge {
             Surface::ASPHALT
         } else if point.y < self.edge + self.width {
-            Surface { kind: SurfaceKind::Kerb, grip: 0.9, rolling_resistance: 0.0 }
+            Surface { kind: SurfaceKind::Kerb, grip: 0.9, rolling_resistance: 0.0, water: 0.0 }
         } else if self.beyond == SurfaceKind::Gravel {
-            Surface { kind: SurfaceKind::Gravel, grip: 0.55, rolling_resistance: 0.15 }
+            Surface { kind: SurfaceKind::Gravel, grip: 0.55, rolling_resistance: 0.15, water: 0.0 }
         } else {
-            Surface { kind: SurfaceKind::Grass, grip: 0.45, rolling_resistance: 0.04 }
+            Surface { kind: SurfaceKind::Grass, grip: 0.45, rolling_resistance: 0.04, water: 0.0 }
         };
         if !self.has_ribs(point.y) {
             return Ground::even(vec3(point.x, point.y, 0.0), UP, surface);
@@ -102,9 +107,9 @@ impl Road for Verge {
     fn under(&self, point: Vec3, near: &mut Segment) -> Under {
         let surface = self.ground(point, near).surface;
         if self.has_ribs(point.y) {
-            Under { surface, rib_height: self.ribs, ribs: vec3(1.0 / PITCH, 0.0, 0.0) }
+            Under { surface, rib_height: self.ribs, ribs: vec3(1.0 / PITCH, 0.0, 0.0), bumps: 0.0 }
         } else {
-            Under { surface, rib_height: 0.0, ribs: ZERO }
+            Under { surface, rib_height: 0.0, ribs: ZERO, bumps: 0.0 }
         }
     }
 }

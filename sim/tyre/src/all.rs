@@ -10,6 +10,7 @@ mod ground;
 mod peak;
 mod rubber;
 mod slip;
+mod water;
 #[cfg(test)]
 mod tests;
 
@@ -18,6 +19,7 @@ use slip::Motion;
 
 pub use peak::Peak;
 pub use rubber::{Rubber, Tread, Work};
+pub use water::Water;
 
 /// What one tyre keeps between steps: slip that lags behind by the relaxation length.
 #[derive(Clone, Copy, Debug, PartialEq)]

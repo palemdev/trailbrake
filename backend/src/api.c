@@ -55,17 +55,17 @@ _Static_assert(sizeof(TbComputer) == 596, "TbComputer");
 _Static_assert(sizeof(TbWheelStats) == 48, "TbWheelStats");
 _Static_assert(sizeof(TbVertex) == 40 && offsetof(TbVertex, packed_normal) == 8 * sizeof(float), "TbVertex");
 _Static_assert(sizeof(TbLineVertex) == 7 * sizeof(float), "TbLineVertex");
-_Static_assert(sizeof(TbCamera) == 192 * sizeof(float), "TbCamera");
+_Static_assert(sizeof(TbCamera) == 263 * sizeof(float), "TbCamera");
 _Static_assert(sizeof(TbSide) == 68 && offsetof(TbSide, draws) == 16 * sizeof(float), "TbSide");
 _Static_assert(sizeof(TbEye) == 19 * sizeof(float) && sizeof(TbHeadset) == 292
     && offsetof(TbHeadset, pane_width) == 70 * sizeof(float), "TbHeadset");
 _Static_assert(sizeof(TbVrState) == 64 && offsetof(TbVrState, state) == 40 && sizeof(TbVrEye) == 44, "TbVrState");
 _Static_assert(sizeof(TbDraw) == 88 && offsetof(TbDraw, mesh) == 20 * sizeof(float), "TbDraw");
 _Static_assert(sizeof(TbQuad) == 56 && offsetof(TbQuad, texture) == 12 * sizeof(float), "TbQuad");
-// A browser has 32 bits. The largest products of checked lengths fit there too.
-_Static_assert((uint64_t)TB_MAX_VERTICES * sizeof(TbVertex) <= SIZE_MAX && (uint64_t)TB_MAX_INDICES * 4 <= SIZE_MAX
-    && (uint64_t)TB_MAX_OFFSCREEN_SIDE * TB_MAX_OFFSCREEN_SIDE * 4 <= SIZE_MAX
-    && ((uint64_t)TB_MAX_IMAGE_LAYERS << 25) <= SIZE_MAX, "products of checked lengths don't fit");
+// A browser has 32 bits. The largest products of checked lengths fit there too, which each build checks.
+_Static_assert((uint64_t)TB_MAX_VERTICES * sizeof(TbVertex) <= UINT32_MAX && (uint64_t)TB_MAX_INDICES * 4 <= UINT32_MAX
+    && (uint64_t)TB_MAX_OFFSCREEN_SIDE * TB_MAX_OFFSCREEN_SIDE * 4 <= UINT32_MAX
+    && ((uint64_t)TB_MAX_IMAGE_LAYERS * (3u << 23)) <= UINT32_MAX, "products of checked lengths don't fit");
 
 // ---- State -----------------------------------------------------------------------------------
 
@@ -479,6 +479,30 @@ int32_t tb_copy_text(const uint8_t *text, size_t text_len) {
     return TB_ERR_PLATFORM;
 }
 
+// Any thread: `admit`. SDL starts a program without waiting for it, and what it runs is fixed.
+int32_t tb_releases_ask(void) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    return tb_platform_ask();
+}
+
+// Any thread: `admit`. Any arguments: at most `out_len` bytes are written, and none if that is 0. The pipe never blocks.
+int32_t tb_releases_read(uint8_t *out, size_t out_len) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (out == NULL) return TB_ERR_ARGUMENT;
+    return tb_platform_answer(out, out_len);
+}
+
+// Any thread: `admit`. SDL hands the address, which is fixed, to the system.
+int32_t tb_open_downloads(void) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (tb_platform_downloads()) return TB_OK;
+    tb_log("opening the page with the downloads: %s", SDL_GetError());
+    return TB_ERR_PLATFORM;
+}
+
 // Any thread: `admit`. Any arguments: null is refused, and one whole struct is written.
 int32_t tb_computer(TbComputer *out) {
     int32_t refused = admit();
@@ -555,7 +579,7 @@ int32_t tb_texture_destroy(int32_t texture) {
     return tb_gfx_texture_destroy(texture);
 }
 
-// How many bytes a layer of tb_images_set has. For a power of 2 up to TB_MAX_IMAGE_SIDE it is below 2^25.
+// How many bytes a layer of tb_images_set has. For a power of 2 up to TB_MAX_IMAGE_SIDE it is below 3 * 2^23.
 static size_t layer_bytes(uint32_t side) {
     size_t bytes = 0;
     for (uint32_t pixels = side; pixels > 0; pixels /= 2) {
@@ -565,7 +589,7 @@ static size_t layer_bytes(uint32_t side) {
     return bytes;
 }
 
-// Any thread: `admit`. Any arguments: the side and the layers are limited before they are multiplied, to less than 2^31,
+// Any thread: `admit`. Any arguments: the side and the layers are limited before they are multiplied, to less than 2^32,
 // and tie the length of the slice, so the graphics part reads exactly the slice. Any bytes are valid blocks.
 int32_t tb_images_set(uint32_t kind, uint32_t side, uint32_t layers, const uint8_t *blocks, size_t blocks_len) {
     int32_t refused = admit();

@@ -15,11 +15,11 @@ use std::thread;
 use std::time::Duration;
 use tb_types::{
     Aids, ControlInput, Ground, Lap, Phase, Plane, RawInput, Road, Segment, Snapshot, Source, Surface, SurfaceKind, TrackInfo,
-    TrackPoint,
+    TrackPoint, Weather,
 };
 use timing::Splits;
 use trace::{Recorder, Sample};
-use tyre::{MagicFormula, Rubber, Tread};
+use tyre::{MagicFormula, Rubber, Tread, Water};
 
 mod online;
 mod lesson;
@@ -133,6 +133,8 @@ fn car() -> Car {
             traction_control: Slips { slip: 0.14, slip_turning: 0.085 },
             first_apart: 0.15,
         },
+        water: Water::DRY_TYRE,
+        rain_tyres: None,
         rubber: Rubber {
             reference: Tread { surface: 45.0, core: 55.0, wear: 0.0 },
             start_surface: 45.0,
@@ -154,7 +156,7 @@ fn car() -> Car {
 }
 
 fn prepared() -> Prepared {
-    Prepared::of(car(), None).unwrap()
+    Prepared::of(car(), None, Weather::Dry).unwrap()
 }
 
 /// The thread and the lock, without either. It wakes `delay` after it asked to.
@@ -686,7 +688,7 @@ impl Road for Ring {
     fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
         let mut ground = Plane::FLAT.ground(point, near);
         if self.place_of(point).offset.abs() > HALF_WIDTH {
-            ground.surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.05 };
+            ground.surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.05, water: 0.0 };
         }
         ground
     }
@@ -843,7 +845,7 @@ fn another_car_stands_where_the_last_one_was() {
     let before = stage.latest();
     assert!(before.epoch == 1 && stage.shared.reading(0).reloads == 0);
 
-    stage.shared.orders.next_car = Prepared::of(other_car(), other_file());
+    stage.shared.orders.next_car = Prepared::of(other_car(), other_file(), Weather::Dry);
     stage.shared.orders.raw = pressed(2, 0);
     stage.run_to(102_000);
     let reading = stage.shared.reading(102_000);
@@ -872,7 +874,7 @@ fn another_car_comes_also_during_a_pause_and_after_faults() {
     stage.run_to(50_500);
     stage.shared.orders.is_paused = true;
     stage.run_to(100_000);
-    stage.shared.orders.next_car = Prepared::of(other_car(), other_file());
+    stage.shared.orders.next_car = Prepared::of(other_car(), other_file(), Weather::Dry);
     stage.run_to(110_000);
     let reading = stage.shared.reading(110_000);
     assert!(reading.phase == Phase::Paused && reading.reloads == 1 && stage.runner.steps == 50);
@@ -884,7 +886,7 @@ fn another_car_comes_also_during_a_pause_and_after_faults() {
     }
     assert!(stage.shared.reading(0).phase == Phase::Faulted && stage.runner.faults == 3);
     // Neither a car nor a recovery goes on from here.
-    stage.shared.orders.next_car = Prepared::of(car(), None);
+    stage.shared.orders.next_car = Prepared::of(car(), None, Weather::Dry);
     stage.shared.orders.wants_recovery = true;
     stage.run_to(stage.wakes + 100_000);
     let reading = stage.shared.reading(0);
@@ -925,7 +927,7 @@ fn each_jump_fits_the_right_tyres() {
     assert!(tyres_after(Jump::Recovery, |orders| orders.wants_recovery = true) == USED);
     assert!(tyres_after(Jump::Fault, |orders| orders.wants_fault = true) == USED);
     assert!(tyres_after(Jump::Reset, |orders| orders.wants_reset = true) == WARM);
-    let next = || Prepared::of(other_car(), other_file());
+    let next = || Prepared::of(other_car(), other_file(), Weather::Dry);
     assert!(tyres_after(Jump::Reload, |orders| orders.next_car = next()) == OTHER_WARM);
     // The other car comes first, and its tyres stay on when it is put back on the road.
     let both = |orders: &mut Orders| {
@@ -952,7 +954,7 @@ fn a_wish_for_cold_tyres_counts_from_the_next_set_on() {
     };
     assert!(tyres_after(Jump::Reset, with(|orders| orders.wants_reset = true)) == cold);
     assert!(tyres_after(Jump::Start, with(|orders| orders.wants_begin = true)) == cold);
-    assert!(tyres_after(Jump::Reload, with(|orders| orders.next_car = Prepared::of(other_car(), None))) == cold);
+    assert!(tyres_after(Jump::Reload, with(|orders| orders.next_car = Prepared::of(other_car(), None, Weather::Dry))) == cold);
     assert!(tyres_after(Jump::Recovery, with(|orders| orders.wants_recovery = true)) == USED);
     assert!(tyres_after(Jump::Fault, with(|orders| orders.wants_fault = true)) == USED);
 
@@ -1034,7 +1036,7 @@ fn another_car_has_no_laps_yet() {
     stage.shared.orders.wants_recovery = true;
     stage.run_to(stage.wakes);
     assert!(stage.shared.reading(0).laps.unwrap().best == Some(best));
-    stage.shared.orders.next_car = Prepared::of(other_car(), other_file());
+    stage.shared.orders.next_car = Prepared::of(other_car(), other_file(), Weather::Dry);
     stage.run_to(stage.wakes);
     let laps = stage.shared.reading(0).laps.unwrap();
     assert!(laps.lap == Lap::None && laps.last.is_none() && laps.best.is_none());
@@ -1088,6 +1090,8 @@ fn each_lap_is_noted_once_and_before_the_next_car() {
     // The note of a lap comes right after the sample at the line.
     let at = all.iter().position(|note| matches!(note, Note::Lap(_))).unwrap();
     assert!(matches!(all[at - 1], Note::Sample { sample, .. } if sample.time == laps[0].end));
+    // The next one begins with it, and the first began at the line.
+    assert!(all[at + 1] == Note::Begun && all.iter().filter(|note| **note == Note::Begun).count() == 3);
 }
 
 #[test]
@@ -1098,11 +1102,11 @@ fn a_lap_that_ends_as_another_car_comes_is_the_old_cars() {
         carry(&mut stage, tick, tick + 1);
         tick += 1;
     }
-    stage.shared.orders.next_car = Prepared::of(other_car(), other_file());
+    stage.shared.orders.next_car = Prepared::of(other_car(), other_file(), Weather::Dry);
     stage.run_to(stage.wakes);
     let all = notes(&mut stage);
     let count = all.len();
-    assert!(matches!(all[count - 3], Note::Lap(_)) && all[count - 2] == Note::Jump(Jump::Reload));
+    assert!(matches!(all[count - 4], Note::Lap(_)) && all[count - 3] == Note::Begun && all[count - 2] == Note::Jump(Jump::Reload));
     assert!(matches!(all[count - 1], Note::Sample { sample, is_break: true } if sample.lap == Lap::None));
     // Its laps count from none too.
     carry(&mut stage, 0, 3_600);
@@ -1185,7 +1189,7 @@ fn a_car_that_comes_with_a_new_drive_is_in_both() {
     let mut stage = Stage::on(Ring::new(), Twin::new());
     stage.shared.orders.raw = RawInput { throttle: 1.0, source: Source::Gamepad, ..RawInput::NONE };
     stage.run_to(500_500);
-    stage.shared.orders.next_car = Prepared::of(other_car(), other_file());
+    stage.shared.orders.next_car = Prepared::of(other_car(), other_file(), Weather::Dry);
     stage.shared.orders.wants_begin = true;
     stage.run_to(1_000_500);
     let tape = &stage.runner.tape;
@@ -1266,7 +1270,7 @@ fn a_tape_has_all_that_a_run_follows_from() {
         assert!(sim::hash(twin) == sim::hash(&stage.runner.state));
         match time {
             3 => stage.shared.orders.wants_recovery = true,
-            5 => stage.shared.orders.next_car = Prepared::of(other_car(), other_file()),
+            5 => stage.shared.orders.next_car = Prepared::of(other_car(), other_file(), Weather::Dry),
             7 => stage.shared.orders.wants_fault = true,
             9 => stage.shared.orders.wants_reset = true,
             _ => {}
@@ -1326,7 +1330,7 @@ fn the_aids_stay_as_they_are_through_every_jump() {
             match time {
                 1 => stage.shared.orders.wants_reset = true,
                 2 => stage.shared.orders.wants_recovery = true,
-                3 => stage.shared.orders.next_car = Prepared::of(other_car(), other_file()),
+                3 => stage.shared.orders.next_car = Prepared::of(other_car(), other_file(), Weather::Dry),
                 4 => stage.shared.orders.wants_fault = true,
                 _ => {}
             }
@@ -1363,7 +1367,7 @@ fn a_tape_has_every_switch_of_the_aids() {
     stage.shared.orders.wants_reset = true;
     stage.run_to(3_000_500);
     stage.shared.orders.raw = driven(1.0, 0.0, ONLY_TRACTION_CONTROL);
-    stage.shared.orders.next_car = Prepared::of(other_car(), other_file());
+    stage.shared.orders.next_car = Prepared::of(other_car(), other_file(), Weather::Dry);
     stage.run_to(4_000_500);
 
     let tape = &stage.runner.tape;
@@ -1574,4 +1578,49 @@ fn hits_leave_room_for_laps() {
     fresh.push(lap);
     mailbox.put(&mut fresh);
     assert!(hits > 10 && mailbox.notes().len() == hits + 1);
+}
+
+/// As wet as in the rain, all over.
+#[derive(Clone, Copy)]
+struct WetPlane;
+
+impl Road for WetPlane {
+    fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
+        Plane::FLAT.ground(point, near)
+    }
+
+    fn weather(&self) -> Weather {
+        Weather::Rain
+    }
+}
+
+impl Course for WetPlane {
+    fn start(&self) -> Stand {
+        Plane::FLAT.start()
+    }
+
+    fn laps(&self) -> Option<&TrackInfo> {
+        None
+    }
+
+    fn beside(&self, _place: &TrackPoint) -> Option<Stand> {
+        None
+    }
+}
+
+/// A key brakes as far as the wheels turn, which is less on a wet road. The first car has to know it, and so does the next.
+#[test]
+#[unconfined]
+fn the_hands_know_the_weather() {
+    let braking = RawInput { source: Source::Keyboard, brake: 1.0, ..RawInput::NONE };
+    let dry = Session::start_in_steps(car(), None, NewTyres::Warm, Plane::FLAT, (), (), false).unwrap();
+    let wet = Session::start_in_steps(car(), None, NewTyres::Warm, WetPlane, (), (), false).unwrap();
+    let pressed = |session: &Session| {
+        session.drive(&braking, false);
+        session.pass(1_000_000);
+        session.read().latest.control.brake
+    };
+    let whole = pressed(&dry);
+    assert!(whole > 0.3 && pressed(&wet) < 0.9 * whole);
+    assert!(wet.change_car(car(), None) && pressed(&wet) < 0.9 * whole);
 }

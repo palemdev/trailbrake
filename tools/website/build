@@ -7,7 +7,7 @@
     tools/website/build --rehearsal     refuse unless tools/web/build has made the demo from this very commit
     tools/website/build --publication   the same, and refuse as long as website/site.json still waits for something
 
-News and the guide for servers come from the released commit that website/site.json names, since main is ahead of what
+News and the guide for servers come from the newest release that website/site.json names, since main is ahead of what
 people can download. The page on which one drives in the browser, and the links to it, are only there if
 tools/web/build has made the demo, in target/web/demo. Pictures and the film aren't in the repository before the first publication, since each change of
 them adds to it for good: they are in ~/.local/share/trailbrake-website/media, or in website/media once that is there.
@@ -35,11 +35,13 @@ DEMO = TOP / "target/web/demo"
 FONTS = Path("/usr/share/fonts")
 ADDRESS = "https://trailbrake.gg/"
 LETTERS = [*range(0x20, 0x7F), *range(0xA0, 0x180), 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026, *range(0x2190, 0x2194)]
-LOGOS = [0xF392, 0xF167, 0xE61B, 0xE07B, 0xF16D, 0xE671, 0xF09B]
+LOGOS = [0xF392, 0xF167, 0xE61B, 0xE07B, 0xF16D, 0xE671, 0xF09B, 0xF17A, 0xF179, 0xF17C]
 TITLES = {
     "index": ("Trailbrake: a free and open-source racing sim",
-              "A high-quality racing sim, free and open source, with an engine and physics of its own. For Windows and Linux."),
+              "A high-quality racing sim, free and open source, with an engine and physics of its own. For Windows, Mac and Linux."),
     "drive": ("Drive Trailbrake in your browser", "A lap in the real game, without a download: one car, one track, and a ghost to chase."),
+    "start": ("Drive Trailbrake now, for free", "A free and open-source racing sim. Drive a lap in your browser, or download it."),
+    "download": ("Download Trailbrake", "Trailbrake for Windows, Mac and Linux, free and without an account."),
     "news": ("What is new in Trailbrake", "What each new version of Trailbrake brings."),
     "server": ("Run a Trailbrake server", "How to run your own Trailbrake server for up to twelve people."),
     "made": ("How Trailbrake is made, with AI", "Who does what, and how we know that it works."),
@@ -47,6 +49,8 @@ TITLES = {
 }
 FOOTER = [("made.html", "How it's made, with AI"), ("news.html", "News"), ("server.html", "Run a server"),
           ("privacy.html", "Privacy"), ("mailto:hello@trailbrake.gg", "hello@trailbrake.gg")]
+# Only ads lead to the page "start", so a search shouldn't find it in place of the first page.
+NO_SEARCH = '\n<meta name="robots" content="noindex">'
 RELOAD = """let seen;
 setInterval(async () => {
   try {
@@ -123,6 +127,23 @@ def released(commit, path):
     return subprocess.run(["git", "show", f"{commit}:{path}"], cwd=TOP, check=True, capture_output=True, text=True).stdout
 
 
+def releases_of(site):
+    """What the game asks for at its start, as game/telling/src/all/newest.rs reads it: each release with its day and the
+    systems that have it, the newest first. The game knows the day from its commit, and the systems by Rust's names."""
+    lines = []
+    for commit, systems in site["releases"].items():
+        if not re.fullmatch(r"[0-9a-f]{7,40}", commit) or not systems.split() or set(systems.split()) - {"windows", "linux", "macos"}:
+            sys.exit(f"website/site.json: a release is a commit and its systems, windows, linux and macos, and not {commit}: {systems}")
+        day = subprocess.run(["git", "show", "-s", "--format=%cs", commit], cwd=TOP, check=True, capture_output=True, text=True).stdout.strip()
+        lines.append(f"{day} {commit} {systems}\n")
+    days = [line[:10] for line in lines]
+    if days != sorted(days, reverse=True):
+        sys.exit("website/site.json: the newest release comes first")
+    if sum(map(len, lines)) > 4096:
+        sys.exit("website/site.json has more releases than the game reads. Leave out the oldest")
+    return "".join(lines)
+
+
 def track_map(commit, name):
     """The track from above, as in the game, with a mark across the start line."""
     points = released(commit, f"content/tracks/{name}.track").split("[centreline]")[1].split("\n[")[0]
@@ -179,16 +200,32 @@ def letters(source, kept_letters, to, named=True):
     font.unlink()
 
 
-def page(name, body):
+def address(name):
+    return ADDRESS + ("" if name == "index" else f"{name}.html")
+
+
+def for_search(links):
+    """What search engines may read about the site and the game, as schema.org has it. A browser doesn't run it."""
+    facts = {"@context": "https://schema.org", "@graph": [
+        {"@type": "WebSite", "name": "Trailbrake", "url": ADDRESS},
+        {"@type": ["VideoGame", "SoftwareApplication"], "name": "Trailbrake", "url": ADDRESS, "description": TITLES["index"][1],
+         "image": f"{ADDRESS}hero.jpg", "genre": "Racing simulation", "applicationCategory": "GameApplication",
+         "operatingSystem": "Windows, macOS, Linux", "offers": {"@type": "Offer", "price": 0, "priceCurrency": "USD"},
+         "sameAs": [link for key, link in links.items() if link and key not in ("discord", "discordads", "files")]},
+    ]}
+    return f'<script type="application/ld+json">{json.dumps(facts)}</script>\n'
+
+
+def page(name, body, facts=""):
     title, about = TITLES[name]
-    if name not in ("index", "drive"):
+    if name not in ("index", "drive", "start", "download"):
         body = f"""<div class="top solid"><div class="wrap"><a href="./"><img src="logo.png" alt=""><b>Trailbrake</b></a>
  <nav><a href="./#scratch">The game</a><a href="news.html">News</a><a href="./#join">Download</a></nav></div></div>
 <main id="content"><article class="wrap">
 {body}
 </article></main>"""
     links = "".join(f'<a href="{to}">{text}</a>' for to, text in FOOTER)
-    where = ADDRESS + ("" if name == "index" else f"{name}.html")
+    where = address(name)
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -196,7 +233,7 @@ def page(name, body):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <meta name="description" content="{about}">
-<link rel="canonical" href="{where}">
+<link rel="canonical" href="{where}">{NO_SEARCH if name == "start" else ""}
 <meta property="og:type" content="website">
 <meta property="og:title" content="{title}">
 <meta property="og:description" content="{about}">
@@ -206,7 +243,7 @@ def page(name, body):
 <link rel="icon" href="logo.png">
 <link rel="stylesheet" href="style.css">
 <script {'type="module" src="drive.js"' if name == "drive" else 'src="script.js" defer'}></script>
-</head>
+{facts}</head>
 <body>
 <div class="tb">
 <a class="skip" href="#content">Skip to the content</a>
@@ -248,6 +285,7 @@ def check(folder):
             if to.startswith(("https://", "mailto:")):
                 continue
             file, _, part = to.partition("#")
+            file = file.partition("?")[0]
             file = {"": name, "./": "index.html"}.get(file, file)
             if file.endswith((".txt", ".mp4")) and (folder / file).is_file():
                 continue
@@ -292,21 +330,25 @@ def main():
         if not demo or demo["commit"] != here:
             sys.exit("The demo isn't there, or not from this commit. Run tools/web/build first")
 
-    news = released(site["release"], "docs/NEWS.md")
+    (to / "releases.txt").write_text(releases_of(site))
+    newest = next(iter(site["releases"]))
+    news = released(newest, "docs/NEWS.md")
     # Two old sections speak of proofs, and the site never says that a download is proved.
     news = re.sub(r",(\*\*)? and (the|its) safety proofs have(n't)? run( again)?", r"\1", news)
     if re.search(r"\bproo?ve?[ds]?\b|\bproofs?\b", news):
         sys.exit("docs/NEWS.md speaks of proofs, which the site doesn't")
     sections = re.split(r"^## ", news, flags=re.M)[1:]
     latest = "\n".join(f"    <li>{words(section.splitlines()[0])}</li>" for section in sections[:3])
-    # The page says where the folder is, and leaves out the Mac, for which there is no download.
-    server = released(site["release"], "docs/SERVER.md")
-    server, folders = re.subn(r"^1\. Unpack the whole folder\.$", "1. Get the server for Windows or Linux from [itch.io]({download}), and unpack the whole folder.", server, flags=re.M)
+    # The page says where the folder is, and leaves out the Mac, for which there is no download of the server.
+    server = released(newest, "docs/SERVER.md")
+    server, folders = re.subn(r"^1\. Unpack the whole folder\.$", "1. Get the server for Windows or Linux from [itch.io]({itch}), and unpack the whole folder.", server, flags=re.M)
     server, macs = re.subn(r"^ *- \*\*macOS:\*\* .*\n", "", server, flags=re.M)
     if (folders, macs) != (1, 1):
         sys.exit("docs/SERVER.md has changed, so look at what the page about servers says")
     bodies = {
         "index": (SITE / "pages/index.html").read_text().replace("{latest}", latest),
+        "start": (SITE / "pages/start.html").read_text(),
+        "download": (SITE / "pages/download.html").read_text(),
         "news": markdown("# What is new\n\n" + "".join("## " + section for section in sections)),
         "server": markdown(server),
         "made": markdown((SITE / "pages/made.md").read_text()),
@@ -321,12 +363,17 @@ def main():
             drive = drive.replace("{demo:%s}" % kind, file["name"]).replace("{demo:%s:bytes}" % kind, str(file["bytes"]))
         bodies["drive"] = drive
     else:
-        bodies["index"] = re.sub(r"<!--demo-->.*?<!--/demo-->", "", bodies["index"], flags=re.S)
-    bodies["index"] = re.sub(r"\{map:([a-z]+)\}", lambda found: track_map(site["release"], found[1]), bodies["index"])
+        for name in ("index", "start"):
+            bodies[name] = re.sub(r"<!--demo-->.*?<!--/demo-->", "", bodies[name], flags=re.S)
+    bodies["index"] = re.sub(r"\{map:([a-z]+)\}", lambda found: track_map(newest, found[1]), bodies["index"])
     for name, body in bodies.items():
         for key, link in site["links"].items():
             body = body.replace("{" + key + "}", link or "./#join")
-        (to / f"{name}.html").write_text(page(name, body))
+        (to / f"{name}.html").write_text(page(name, body, for_search(site["links"]) if name == "index" else ""))
+    # For search engines: they may read everything, and this is all there is.
+    (to / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {ADDRESS}sitemap.xml\n")
+    (to / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                                    + "".join(f"<url><loc>{address(name)}</loc></url>\n" for name in bodies if name != "start") + "</urlset>\n")
 
     faults = check(to)
     if faults:

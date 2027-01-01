@@ -32,10 +32,9 @@ game_crates() { # FOLDER FLAG...
         crate=$(basename "$library" .rlib)
         below+=(--extern "${crate#lib}=$library")
     done
-    for entry in tb_backend:backend/tb_backend model:game/model moment:game/moment view:game/view scenery:game/scenery canvas:game/canvas hud:game/hud caption:game/caption \
-        menu:game/menu input:game/input wheel_seat:game/wheel/seat wheel_file:game/wheel/file wheel_desk:game/wheel/desk audio:game/audio session:game/session \
-        store:game/store lap_head:game/laps/head laps:game/laps settings:game/settings setups:game/setups coach:game/coach \
-        content:game/content spectator:game/spectator telling:game/telling pages:game/pages; do
+    local game_crates_list
+    game_crates_list=$(sed 's/#.*//' game/stock-crates.txt)
+    for entry in tb_backend:backend/tb_backend $game_crates_list; do
         crate=${entry%%:*} source=${entry#*:}
         root=$source/src/stock.rs
         if [ -e "$source/stock.py" ]; then
@@ -60,9 +59,11 @@ wait_for() { # PROCESS...
     for process in "$@"; do wait "$process"; done
 }
 
+# tools/publish --mac-only gives the version of the release that the app belongs to.
 version_of_checkout() {
     local version
-    version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
+    [ -z "${TRAILBRAKE_VERSION:-}" ] || { echo "$TRAILBRAKE_VERSION"; return; }
+    version="beta $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
     [ -z "$(git status --porcelain)" ] || version="$version, changed"
     echo "$version"
 }

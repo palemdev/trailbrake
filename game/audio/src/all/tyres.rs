@@ -1,5 +1,5 @@
 //! What the tyres do on the ground: they hum, scrub, sing and squeal, rattle over the ribs of kerbs, and rush through
-//! grass and gravel.
+//! grass and gravel. On a wet road they hiss, and hardly squeal.
 //!
 //! A tyre begins to scrub at half of its grip and to sing at four fifths. It is loudest beyond the limit. The front
 //! tyres have a higher voice than the rear ones, so that one hears which end slides.
@@ -21,6 +21,12 @@ const CAST: f64 = 1.2;
 const TICK: f64 = 0.14;
 /// Concrete is louder than asphalt.
 const CONCRETE: f64 = 1.4;
+/// The strongest bumps make the hum of the asphalt this much louder, and add some of the rumble of soft ground.
+const ROUGHER: f64 = 0.8;
+const BUMPING: f64 = 0.16;
+/// How loud the water hisses that all four throw up at speed, and how loud a pool rushes against the car's floor.
+const HISS: f64 = 0.13;
+const SPLASH: f64 = 0.20;
 
 struct Singer {
     turns: f64,
@@ -80,6 +86,8 @@ pub struct Tyres {
     grass: Bed,
     gravel: Bed,
     rumble: Bed,
+    hiss: Bed,
+    splash: Bed,
     /// Of stones per sample.
     stones: f64,
     stone: f64,
@@ -153,6 +161,8 @@ impl Tyres {
             grass: Bed::new(900.0, 0.4, rate),
             gravel: Bed::new(1500.0, 0.5, rate),
             rumble: Bed::new(85.0, 0.8, rate),
+            hiss: Bed::new(3200.0, 0.4, rate),
+            splash: Bed::new(420.0, 0.5, rate),
             stones: 0.0,
             stone: 0.0,
             stone_fading: (-1.0 / (0.0014 * rate)).exp(),
@@ -168,14 +178,20 @@ impl Tyres {
         let speed = scene.speed;
         let rolling = clamp(speed / 60.0, 0.0, 1.2);
 
-        self.scrub.gain.aim(0.14 * together(tyres, scrubbing));
+        // Rubber on a film of water sticks less, so it lets go more softly. Nothing of this is there in the dry.
+        let film = 1.0 - (-scene.water / 0.15).exp();
+        let thrown = together(tyres, |t| (t.asphalt + t.kerb) * t.load.min(1.5).sqrt());
+        self.hiss.gain.aim(HISS * (1.0 - (-scene.water / 0.35).exp()) * rolling * rolling.sqrt() * thrown);
+        self.splash.gain.aim(SPLASH * smooth_step(0.6, 2.4, scene.water) * rolling * thrown);
+
+        self.scrub.gain.aim(0.14 * (1.0 - 0.5 * film) * together(tyres, scrubbing));
         let sliding = together(tyres, |t| t.slip_speed.min(30.0) * t.load * (t.asphalt + t.kerb));
         self.scrub.filter.tune(480.0 + 10.0 * sliding.min(50.0), 0.9, self.rate);
-        self.harsh.gain.aim(0.085 * together(tyres, |t| t.lock * (t.asphalt + 0.5 * t.kerb) * t.load.sqrt()));
-        self.road.gain.aim(0.050 * rolling * together(tyres, |t| (t.asphalt + CONCRETE * t.kerb) * t.load.sqrt()));
+        self.harsh.gain.aim(0.085 * (1.0 - 0.4 * film) * together(tyres, |t| t.lock * (t.asphalt + 0.5 * t.kerb) * t.load.sqrt()));
+        self.road.gain.aim(0.050 * rolling * together(tyres, |t| (t.asphalt * (1.0 + ROUGHER * t.bumps) + CONCRETE * t.kerb) * t.load.sqrt()));
         self.grass.gain.aim(0.06 * (rolling + 0.02 * speed.min(5.0)) * together(tyres, |t| t.grass * t.load.sqrt()));
         self.gravel.gain.aim(0.10 * (rolling + 0.03 * speed.min(5.0)) * together(tyres, |t| t.gravel * t.load.sqrt()));
-        self.rumble.gain.aim(0.42 * rolling.sqrt() * smooth_step(0.0, 3.0, speed) * together(tyres, |t| (0.8 * t.grass + t.gravel) * t.load.sqrt()));
+        self.rumble.gain.aim(0.42 * rolling.sqrt() * smooth_step(0.0, 3.0, speed) * together(tyres, |t| (0.8 * t.grass + t.gravel + BUMPING * t.asphalt * t.bumps) * t.load.sqrt()));
         // Up to 250 stones per second and wheel hit the body.
         self.stones = 250.0 * rolling * together(tyres, |t| t.gravel * t.load.min(1.0)) / self.rate;
 
@@ -186,7 +202,7 @@ impl Tyres {
             let far = clamp(tyre.grip_used - 1.0, 0.0, 2.0);
             let pitch = VOICES[i] * (1.06 - 0.07 * far - 0.18 * tyre.lock) * (1.0 + 0.06 * singer.waver.next(chance.bell()));
             singer.pace.aim(pitch / self.rate);
-            singer.gain.aim(SONG * singing(tyre) * (1.0 - 0.45 * tyre.lock));
+            singer.gain.aim(SONG * (1.0 - 0.85 * film) * singing(tyre) * (1.0 - 0.45 * tyre.lock));
             singer.rough.aim(0.4 + 0.6 * tyre.lock);
             let faster = 0.6 + 0.4 * rolling;
             let rattling = smooth_step(RATTLING.0, RATTLING.1, tyre.rib_rate);
@@ -229,6 +245,8 @@ impl Tyres {
             + self.grass.next(other)
             + self.gravel.next(white)
             + self.rumble.next(other)
+            + self.hiss.next(white)
+            + self.splash.next(other)
             + 0.12 * self.stone_filter.next(hit).band
     }
 }

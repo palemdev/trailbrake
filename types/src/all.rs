@@ -17,8 +17,9 @@ mod road;
 #[cfg(test)]
 mod tests;
 mod units;
+mod weather;
 
-pub use car::{AidsReport, AxleInfo, Blow, Body, CarInfo, Fault, Ribs, Snapshot, Wheel};
+pub use car::{AidsReport, AxleInfo, Blow, Body, CarInfo, Fault, GripLeft, Ribs, Snapshot, Wheel};
 pub use device::{AllWheelAxes, Event, PadId, PadKind, WheelAxes, WheelId, WHEEL_BUTTONS_END, WHEEL_HATS};
 pub use driver::{Aids, Command, ControlInput, Phase, RawInput, Source};
 pub use laps::{Lap, LapTime, LapTimes, TrackInfo};
@@ -29,3 +30,4 @@ pub use picture::{
 };
 pub use road::{Barrier, Ground, Plane, Road, Segment, Surface, SurfaceKind, TrackPoint, Under};
 pub use units::{DT, GRAVITY, KMH_PER_M_S, RPM_PER_RAD_S};
+pub use weather::Weather;

@@ -1,6 +1,6 @@
 //! What is left after three faults in ten seconds.
 
-use super::{side, Step};
+use super::{side, to_start_screen, Screen, Step};
 use crate::game::Game;
 use menu::{Answer, Id, Item, Page, Place};
 use tb_types::Command;
@@ -10,7 +10,7 @@ const START_SCREEN: Id = 2;
 const QUIT: Id = 3;
 
 pub(super) fn page(game: &Game) -> Page {
-    let mut items = vec![Item::button(AGAIN, "Start again")];
+    let mut items = vec![Item::button(AGAIN, "Start again").large()];
     if !game.options.demo {
         items.extend([Item::button(START_SCREEN, "Start screen"), Item::button(QUIT, "Quit")]);
     }
@@ -24,10 +24,11 @@ pub(super) fn page(game: &Game) -> Page {
     }
 }
 
-pub(super) fn answer(answer: &Answer) -> Step {
+pub(super) fn answer(answer: &Answer, game: &Game) -> Step {
     match answer {
         Answer::Chosen(AGAIN) => Step::Drive(Some(Command::Reset)),
-        Answer::Chosen(START_SCREEN) => Step::StartScreen,
+        Answer::Chosen(START_SCREEN) => if game.is_weekend_on() { to_start_screen(game) } else { Step::StartScreen },
+        Answer::Chosen(QUIT) if game.is_weekend_on() => Step::Open(Screen::Quit),
         Answer::Chosen(QUIT) => Step::Quit,
         _ => Step::Stay,
     }

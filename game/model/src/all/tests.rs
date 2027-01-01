@@ -221,6 +221,10 @@ fn every_material_has_its_number() {
                 assert!(model.parts.body.vertices[0].surface & 255 == *material as u32);
             }
             None if number < 16 => assert_refused(&bytes, "that isn't white"),
+            None if number == 16 => {
+                let model = read_model(&bytes).unwrap();
+                assert!(model.parts.body.vertices[0].surface & 255 == Material::Lantern as u32);
+            }
             None => assert_refused(&bytes, "`body` has an unknown material"),
         }
     }
@@ -513,6 +517,7 @@ fn car() -> CarInfo {
         turning_grip_by_square: 0.0002,
         locking_pedal: 0.735,
         locking_pedal_by_square: 0.0,
+        grip_left: tb_types::GripLeft::ALL,
         idle_speed: 89.0,
         speed_limit: 785.4,
         peak_torque: 215.0,

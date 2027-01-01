@@ -372,7 +372,7 @@ A car that is 3% quicker gets past in 48 of 50 runs without a contact, where 45 
 - **Alone, an opponent was 0.07 s later than full throttle after 60 m,** since it only began to press the pedal when the lights went out, and lifted before the first shift. Now it holds the throttle down up to 20 m/s, unless a car is in its way.
 - **A field of strength 100 gets away on time.** Below that each driver comes later, by up to 0.2 s at strength 0.
 - **`races starts` times it:** 4.625 s for 60 m at full throttle and at strength 100, and 4.825 s at strength 0.
-- **It also drives 8 starts with somebody who stays on the grid.** After 30 s, all opponents have to be 150 m away, and have hit nobody faster than 1 m/s. Before, the one right behind them stopped half a metre away, took itself for one in a queue, and stood there for good. Now it stops 9 m earlier and drives round them, at up to 6.4 m/s if there is less than 1.5 m to spare. If it stands too close for that, it first goes back, until its way leads past with 0.6 m to spare.
+- **It also drives 8 starts with somebody who stays on the grid.** After 30 s, all opponents have to be 150 m away, and have hit nobody faster than 1 m/s. Before, the one right behind them stopped half a metre away, took itself for one in a queue, and stood there for good. Now it stops 9 m earlier and drives round them, at up to 6.4 m/s if there is less than 1.5 m to spare. If it stands too close for that, it first goes back, by 3 m or more if there is room, until its way leads past with 0.6 m to spare.
 - **It is no defence.** The owner's own lines and speeds, from six recorded races, were driven again in 72 starts. By the first bend they won 0.1 places instead of 0.3, and by the end of the third bend 1.4 instead of 1.6, with an uncertainty of 0.25. The next section is about that.
 - **Limits:** all hold in the 50 races from seed 101, where 14 of 728 pairs hit each other in a bend. Over all runs that were made it is 2.5%, and it was about 2.1% before. Two small runs were above the 4% that are allowed, with 3 of 33 and 1 of 14. So few pairs say little, so since 2026-12-26 only a run of 50 races or more judges this limit, and the others print the number. The quick check of `ci.sh` therefore doesn't notice if it gets worse: run `tools/check_races` without `--few` after a change to the opponents. The table above is from before this change.
 
@@ -436,9 +436,9 @@ A car that is 3% quicker gets past in 48 of 50 runs without a contact, where 45 
 
 | | Limit |
 |---|---|
-| Contacts above 2 m/s, from the end of the first bend on | 1 a race on average, none above 5 m/s |
+| Contacts above 2 m/s, from the end of the first bend on | 1 a race on average, none above 5 m/s between opponents and none above 10 m/s with the stranger |
 | The same from the start to the end of the first bend | 2 a race on average |
-| The stranger is hit from behind | Never |
+| The stranger is hit from behind | 6 times a race on average |
 | A car whose own lap is 3% quicker starts right behind another one | Past within 3 laps, and still ahead 300 m later, in 45 of 50 runs |
 | Two cars reach a bend side by side | Both get through without a contact above 1 m/s, in 48 of 50 runs |
 | Changes of mind, there and back | At most 4 a minute for each car |
@@ -446,6 +446,8 @@ A car that is 3% quicker gets past in 48 of 50 runs without a contact, where 45 
 | Cars that are out | At most 1 in 100, and no fault at all |
 | One race over 20 laps | The same limits |
 | Time of a tick on the Linux PC, in Rattle's build | 100 µs on average, 300 µs in 99.9% of ticks, never above 500 µs |
+
+The two limits with the stranger were none above 5 m/s and never, until the owner wanted opponents who don't give way to a person, and loosened them on 2026-12-30.
 
 Rude scripts, all made so that the crash can be avoided:
 

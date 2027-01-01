@@ -108,6 +108,7 @@ mod tests {
             condition: 1.0,
             surface: SurfaceKind::Asphalt,
             ribs: Ribs::NONE,
+            bumps: 0.0,
         };
         Snapshot {
             tick: 0,

@@ -260,6 +260,17 @@ span = 20
 # A choice for the game, from new to used up. Real road tyres often keep their dry grip until the rubber hardens.
 grip = 0 : 1, 0.5 : 0.98, 1 : 0.92
 
+# Only the drives in the wet have these on.
+[rain_tyre]
+grip = 0.95
+film = 0.29
+float_speed = 21
+least = 0.2
+start_surface = 40
+start_core = 40
+# In the wet the tyres stay cold, so it changes there at every temperature.
+heat_grip = 5 : 0.90, 40 : 1, 90 : 0.92, 120 : 0.75, 180 : 0.55
+
 # ABS and traction control hold a wheel at these slip ratios. In a straight line that is near the slip with the most
 # force, 0.12 on dry asphalt, and in the hardest turn a part of it, which leaves the tyre its grip to the side. Loose
 # ground needs more, and the control unit finds that out by itself. Tuned with `simlab abs` and `simlab traction`.

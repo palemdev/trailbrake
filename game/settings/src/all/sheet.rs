@@ -20,6 +20,12 @@ pub const HEADSET: Id = 204;
 /// The same for the test of the graphics card.
 pub const GRAPHICS_TEST: Id = 203;
 
+/// The same for the page with what lies over the picture, which has `screen_items`.
+pub const SCREEN: Id = 205;
+
+/// The same for the first drive.
+pub const FIRST_DRIVE: Id = 206;
+
 /// How long a new key may take, in seconds.
 const PATIENCE: f64 = 5.0;
 /// Which cell of a control is its button.
@@ -50,11 +56,17 @@ pub struct Sheet {
     message: Option<String>,
     /// Without what the demo in a browser doesn't have.
     is_demo: bool,
+    has_first_drive: bool,
 }
 
 impl Sheet {
     pub fn new() -> Sheet {
-        Sheet { tab: Tab::Driving, waiting: None, message: None, is_demo: false }
+        Sheet { tab: Tab::Driving, waiting: None, message: None, is_demo: false, has_first_drive: false }
+    }
+
+    /// Above the start screen, from where the first drive can begin again.
+    pub fn with_first_drive(self) -> Sheet {
+        Sheet { has_first_drive: true, ..self }
     }
 
     /// For the demo in a browser: one car on one track, in a window that belongs to a page.
@@ -71,7 +83,11 @@ impl Sheet {
         let mut items = Vec::new();
         add_settings(&mut items, self.tab, settings);
         if self.is_demo {
-            items.retain(|item| setting_of(item.id).is_none_or(|setting| !is_only_in_game(setting)));
+            leave_out(&mut items);
+        }
+        if self.tab == Tab::Driving && self.has_first_drive {
+            let help = "A first lap that explains everything, then one corner against slow ghosts. For somebody else, or once more.";
+            items.push(Item::button(FIRST_DRIVE, "Your first drive").with_help(help));
         }
         if self.tab == Tab::Display && !self.is_demo {
             let help = "How fast it draws at each quality, and which one suits it. Takes less than a minute on most.";
@@ -99,12 +115,14 @@ impl Sheet {
             darkness: 0.5,
             is_sudden: false,
             back: Some(String::from("Back")),
+            card: Vec::new(),
+            has_sign: false,
         }
     }
 
     fn add_controls(&self, items: &mut Vec<Item>, names: &Names) {
         if !self.is_demo {
-            let help = "Sets up a wheel with pedals. This is experimental.";
+            let help = "Sets up a wheel with pedals.";
             items.push(Item::button(WHEEL, "Steering wheel").with_help(help));
         }
         let columns = vec![String::from("Key"), String::from("Second key"), String::from("Gamepad")];
@@ -171,7 +189,7 @@ impl Sheet {
                     self.waiting = Some(Waiting { control, cell, left: PATIENCE });
                 }
             }
-            Answer::Chosen(WHEEL | MONITORS | HEADSET | GRAPHICS_TEST) | Answer::Back | Answer::Go | Answer::Asked(_) => return false,
+            Answer::Chosen(WHEEL | MONITORS | HEADSET | GRAPHICS_TEST | SCREEN | FIRST_DRIVE) | Answer::Back | Answer::Go | Answer::Asked(_) => return false,
             _ => {}
         }
         true
@@ -215,20 +233,36 @@ impl Sheet {
     }
 }
 
-/// The demo has no use for it.
+/// What the demo has no use for.
+fn leave_out(items: &mut Vec<Item>) {
+    items.retain(|item| setting_of(item.id).is_none_or(|setting| !is_only_in_game(setting)));
+}
+
 fn is_only_in_game(setting: Setting) -> bool {
     matches!(
         setting,
         Setting::Agent
+            | Setting::NewVersions
             | Setting::Fullscreen
             | Setting::Monitors
             | Setting::Headset
+            | Setting::Players
             | Setting::Attempts
             | Setting::WheelForce
             | Setting::Radar
             | Setting::Mirror
             | Setting::Gauges
     )
+}
+
+/// Few copies of the game have the files for the quality "photo". The others don't offer it, but whoever has chosen it sees that.
+pub fn leave_out_photo(items: &mut [Item]) {
+    let Some(item) = items.iter_mut().find(|item| setting_of(item.id) == Some(Setting::Quality)) else { return };
+    if let Kind::Choice { options, at } = &mut item.kind {
+        if *at + 1 < options.len() {
+            options.pop();
+        }
+    }
 }
 
 /// What a race is like, for its own page. The ids are those of the settings, from 1 to 99.
@@ -238,10 +272,35 @@ pub fn race_items(settings: &Settings) -> Vec<Item> {
     items
 }
 
+/// The time of day, for the start screen, which has ids of its own.
+pub fn hour_item(id: Id, settings: &Settings) -> Item {
+    Item { second: None, ..item(id, Setting::Hour, settings) }
+}
+
+/// The weather, in the same way. `at` is the one of this run, which an option may have given.
+pub fn weather_item(id: Id, settings: &Settings, at: usize) -> Item {
+    let item = item(id, Setting::Weather, settings);
+    let kind = match item.kind {
+        Kind::Choice { options, .. } => Kind::Choice { options, at },
+        kind => kind,
+    };
+    Item { second: None, kind, ..item }
+}
+
 /// The measures of three monitors, in the same way.
 pub fn monitor_items(settings: &Settings) -> Vec<Item> {
     let mut items = Vec::new();
     add_settings(&mut items, Tab::Monitors, settings);
+    items
+}
+
+/// What lies over the picture, in the same way.
+pub fn screen_items(settings: &Settings, is_demo: bool) -> Vec<Item> {
+    let mut items = Vec::new();
+    add_settings(&mut items, Tab::Screen, settings);
+    if is_demo {
+        leave_out(&mut items);
+    }
     items
 }
 
@@ -264,6 +323,10 @@ fn add_settings(items: &mut Vec<Item>, tab: Tab, settings: &Settings) {
             if setting == Setting::Headset && settings.present().is_on(Setting::Headset) {
                 let help = "Your seat, and where the display is.";
                 items.push(Item::button(HEADSET, "Seat and display in VR").with_help(help));
+            }
+            if setting == Setting::Ghost {
+                let help = "How large the display is, and what it has: times, map, gauges, radar, mirror and more.";
+                items.push(Item::button(SCREEN, "On the screen").with_help(help));
             }
         }
     }

@@ -2,6 +2,53 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
+## Now in beta
+
+- **From now on this is a beta:** three cars, three tracks, races against the computer and with others. We now care most about finding what is wrong, and less about adding new things. If you find something, tell us on Discord or open an issue on github.com/palemdev/trailbrake.
+- **"A new version is out"** stands on the start screen from now on when there is one, and leads to the download. For that, the game asks trailbrake.gg at its start which versions are out. It says nothing about you, and you can turn it off in Settings, Driving.
+- **The first start is quicker:** the window no longer freezes for two or three seconds while the graphics card gets ready. It could also happen after an update of its driver.
+- Everybody needs the new version to play together, servers too. Your settings, best times and ghosts stay.
+
+## Stronger opponents
+
+- **Much more aggressive AI opponents:** they no longer give way just because you are there. They dive for the inside, close the door, and touch you if you turn in on them. Known: they can also hit you from behind, mostly if you brake early or hard, and in the GT3 on the Möwenkai.
+- Older recordings of races against the computer can't be watched any more.
+- **Practising a corner waits for you:** after each attempt you see where the time went, and the next one begins when you press the button.
+- **Your own AI agent as a coach can show you more:** pages with charts of your laps, right in the game. Before each of its exercises, the car waits while you read what to do.
+- **The Rabenkamm and the Möwenkai almost like a photo, too:** choose the quality "Photo" in Settings, Display. Vineyards, rock and farmland on one, and shops, cafés, a port and a beach on the other. It needs a strong graphics card, and looks best on a dry afternoon. Not in VR. The download is much larger now.
+- Everybody needs the new version to play together, servers too.
+
+I'd like to know: are the opponents fun to race now, or too rough? And does "Photo" run smoothly on the other two tracks?
+
+## A track like a photo, and falling rain
+
+- **The Falkenbruchring almost like a photo:** choose the quality "Photo" in Settings, Display. It needs a strong graphics card, and looks best on a dry afternoon. It is made for this track: on the other two, only the light and the surfaces change so far. Not in VR. The download is about three times as large now.
+- **Rain falls** when you drive alone, with spray behind the car, drops on the windows, a wiper in the closed cars, and its sound. Steering in the wet is easier with a gamepad, keyboard or mouse, and the rain tyres of the GT3 and the touring car hold better. Their best laps in the wet start again.
+- **Smoke, dust and rubber marks** show where a tyre locked, spun or left the road.
+- **The Möwenkai has a city, a castle, a port, a shipyard and a promenade now.**
+- **See the slipstream** behind the cars ahead: switch it on in Settings, Display. Not on servers.
+- **Incident points on servers** for contact, spins, hitting a wall and leaving the road. Only with `rules = penalties` in `server.txt`, too many bring the black flag, and time gained off the road costs seconds.
+- **A first drive for newcomers:** one easy lap that explains everything, one corner, and a slow ghost to catch. It is in Settings, Driving, too.
+- Everybody needs the new version to play together, servers too.
+
+I'd like to know: does "Photo" run smoothly, and with which graphics card? And how does the car feel in the rain?
+
+## Race weekends, a wet track, and driving at night
+
+- **Race weekends against the computer:** practice, two laps of qualifying, then the race. Servers can have qualifying too: `qualifying_minutes` in `server.txt`.
+- **Choose the time of day,** from morning to night, with headlamps after dark. On servers it stays afternoon.
+- **A wet track,** when you drive alone: damp or rain, with slippery pools, and rain tyres for the GT3 and the touring car. No drops fall yet.
+- **Bumps in the road,** different on each track. You feel them in a steering wheel, which is still an experiment. Too much? Turn its strength down in the settings.
+- **A racing line,** if you want one: Settings, Display. Orange means brake now, dark red that you are far too fast.
+- **Tracks from other players:** put one into the folder `tracks` beside your settings. `README.txt` says where that is.
+- **Arrange the display:** move each part with the mouse, change its size, or switch it off.
+- **Practising a corner tells you more:** a line after each attempt, and a review of where the time went after five.
+- **A new start screen,** and a menu that moves a little but never makes you wait.
+- **Your best times and ghosts start again,** since the road has changed. Laps from before stay in the list, but can't be watched any more.
+- Everybody needs the new version to play together, servers too.
+
+I'd like to know: how do the bumps feel in your steering wheel, and what kind of wheel is it? Does your place at the start fit how you do in the race? And does the racing line tell you to brake at the right moment?
+
 ## Practise a corner, points for contact, and VR as an experiment
 
 - **Practise a corner again and again.** When you drive alone, press X, or A on the gamepad, a little before you brake, and again after the corner. Each attempt begins in the moving car, against your best one. You can also pick a piece of a recent lap that you watch.

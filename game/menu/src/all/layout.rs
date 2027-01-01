@@ -1,8 +1,8 @@
 //! Where everything on a page is, in units of the design. Drawing and pointing both go by it.
 
 use super::navigation::{wheel_button_name, Device, Press, WheelHints};
-use super::page::{Item, Kind, Page, Place};
-use canvas::{wrapped, Canvas, Grid};
+use super::page::{Item, Kind, Page, Place, Weight};
+use canvas::{wrapped, Area, Canvas, Grid};
 use math::{clamp_finite, divide_or};
 use tb_types::PadKind;
 
@@ -10,6 +10,8 @@ use tb_types::PadKind;
 pub(super) const TITLE: f64 = 26.0;
 pub(super) const TEXT: f64 = 15.0;
 pub(super) const SMALL: f64 = 12.0;
+pub(super) const LARGE: f64 = 20.0;
+pub(super) const LESS: f64 = 13.5;
 /// Between the panel's edge and what is in it.
 pub(super) const PAD: f64 = 36.0;
 /// From one line of a text to the next.
@@ -33,20 +35,34 @@ const MARGIN: f64 = 48.0;
 const HEAD: f64 = 88.0;
 const TABS: f64 = 56.0;
 const ROW: f64 = 46.0;
+const LARGE_ROW: f64 = 62.0;
+const QUIET_ROW: f64 = 42.0;
+/// Between items of two weights, with a line in its middle.
+pub(super) const GAP: f64 = 18.0;
 const HEADING: f64 = 48.0;
 const FACT: f64 = 32.0;
 const HELP: f64 = 68.0;
 const HINTS: f64 = 60.0;
+/// The card is at least so wide, and so far from the page.
+const CARD: f64 = 410.0;
+const BESIDE: f64 = 24.0;
+/// Above and below what is on it.
+pub(super) const CARD_PAD: f64 = 14.0;
+/// The width and height of a button with the weight of a banner.
+pub(super) const BANNER: (f64, f64) = (460.0, 148.0);
 /// Text that is still larger than this share of its design is read well in a small window.
 const LEAST_SCALE: f64 = 0.75;
 /// A page that is a bit too long gets smaller, down to this share. A longer one keeps its size, and its list scrolls.
 const LEAST_SHRINKING: f64 = 0.8;
-/// A list that scrolls has at least room for this, so that a small window shows more than one row.
-const LEAST_LIST: f64 = 3.0 * HEADING;
+/// The most that an item takes which isn't a text.
+const MOST_ROW: f64 = LARGE_ROW + GAP;
+/// A list that scrolls has at least room for this, so that a small window shows a text and an item below it.
+const LEAST_LIST: f64 = MOST_ROW + LINES as f64 * LINE + BELOW_TEXT;
 /// The most lines of a text and of an item that is one.
 const LINES: usize = 3;
 /// Of a text among the items, if the window is high enough for it.
 const MOST_LINES: usize = 7;
+const BELOW_TEXT: f64 = 8.0;
 /// The share of the panel's width at which a table's second column and a fact's value begin.
 const COLUMN: f64 = 0.36;
 /// How far from a slider's bar a click still counts for it.
@@ -57,6 +73,8 @@ const NEAR_BAR: f64 = 12.0;
 pub(super) struct View {
     /// How much of the window is taken above, in pixels.
     pub(super) top: f64,
+    /// The same beside the page.
+    pub(super) aside: f64,
     /// The first item of the list to show, if it scrolls.
     pub(super) first: usize,
     pub(super) focus: Option<usize>,
@@ -71,6 +89,8 @@ pub(super) struct Row {
     pub(super) item: usize,
     pub(super) top: f64,
     pub(super) height: f64,
+    /// Whether a line is in the gap above it.
+    pub(super) has_line: bool,
     /// Of an item that is a text.
     pub(super) lines: Vec<String>,
     /// The right end of the arrow to the choice before this one.
@@ -113,6 +133,8 @@ pub(super) struct Layout {
     pub(super) help_top: Option<f64>,
     pub(super) hints_top: f64,
     pub(super) hints: Vec<Hint>,
+    /// The item that stands beside the page, and where.
+    pub(super) banner: Option<(usize, Grid)>,
 }
 
 /// What is at a place in the window.
@@ -136,7 +158,7 @@ pub(super) enum Part {
 fn width_of(place: Place) -> f64 {
     match place {
         Place::Side => 620.0,
-        Place::Wide | Place::Centre => 860.0,
+        Place::Wide | Place::Centre | Place::Low => 860.0,
         // Between the gauges in the lower corners.
         Place::Bar => 1000.0,
     }
@@ -163,13 +185,70 @@ pub(super) fn bar_left(width: f64) -> f64 {
     width - PAD - VALUE - BAR
 }
 
+/// The size of everything, if the page isn't too long for it.
+fn largest_scale(window: &Area, width: f64) -> f64 {
+    (window.h / DESIGN_HEIGHT).max(LEAST_SCALE).min(window.w.max(1.0) / (width + 2.0 * MARGIN))
+}
+
+pub(super) fn height_of(item: &Item) -> f64 {
+    match (&item.kind, item.weight) {
+        (_, Weight::Banner) => 0.0,
+        (Kind::Heading(_), _) => HEADING,
+        (Kind::Fact(_), _) => FACT,
+        (_, Weight::Large) => LARGE_ROW,
+        (_, Weight::Quiet) => QUIET_ROW,
+        (_, Weight::Normal) => ROW,
+    }
+}
+
+/// Where the page's card is in the window, and its height in units of the design. `None` if it has none, or if there is no
+/// room beside the page.
+pub(super) fn card_of(window: &Area, page: &Page, top: f64) -> Option<(Grid, f64, f64)> {
+    let is_beside = matches!(page.place, Place::Side | Place::Wide);
+    if page.card.is_empty() || !is_beside {
+        return None;
+    }
+    let scale = largest_scale(window, width_of(page.place));
+    let height = 2.0 * CARD_PAD + page.card.iter().map(height_of).sum::<f64>();
+    let grid = Grid { x: window.w - scale * (MARGIN + CARD), y: window.h - scale * (MARGIN + height), scale };
+    let taken = scale * (2.0 * MARGIN + width_of(page.place) + BESIDE);
+    (grid.x >= taken && grid.y >= top).then_some((grid, CARD, height))
+}
+
+/// Which item is the page's banner, and where that is in the window. `None` if it has none, or if there is no room for it
+/// beside the page and above the card.
+pub(super) fn banner_of(window: &Area, page: &Page, top: f64, aside: f64) -> Option<(usize, Grid)> {
+    let item = page.items.iter().position(|item| item.weight == Weight::Banner)?;
+    if !matches!(page.place, Place::Side | Place::Wide) {
+        return None;
+    }
+    let scale = largest_scale(window, width_of(page.place));
+    let grid = Grid { x: window.w - scale * (MARGIN + BANNER.0), y: aside + scale * if aside > 0.0 { BESIDE } else { MARGIN }, scale };
+    let taken = scale * (2.0 * MARGIN + width_of(page.place) + BESIDE);
+    let end = card_of(window, page, top).map_or(window.h, |(card, _, _)| card.y);
+    (grid.x >= taken && grid.y + scale * (BANNER.1 + BESIDE) <= end).then_some((item, grid))
+}
+
+/// With what is on the card below the items, if there is no room for the card, and the same for a banner.
+pub(super) fn folded(mut page: Page, window: &Area, top: f64, aside: f64) -> Page {
+    if banner_of(window, &page, top, aside).is_none() {
+        for item in page.items.iter_mut().filter(|item| item.weight == Weight::Banner) {
+            item.weight = Weight::Large;
+        }
+    }
+    if card_of(window, &page, top).is_none() {
+        page.items.append(&mut page.card);
+    }
+    page
+}
+
 /// The page in the window. The list scrolls if it is too long.
 pub(super) fn layout(canvas: &Canvas<'_>, page: &Page, view: &View) -> Layout {
     let window = canvas.window();
     let top = view.top;
     let width = width_of(page.place);
-    let (wide, high) = (window.w.max(1.0), (window.h - top).max(1.0));
-    let largest = (window.h / DESIGN_HEIGHT).max(LEAST_SCALE).min(wide / (width + 2.0 * MARGIN));
+    let high = (window.h - top).max(1.0);
+    let largest = largest_scale(&window, width);
     let sized = |most_lines: usize| {
         let mut scale = largest;
         let mut made = Stack::of(canvas, page, width, scale, most_lines);
@@ -189,7 +268,7 @@ pub(super) fn layout(canvas: &Canvas<'_>, page: &Page, view: &View) -> Layout {
     };
     let (mut scale, mut made, mut room) = sized(MOST_LINES);
     // The list scrolls by whole items, so none may be higher than what is to be seen of it.
-    if made.list() > room && made.highest_text() > room - HEADING {
+    if made.list() > room && made.highest_text() > room - MOST_ROW {
         (scale, made, room) = sized(LINES);
     }
     let mut place = made.with_list(page, view, width, room);
@@ -202,16 +281,18 @@ pub(super) fn layout(canvas: &Canvas<'_>, page: &Page, view: &View) -> Layout {
     }
     let (w, h) = (scale * width, scale * place.height);
     let middle = top + 0.5 * (window.h - top - h);
-    // The tabs stay under the pointer, however long the page of each is.
-    let middle = if page.tabs.is_empty() { middle } else { middle.min(top + scale * MARGIN) };
+    // Title and tabs stay where they are, however long each page is.
+    let highest = middle.min(top + scale * MARGIN);
+    let middle = if page.tabs.is_empty() { middle } else { highest };
     let (x, y) = match page.place {
-        Place::Side | Place::Wide => (2.0 * scale * MARGIN, middle),
+        Place::Side | Place::Wide => (2.0 * scale * MARGIN, highest),
         Place::Centre => (0.5 * (window.w - w), middle),
-        Place::Bar => (0.5 * (window.w - w), window.h - h - scale * MARGIN),
+        Place::Bar | Place::Low => (0.5 * (window.w - w), window.h - h - scale * MARGIN),
     };
     // A narrow window has no room for the larger distance.
     place.grid = Grid { x: x.min(window.w - w - scale * MARGIN).max(0.0), y: y.max(0.0), scale };
     let item = view.focus.and_then(|focus| page.items.get(focus));
+    place.banner = banner_of(&window, page, top, view.aside);
     place.hints = hints(canvas, scale, width, page, item, view.device);
     place
 }
@@ -223,6 +304,8 @@ struct Stack {
     list_top: f64,
     /// Where each item begins, from the first one, and where the last one ends.
     tops: Vec<f64>,
+    /// The part of each that is a gap, at its top.
+    gaps: Vec<f64>,
     /// Of the items that are texts, with their places.
     texts: Vec<(usize, Vec<String>)>,
     has_help: bool,
@@ -247,22 +330,37 @@ impl Stack {
         let list_top = y;
         let mut tops = vec![0.0];
         let mut texts = Vec::new();
+        let mut gaps = Vec::new();
         let mut end = 0.0;
+        // Of the item before that can have the focus, if no heading has come since.
+        let mut weight = None;
         for (i, item) in page.items.iter().enumerate() {
-            end += match &item.kind {
-                Kind::Heading(_) => HEADING,
-                Kind::Fact(_) => FACT,
+            if item.weight == Weight::Banner {
+                gaps.push(0.0);
+                tops.push(end);
+                continue;
+            }
+            if let Kind::Heading(_) = item.kind {
+                weight = None;
+            }
+            let before = weight;
+            if item.is_selectable() {
+                weight = Some(item.weight);
+            }
+            let gap = if item.is_selectable() && before.is_some_and(|before| before != item.weight) { GAP } else { 0.0 };
+            gaps.push(gap);
+            end += gap + match &item.kind {
                 Kind::Text => {
                     let lines = wrapped(canvas, &item.label, scale * SMALL, room, most_lines);
-                    let height = LINE * lines.len() as f64 + 8.0;
+                    let height = LINE * lines.len() as f64 + BELOW_TEXT;
                     texts.push((i, lines));
                     height
                 }
-                _ => ROW,
+                _ => height_of(item),
             };
             tops.push(end);
         }
-        Stack { text, tabs_top, list_top, tops, texts, has_help: page.items.iter().any(has_help) }
+        Stack { text, tabs_top, list_top, tops, gaps, texts, has_help: page.items.iter().any(has_help) }
     }
 
     fn highest_text(&self) -> f64 {
@@ -294,6 +392,9 @@ impl Stack {
         let (first, end) = if is_whole { (0, count) } else { self.in_sight(page, view, fixed, room - below) };
         let mut rows = Vec::new();
         for item in (0..fixed).chain(first..end) {
+            if page.items[item].weight == Weight::Banner {
+                continue;
+            }
             let mut lines = Vec::new();
             for (place, its) in &mut self.texts {
                 if *place == item {
@@ -301,8 +402,10 @@ impl Stack {
                 }
             }
             let above = if item < fixed { 0.0 } else { self.tops[first] - below };
-            let top = self.list_top + self.tops[item] - above;
-            rows.push(Row { item, top, height: self.tops[item + 1] - self.tops[item], lines, before: 0.0 });
+            let gap = self.gaps[item];
+            let top = self.list_top + self.tops[item] - above + gap;
+            let has_line = gap > 0.0 && item != first;
+            rows.push(Row { item, top, height: self.tops[item + 1] - self.tops[item] - gap, has_line, lines, before: 0.0 });
         }
         let whole = self.list();
         let list_height = if is_whole { whole } else { room };
@@ -333,6 +436,7 @@ impl Stack {
             help_top,
             hints_top,
             hints: Vec::new(),
+            banner: None,
         }
     }
 
@@ -369,6 +473,10 @@ impl Stack {
         // No empty place below the last item.
         while first > fixed && self.fits(first - 1, count - 1, room) {
             first -= 1;
+        }
+        // A banner has no height here, so it is no step of the wheel.
+        if first + 1 < count && page.items[first].weight == Weight::Banner {
+            first += 1;
         }
         let mut end = first + 1;
         while end < count && self.fits(first, end, room) {
@@ -448,6 +556,13 @@ fn hints(canvas: &Canvas<'_>, scale: f64, width: f64, page: &Page, item: Option<
 impl Layout {
     /// What is at a place in the window's pixels.
     pub(super) fn spot(&self, page: &Page, at: [i32; 2]) -> Option<Spot> {
+        if let Some((item, grid)) = self.banner {
+            let area = grid.area(0.0, 0.0, BANNER.0, BANNER.1);
+            let (x, y) = (at[0] as f64 + 0.5, at[1] as f64 + 0.5);
+            if x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h {
+                return Some(Spot::Item(item, Part::Whole));
+            }
+        }
         // The middle of the pixel.
         let x = divide_or(at[0] as f64 + 0.5 - self.grid.x, self.grid.scale, -1.0);
         let y = divide_or(at[1] as f64 + 0.5 - self.grid.y, self.grid.scale, -1.0);

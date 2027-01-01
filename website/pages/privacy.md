@@ -2,7 +2,9 @@
 
 **This website stores nothing about you.** It has no cookies, no forms, no counter and no advertising. It loads nothing from other companies, and its server keeps no list of visits.
 
-**The game sends nothing by itself.** Your laps, settings and recordings stay on your computer. A recording leaves it only if you send it to somebody.
+**The game sends nothing about you by itself.** Your laps, settings and recordings stay on your computer. A recording leaves it only if you send it to somebody.
+
+**The game asks this website which versions are out,** each time it starts, so that it can tell you of a new one. Versions up to 2026-12-30 don't. It doesn't say who you are or which version you have. Our server sees your internet address for that, as with every visit, and doesn't keep it. You can turn this off in Settings, under Driving.
 
 **The demo in the browser** runs on your computer too. It sends nothing, and your laps and settings are gone when you close its page.
 
@@ -10,7 +12,7 @@
 
 **On a multiplayer server,** the server gets your name, your internet address and how you drive. The other players see your name and your car. Nothing of that is encrypted on the way. Whoever runs the server is responsible for it, and anybody can run one.
 
-**Behind the links are others.** The download is on itch.io, the code on GitHub, and we are on Discord, YouTube, X, TikTok, Instagram and Bluesky. Their own rules hold there.
+**Behind the links are others.** The game's download starts from GitHub, where its code is too, the server's download is on itch.io, and we are on Discord, YouTube, X, TikTok, Instagram and Bluesky. Their own rules hold there.
 
 **If you write to us,** we use your address to answer you, and for nothing else.
 

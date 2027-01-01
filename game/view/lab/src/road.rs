@@ -217,7 +217,7 @@ impl Road for HillRoad {
             SurfaceKind::Grass
         };
         let surface = match kind {
-            SurfaceKind::Grass | SurfaceKind::Gravel => Surface { kind, grip: 0.5, rolling_resistance: 0.08 },
+            SurfaceKind::Grass | SurfaceKind::Gravel => Surface { kind, grip: 0.5, rolling_resistance: 0.08, water: 0.0 },
             _ => Surface { kind, ..Surface::ASPHALT },
         };
         Ground::even(self.spot(frame, offset) + along, frame.forward.cross(slope).normalized_or(UP), surface)

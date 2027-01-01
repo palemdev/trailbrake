@@ -1,6 +1,6 @@
 //! The situations. Most come from driving the simulated car, so that loads and slips are what the game will show.
 
-use hud::{Attempt, Braked, Passage, Practice, PracticeStage, Race, Rival, Sector};
+use hud::{Attempt, Braked, Passage, Practice, PracticeStage, Quiet, Race, Rival, Sector, Sketch, SketchStretch};
 use math::{vec3, Spline, Vec3};
 use sim::{Car, Feedback, Observer, State};
 use tb_types::{Aids, ControlInput, Fault, Lap, LapTime, LapTimes, Phase, Plane, Snapshot, SurfaceKind, DT, KMH_PER_M_S, RPM_PER_RAD_S};
@@ -97,7 +97,23 @@ fn practice_of(name: &str) -> Option<Practice> {
     let own = Some(input(-0.05, 0.0, 0.6));
     let of = |stage: PracticeStage, attempts: Vec<Attempt>| {
         let last = attempts.first().copied().unwrap_or(Attempt { number: 0, failure: None, passage: first, against: None });
-        Some(Practice { stage, number: 5, gap: Some(-234.0), best: Some(best), last, own, attempts })
+        Some(Practice {
+            stage,
+            number: 5,
+            gap: Some(-234.0),
+            best: Some(best),
+            last,
+            own,
+            piece: Some((0.85, 0.12)),
+            corners: ["Kanzel", "Heimkehr"].map(String::from).into(),
+            headline: attempts.is_empty().then(|| String::from("Kanzel, then Heimkehr")),
+            attempts,
+            quiet: None,
+        })
+    };
+    let first = |stage: PracticeStage, title: &str, text: &str| {
+        let quiet = Quiet { label: String::from("Köhlerkehre, try 3 of 5"), title: String::from(title), text: String::from(text) };
+        of(stage, Vec::new()).map(|practice| Practice { quiet: Some(quiet), ..practice })
     };
     let lead = |left: u32| PracticeStage::LeadIn { left, of: 2_540 };
     match name {
@@ -108,7 +124,28 @@ fn practice_of(name: &str) -> Option<Practice> {
         "practice-better" => of(PracticeStage::Over, attempts[2..].to_vec()),
         "practice-worse" => of(PracticeStage::Over, attempts),
         "practice-failed" => of(PracticeStage::Over, attempts[1..].to_vec()),
+        "first-lead" => first(lead(1_300), "Brake first, then turn", "All you have to do is get round"),
+        "first-hint" => first(PracticeStage::Driving { ticks: 6_234 }, "Brake where the road turns orange", "Left trigger"),
+        "first-over" => first(PracticeStage::Over, "Slow enough. Now easier on the throttle as you turn.", ""),
         _ => None,
+    }
+}
+
+/// The review of an exercise in the last corners.
+pub fn sketch(outline: &[Vec3]) -> Sketch {
+    let count = outline.len();
+    let stretch = |name: &str, to: f64, lost: f64, detail: &str| SketchStretch { name: String::from(name), to, lost: Some(lost), detail: String::from(detail) };
+    Sketch {
+        line: outline[count / 2..count * 3 / 4].to_vec(),
+        stretches: vec![
+            stretch("Kanzel", 0.45, 118.0, "104 km/h, computer 110 km/h"),
+            stretch("Heimkehr", 0.8, -32.0, "131 km/h, computer 129 km/h"),
+            stretch("After Heimkehr", 1.0, 4.0, ""),
+        ],
+        own: Some(0.12),
+        other: Some(0.2),
+        own_text: String::from("You braked after 48 m"),
+        other_text: String::from("The computer braked after 80 m"),
     }
 }
 
@@ -300,6 +337,7 @@ pub fn all(car: &Car) -> Vec<Scene> {
     on_track("lap-stalled", timed(31_934, 0, true), 0.3, true);
     for name in [
         "practice-first", "practice-lead", "practice-go", "practice-drive", "practice-better", "practice-worse", "practice-failed",
+        "first-lead", "first-hint", "first-over",
     ] {
         on_track(name, None, 0.3, name == "practice-worse");
     }

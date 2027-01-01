@@ -28,16 +28,31 @@ fn there_is_a_mirror_only_if_it_is_wanted() {
     viewer.set_mirror(Some(PLACE));
     let with = look(&mut viewer, &own, 0.0);
     assert!(with.mirror.place == PLACE && !with.mirror_draws.is_empty());
-    // The picture itself has the same parts at the same places.
-    assert!(with.draws.len() == without.draws.len());
+    // The picture itself has the same parts at the same places, and shadows that only the mirror shows.
+    let shown: Vec<&Draw> = with.draws.iter().filter(|draw| draw.flags & Draw::UNSEEN == 0).collect();
+    assert!(shown.len() == without.draws.len() && with.draws.len() > shown.len());
     assert!(with.camera.view_projection == without.camera.view_projection);
-    assert!(with.draws.iter().zip(&without.draws).all(|(a, b)| (a.mesh, a.transform) == (b.mesh, b.transform)));
+    assert!(shown.iter().zip(&without.draws).all(|(a, b)| (a.mesh, a.transform) == (b.mesh, b.transform)));
     viewer.set_mirror(None);
     assert!(look(&mut viewer, &own, 0.0).mirror_draws.is_empty());
     // Nothing is behind the car on the endless plane.
     let mut plane = viewer_of(&car());
     plane.set_mirror(Some(PLACE));
     assert!(look(&mut plane, &at_rest(), FRAME).mirror_draws.is_empty());
+}
+
+/// The sea's waves go by the time, also in the mirror. No drops are on it.
+#[test]
+fn waves_go_on_in_the_mirror() {
+    let (mut viewer, own) = stage();
+    viewer.set_mirror(Some(PLACE));
+    let mut clocks = |tick: u64| {
+        let picture = look(&mut viewer, &Snapshot { tick, ..own.clone() }, FRAME);
+        [&picture.camera, &picture.mirror.camera].map(|camera| camera.light.rain[0])
+    };
+    let (before, after) = (clocks(1000), clocks(2000));
+    assert!(before[0] == before[1] && after[0] == after[1]);
+    assert!(before[0] < 0.0 && after[0] < before[0]);
 }
 
 /// On your left is on the left, wherever the car is headed, and what is ahead isn't in there.

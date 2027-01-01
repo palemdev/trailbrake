@@ -4,7 +4,7 @@ use codec::{Reader, Writer};
 use fields::{Checksum, Field, Stop};
 use math::vec3;
 use sim::State;
-use tb_types::{Aids, ControlInput, Fault, Segment};
+use tb_types::{Aids, ControlInput, Fault, Segment, Weather};
 
 use super::super::inputs::{Change, Inputs};
 use super::*;
@@ -171,6 +171,10 @@ fn files_have_their_own_hashes() {
     // The published value of FNV-1a for "a".
     assert!(FileHash::of(b"a") == FileHash(0xaf63_dc4c_8601_ec8c));
     assert!(FileHash::of(b"mass = 880") != FileHash::of(b"mass = 881"));
-    let track = TrackFile::new("a.track", b"bytes");
+    let track = TrackFile::new("a.track", "bytes", Weather::Dry);
     assert!(track.name == "a.track" && track.hash == FileHash::of(b"bytes"));
+    // Only a drive in the wet notices the pools.
+    let of = |text: &str, weather: Weather| TrackFile::new("a.track", text, weather);
+    assert!(of("bytes\n", Weather::Dry) == of("bytes\n\n[water]\n1\n", Weather::Dry));
+    assert!(of("bytes\n\n[water]\n1\n", Weather::Rain) != of("bytes\n\n[water]\n2\n", Weather::Rain));
 }

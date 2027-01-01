@@ -5,7 +5,8 @@ use std::fmt::Write;
 use tb_types::{Snapshot, KMH_PER_M_S};
 use trace::{Path, View};
 
-use crate::places::Corner;
+use coach::page::MOST_VALUES;
+use coach::Corner;
 
 /// A look at the car so often, in ticks of 1 ms.
 const EVERY: u64 = 10;
@@ -18,6 +19,8 @@ const PAUSE: usize = 25;
 const DAB: f64 = 4.0;
 /// So far before a corner its braking is looked for, in m.
 const BEFORE: f64 = 400.0;
+/// A curve has a value for every metre, as long as there is room for them.
+const APART: f64 = 1.0;
 /// No table has more numbers, or the agent's app would cut it off.
 const MOST_NUMBERS: usize = 6000;
 const S: f64 = 0.001;
@@ -42,35 +45,44 @@ pub struct Drive {
     round: f64,
 }
 
-/// What there is to see at each place besides the usual, with its digits after the point.
-pub const CHANNELS: [(&str, usize, fn(&Snapshot) -> f64); 21] = [
-    ("engine_rpm", 0, |car| car.engine_speed * 60.0 / std::f64::consts::TAU),
-    ("acceleration_ahead_g", 2, |car| car.acceleration.x / G),
-    ("acceleration_left_g", 2, |car| car.acceleration.y / G),
-    ("grip_used_front", 2, |car| car.wheels[0].grip_used.max(car.wheels[1].grip_used)),
-    ("grip_used_rear", 2, |car| car.wheels[2].grip_used.max(car.wheels[3].grip_used)),
-    ("slip_ratio_front", 3, |car| widest(car.wheels[0].slip_ratio, car.wheels[1].slip_ratio)),
-    ("slip_ratio_rear", 3, |car| widest(car.wheels[2].slip_ratio, car.wheels[3].slip_ratio)),
-    ("slip_angle_front", 1, |car| widest(car.wheels[0].slip_tangent, car.wheels[1].slip_tangent).atan().to_degrees()),
-    ("slip_angle_rear", 1, |car| widest(car.wheels[2].slip_tangent, car.wheels[3].slip_tangent).atan().to_degrees()),
-    ("load_front_left", 0, |car| car.wheels[0].load),
-    ("load_front_right", 0, |car| car.wheels[1].load),
-    ("load_rear_left", 0, |car| car.wheels[2].load),
-    ("load_rear_right", 0, |car| car.wheels[3].load),
-    ("tyre_temperature_front", 0, |car| 0.5 * (car.wheels[0].tread_temperature + car.wheels[1].tread_temperature)),
-    ("tyre_temperature_rear", 0, |car| 0.5 * (car.wheels[2].tread_temperature + car.wheels[3].tread_temperature)),
-    ("tyre_condition_front", 3, |car| car.wheels[0].condition.min(car.wheels[1].condition)),
-    ("tyre_condition_rear", 3, |car| car.wheels[2].condition.min(car.wheels[3].condition)),
-    ("turning_deg_s", 1, |car| car.body.angular_velocity.z.to_degrees()),
-    ("abs_works", 0, |car| if car.aids.brakes.iter().any(|cap| *cap < car.control.brake) { 1.0 } else { 0.0 }),
-    ("traction_control_works", 0, |car| if car.aids.throttle < car.control.throttle { 1.0 } else { 0.0 }),
-    ("height", 1, |car| car.body.position.z),
+/// What there is to see at each place besides the usual: its name for the agent, its title for the player, and its digits after
+/// the point.
+pub const CHANNELS: [(&str, &str, usize, fn(&Snapshot) -> f64); 21] = [
+    ("engine_rpm", "Engine, rpm", 0, |car| car.engine_speed * 60.0 / std::f64::consts::TAU),
+    ("acceleration_ahead_g", "Acceleration ahead, g", 2, |car| car.acceleration.x / G),
+    ("acceleration_left_g", "Acceleration to the left, g", 2, |car| car.acceleration.y / G),
+    ("grip_used_front", "Grip used in front, 1 is all", 2, |car| car.wheels[0].grip_used.max(car.wheels[1].grip_used)),
+    ("grip_used_rear", "Grip used at the rear, 1 is all", 2, |car| car.wheels[2].grip_used.max(car.wheels[3].grip_used)),
+    ("slip_ratio_front", "Slip of the front tyres", 3, |car| widest(car.wheels[0].slip_ratio, car.wheels[1].slip_ratio)),
+    ("slip_ratio_rear", "Slip of the rear tyres", 3, |car| widest(car.wheels[2].slip_ratio, car.wheels[3].slip_ratio)),
+    ("slip_angle_front", "Slip angle in front, degrees", 1, |car| widest(car.wheels[0].slip_tangent, car.wheels[1].slip_tangent).atan().to_degrees()),
+    ("slip_angle_rear", "Slip angle at the rear, degrees", 1, |car| widest(car.wheels[2].slip_tangent, car.wheels[3].slip_tangent).atan().to_degrees()),
+    ("load_front_left", "Load front left, N", 0, |car| car.wheels[0].load),
+    ("load_front_right", "Load front right, N", 0, |car| car.wheels[1].load),
+    ("load_rear_left", "Load rear left, N", 0, |car| car.wheels[2].load),
+    ("load_rear_right", "Load rear right, N", 0, |car| car.wheels[3].load),
+    ("tyre_temperature_front", "Front tyres, degrees Celsius", 0, |car| 0.5 * (car.wheels[0].tread_temperature + car.wheels[1].tread_temperature)),
+    ("tyre_temperature_rear", "Rear tyres, degrees Celsius", 0, |car| 0.5 * (car.wheels[2].tread_temperature + car.wheels[3].tread_temperature)),
+    ("tyre_condition_front", "Condition of the front tyres, 1 is new", 3, |car| car.wheels[0].condition.min(car.wheels[1].condition)),
+    ("tyre_condition_rear", "Condition of the rear tyres, 1 is new", 3, |car| car.wheels[2].condition.min(car.wheels[3].condition)),
+    ("turning_deg_s", "Turning, degrees a second", 1, |car| car.body.angular_velocity.z.to_degrees()),
+    ("abs_works", "ABS at work", 0, |car| if car.aids.brakes.iter().any(|cap| *cap < car.control.brake) { 1.0 } else { 0.0 }),
+    ("traction_control_works", "Traction control at work", 0, |car| if car.aids.throttle < car.control.throttle { 1.0 } else { 0.0 }),
+    ("height", "Height, m", 1, |car| car.body.position.z),
 ];
 const G: f64 = 9.81;
 
 /// The one that is further from 0.
 fn widest(one: f64, other: f64) -> f64 {
     if one.abs() > other.abs() { one } else { other }
+}
+
+/// What a drive has of a piece of the track, as it counts places itself.
+struct Part {
+    /// Where the piece begins.
+    base: f64,
+    begin: f64,
+    end: f64,
 }
 
 /// What a corner was like. Places are along the track.
@@ -257,7 +269,7 @@ impl Drive {
                 car.place.map_or(0.0, |place| place.offset),
             );
             for channel in channels {
-                let (_, digits, value) = CHANNELS[*channel];
+                let (_, _, digits, value) = CHANNELS[*channel];
                 let _ = write!(text, ", {:.digits$}", value(&car));
             }
             if let Some(other) = other.as_deref_mut() {
@@ -275,6 +287,73 @@ impl Drive {
             along = (((along / every + 1e-6).floor() + 1.0) * every).min(end);
         }
         text
+    }
+
+    /// Where a chart begins on the track if nothing else is asked for, and how long it is up to the end of this drive.
+    pub fn extent_from(&self, from: Option<f64>) -> (f64, f64) {
+        if self.is_round() {
+            // Its ends are a few cm beside the line.
+            let from = from.unwrap_or(0.0);
+            return (from, if from < self.round { self.round - from } else { self.round });
+        }
+        let from = from.unwrap_or(self.on_track(self.first()));
+        (from, (self.last() - from).rem_euclid(self.round))
+    }
+
+    /// How this drive passes a piece of the track. A whole lap that the start line cuts there has two parts of it, first its end and
+    /// then its beginning. Of any other drive it is the one where the piece begins, or else the longest. Nothing shorter than 1 m counts.
+    fn passes(&self, from: f64, length: f64) -> Vec<Part> {
+        let (first, last) = (self.first(), self.last());
+        let part = |base: f64| Part { base, begin: base.max(first), end: (base + length).min(last) };
+        let bases = [from + self.round, from, from - self.round];
+        let mut parts: Vec<Part> = bases.into_iter().map(part).filter(|part| part.end - part.begin >= 1.0).collect();
+        if !self.is_round() {
+            parts.sort_by_key(|part| if part.begin - part.base < 1.0 { i64::MIN } else { (part.begin - part.end) as i64 });
+            parts.truncate(1);
+        }
+        parts
+    }
+
+    /// From where to where it has something of a piece of the track, in m after that begins. `None` if it has nothing.
+    pub fn covers(&self, from: f64, length: f64) -> Option<(f64, f64)> {
+        let parts = self.passes(from, length);
+        let (first, last) = (parts.first()?, parts.last()?);
+        Some((first.begin - first.base, last.end - last.base))
+    }
+
+    /// In ticks since its start, so far after the beginning of the piece. The second number goes on growing over the line.
+    fn ticks_in(&self, parts: &[Part], after: f64) -> Option<(f64, f64)> {
+        let at = parts.iter().rposition(|part| after >= part.begin - part.base).unwrap_or(0);
+        let part = parts.get(at)?;
+        let ticks = self.ticks_at((part.base + after).max(part.begin).min(part.end))?;
+        Some((ticks, ticks + at as f64 * self.looks[self.looks.len() - 1].ticks))
+    }
+
+    /// The curve of `of` on a piece of the track: where its first and its last value are, in m after the piece begins, and all of
+    /// them, spread evenly.
+    pub fn values(&mut self, from: f64, length: f64, of: impl Fn(&Snapshot) -> f64) -> Option<(f64, f64, Vec<f64>)> {
+        let (begin, end) = self.covers(from, length)?;
+        let parts = self.passes(from, length);
+        let start = self.view.path().start() as f64;
+        let mut values = Vec::new();
+        for after in spread(begin, end) {
+            let (ticks, _) = self.ticks_in(&parts, after)?;
+            values.push(of(&self.view.at(start + ticks).snapshot));
+        }
+        Some((begin, end, values))
+    }
+
+    /// The same for the time that it loses to another one, as far as both have the piece.
+    pub fn lost(&self, other: &Drive, from: f64, length: f64) -> Option<(f64, f64, Vec<f64>)> {
+        let ((begin, end), (their_begin, their_end)) = (self.covers(from, length)?, other.covers(from, length)?);
+        let (begin, end) = (begin.max(their_begin), end.min(their_end));
+        if end - begin < 1.0 {
+            return None;
+        }
+        let (parts, their_parts) = (self.passes(from, length), other.passes(from, length));
+        let gap = |after: f64| Some((self.ticks_in(&parts, after)?.1 - other.ticks_in(&their_parts, after)?.1) * S);
+        let gaps = spread(begin, end).into_iter().map(gap).collect::<Option<Vec<f64>>>()?;
+        Some((begin, end, gaps.iter().map(|gap| gap - gaps[0]).collect()))
     }
 
     fn on_track(&self, along: f64) -> f64 {
@@ -367,6 +446,12 @@ impl Drive {
         }
         text
     }
+}
+
+/// Both ends and what is between them.
+fn spread(begin: f64, end: f64) -> Vec<f64> {
+    let steps = (((end - begin) / APART).ceil() as usize).clamp(1, MOST_VALUES - 1);
+    (0..=steps).map(|at| if at == steps { end } else { begin + (end - begin) * at as f64 / steps as f64 }).collect()
 }
 
 fn told(passage: &Passage) -> String {

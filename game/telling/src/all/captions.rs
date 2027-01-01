@@ -210,8 +210,8 @@ impl Sectors {
 
     /// On a server, before `look`. What was driven before there were pictures of it counts too, as far as the server says.
     pub fn learn(&mut self, board: &Board) {
-        // Each practice and each race has bests of its own.
-        let has_begun = Some(board.phase) != self.phase && matches!(board.phase, OnlinePhase::Practice | OnlinePhase::Race);
+        // Each practice, qualifying and race has bests of its own.
+        let has_begun = Some(board.phase) != self.phase && matches!(board.phase, OnlinePhase::Practice | OnlinePhase::Qualifying | OnlinePhase::Race);
         if has_begun {
             self.forget();
         }
@@ -329,6 +329,7 @@ mod tests {
             condition: 1.0,
             surface,
             ribs: Ribs::NONE,
+            bumps: 0.0,
         };
         Snapshot {
             tick: 0,
@@ -494,6 +495,9 @@ mod tests {
             best_sectors: Splits::NONE,
             timed: 0,
             ruling: None,
+            penalty: 0,
+            points: 0,
+            contact: None,
             fate: wire::Fate::None,
         }
     }
@@ -508,7 +512,7 @@ mod tests {
         ];
         let now = |phase: OnlinePhase| {
             let (name, players) = (String::from("Home"), players.clone());
-            let board = Board { name, phase, ends: Some(64_000), go_at: 0, laps: 3, has_contact: false, has_rules: false, casters: 1, players };
+            let board = Board { name, phase, ends: Some(64_000), go_at: 0, laps: 3, has_contact: false, level: wire::Level::Off, has_qualifying: false, casters: 1, players };
             let (connection, board) = (Connection::Online, Some(Arc::new(board)));
             OnlineNow { connection, place: Some(3), is_caster: false, board, tick: 1000, followed: Some(5), standings: Vec::new() }
         };
@@ -560,7 +564,8 @@ mod tests {
             go_at: 0,
             laps: 9,
             has_contact: true,
-            has_rules: false,
+            level: wire::Level::Off,
+            has_qualifying: false,
             casters: 1,
             players: vec![entry(1, Stage::Present, Some(70_000)), entry(2, Stage::Present, None)],
         };
@@ -586,6 +591,10 @@ mod tests {
         board.phase = OnlinePhase::Practice;
         sectors.learn(&board);
         assert!(sectors.best == [None; SPLITS] && sectors.cars.len() == 1);
+        sectors.hear(1, &details(0, &[], &[30_000]), true, true);
+        board.phase = OnlinePhase::Qualifying;
+        sectors.learn(&board);
+        assert!(sectors.best == [None; SPLITS]);
         // Another player at once in the place of one who has left, and a new practice after all have left.
         sectors.hear(1, &details(0, &[], &[30_000]), true, true);
         board.players[0].name = String::from("Berta");

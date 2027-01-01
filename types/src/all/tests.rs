@@ -21,12 +21,13 @@ fn wheel(steer: f64, lean: f64) -> Wheel {
         condition: 1.0,
         surface: SurfaceKind::Asphalt,
         ribs: Ribs::NONE,
+        bumps: 0.0,
     }
 }
 
 #[test]
 fn a_plane_projects_points_onto_itself() {
-    let surface = Surface { kind: SurfaceKind::Gravel, grip: 0.7, rolling_resistance: 0.1 };
+    let surface = Surface { kind: SurfaceKind::Gravel, grip: 0.7, rolling_resistance: 0.1, water: 0.0 };
     let plane = Plane { normal: vec3(0.0, -3.0, 4.0), surface };
     let mut near = Segment::UNKNOWN;
     let ground = plane.ground(vec3(5.0, 1.0, 2.0), &mut near);
@@ -39,12 +40,12 @@ fn a_plane_projects_points_onto_itself() {
 
 #[test]
 fn a_road_has_no_ribs_unless_it_says_so() {
-    let gravel = Surface { kind: SurfaceKind::Gravel, grip: 0.7, rolling_resistance: 0.1 };
+    let gravel = Surface { kind: SurfaceKind::Gravel, grip: 0.7, rolling_resistance: 0.1, water: 0.0 };
     let plane = Plane { normal: vec3(0.0, -3.0, 4.0), surface: gravel };
     let mut near = Segment::UNKNOWN;
     let ground = plane.ground(UP, &mut near);
     assert!(ground.base == ground.normal);
-    assert!(plane.under(UP, &mut near) == Under { surface: gravel, rib_height: 0.0, ribs: ZERO });
+    assert!(plane.under(UP, &mut near) == Under { surface: gravel, rib_height: 0.0, ribs: ZERO, bumps: 0.0 });
 }
 
 /// So that a bad road stops the simulation instead of looking level.
@@ -96,6 +97,16 @@ fn a_normal_survives_its_packing() {
     assert!(Vertex { packed_normal: [i16::MIN; 2], ..vertex }.normal().is_finite());
 }
 
+#[test]
+fn a_scan_lies_where_no_second_material_does() {
+    let wall = Finish::new(Material::Concrete, [0.5; 3]).scanned(15);
+    assert!(wall.vertex(ZERO, LEFT).surface == Material::Concrete as u32 | 255 << 8 | 15 << 16);
+    // Shade and other colours keep it, and what is laid over it takes its place.
+    let changed = wall.times(0.5).seeing(1.0).mixed(Finish::new(Material::Plain, [1.0; 3]), 0.5);
+    assert!(changed.scan == 15 && Finish::new(Material::Plain, [0.5; 3]).vertex(ZERO, UP).surface >> 16 == 0);
+    assert!(wall.vertex(ZERO, UP).under(Material::Dirt, 1.0).surface >> 16 == 255 << 8 | Material::Dirt as u32);
+}
+
 /// The backend and its test divide by the same formula.
 #[test]
 fn three_monitors_share_the_window_without_a_gap() {
@@ -105,5 +116,17 @@ fn three_monitors_share_the_window_without_a_gap() {
     for width in [3, 100, 7679, 11520, u32::MAX] {
         let (from, to) = Side::edges(width);
         assert!(from > 0 && from.abs_diff(to - from) <= 1 && from.abs_diff(width - to) <= 1);
+    }
+}
+
+#[test]
+fn the_grip_that_is_left_goes_by_the_speed() {
+    assert!([0.0, 13.7, 400.0, f64::NAN].iter().all(|speed| GripLeft::ALL.at(*speed) == 1.0));
+    let mut left = GripLeft::ALL;
+    for (step, share) in left.shares.iter_mut().enumerate() {
+        *share = 1.0 - 0.05 * step as f64;
+    }
+    for (speed, share) in [(0.0, 1.0), (25.0, 0.875), (-25.0, 0.875), (99.0, 0.505), (100.0, 0.5), (1e9, 0.5), (f64::NAN, 0.5)] {
+        assert!((left.at(speed) - share).abs() < 1e-12);
     }
 }

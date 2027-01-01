@@ -20,9 +20,28 @@ impl<'j> Arguments<'j> {
         Ok(Arguments { json, within })
     }
 
+    /// An object of these, whose name is `name`.
+    pub fn within(&self, name: &str, json: &'j Json, known: &[&str]) -> Result<Arguments<'j>, String> {
+        Arguments::new(json, &format!("{}{name}", self.within), known)
+    }
+
     /// `null` is as good as nothing.
     pub fn get(&self, name: &str) -> Option<&'j Json> {
         self.json.get(name).filter(|value| **value != Json::Null)
+    }
+
+    /// Its name with where it is, for the words.
+    pub fn path(&self, name: &str) -> String {
+        format!("{}{name}", self.within)
+    }
+
+    /// A list that has to be there, with 1 to `most` entries.
+    pub fn list(&self, name: &str, most: usize) -> Result<&'j [Json], String> {
+        let list = self.needed(name, self.get(name))?.list().ok_or(format!("`{}{name}` has to be a list.", self.within))?;
+        if list.is_empty() || list.len() > most {
+            return Err(format!("`{}{name}` has to have 1 to {most} entries, and not {}.", self.within, list.len()));
+        }
+        Ok(list)
     }
 
     pub fn has(&self, name: &str) -> bool {

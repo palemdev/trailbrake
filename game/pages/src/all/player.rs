@@ -313,13 +313,13 @@ fn shown_second(time: f64) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use menu::{Device, Menu};
     use tb_types::{AxleInfo, CarInfo, Texture};
     use trace::{Recorder, Sample};
 
-    fn info() -> CarInfo {
+    pub(in crate::all) fn info() -> CarInfo {
         let axle = |position: f64| AxleInfo {
             position, track: 1.5, wheel_radius: 0.31, wheel_width: 0.205, load_at_rest: 2700.0,
             peak_slip_ratio: 0.08, peak_slip_tangent: 0.11, warm_from: 60.0, warm_to: 100.0,
@@ -327,7 +327,7 @@ mod tests {
         CarInfo {
             front: axle(1.2), rear: axle(-1.3), is_front_driven: false, mass_height: 0.45, length: 3.96, width: 1.74,
             steering_lock: 0.6, turning_grip: 9.4, turning_grip_by_square: 0.0002, locking_pedal: 0.735,
-            locking_pedal_by_square: 0.0, idle_speed: 90.0,
+            locking_pedal_by_square: 0.0, grip_left: tb_types::GripLeft::ALL, idle_speed: 90.0,
             speed_limit: 700.0, peak_torque: 210.5, cylinders: 4, shift_speeds: vec![20.0, 31.25],
             gear_ratios: vec![3.1, 2.0, 1.4],
         }

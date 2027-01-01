@@ -166,6 +166,17 @@ impl Views {
         self.apart > 0.0
     }
 
+    /// How far any of the cameras is from `eye` at most, in m.
+    pub fn apart(&self) -> f64 {
+        self.apart
+    }
+
+    /// Who looks at the world, and by how many m more than it says each sees to all sides.
+    pub fn onlookers(&self) -> impl Iterator<Item = (Eye, Lens, f64)> {
+        let sides = self.sides.into_iter().flatten().map(|(eye, lens)| (eye, lens, 0.0));
+        std::iter::once((self.eye, self.lens, self.apart)).chain(sides)
+    }
+
     /// The marks for a ball round `place`, which is relative to the eye.
     pub fn hidden(&self, place: Vec3, radius: f64) -> u32 {
         let Some(sides) = &self.sides else {
@@ -204,6 +215,26 @@ impl Views {
             draw.flags &= !(NOT_BESIDE[0] | NOT_BESIDE[1]);
         }
         (sides, side_draws)
+    }
+}
+
+/// The part of the window for all that isn't the world.
+#[derive(Clone, Copy)]
+pub struct Middle {
+    /// In pixels.
+    pub size: (u32, u32),
+    /// How much of the window is on its left and on its right.
+    pub beside: (u32, u32),
+}
+
+impl Middle {
+    pub fn of(window: (u32, u32), has_three: bool) -> Middle {
+        let (width, height) = window;
+        if !has_three {
+            return Middle { size: window, beside: (0, 0) };
+        }
+        let (from, to) = Side::edges(width);
+        Middle { size: (to.saturating_sub(from).max(1), height), beside: (from, width.saturating_sub(to)) }
     }
 }
 

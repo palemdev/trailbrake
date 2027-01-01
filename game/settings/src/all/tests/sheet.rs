@@ -1,5 +1,5 @@
-use super::super::sheet::{HEADSET, MONITORS};
-use super::super::{change, headset_items, monitor_items, race_items, Names, Setting, Settings, Sheet};
+use super::super::sheet::{HEADSET, MONITORS, SCREEN};
+use super::super::{change, headset_items, leave_out_photo, monitor_items, race_items, screen_items, Names, Setting, Settings, Sheet};
 use super::standard;
 use input::{Control, Controls};
 use menu::{Answer, Kind, Page};
@@ -93,12 +93,14 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
             }
         }
     }
-    // Those of a race have a page of their own, and so have the measures of three monitors and the headset.
-    for item in race_items(&settings).into_iter().chain(monitor_items(&settings)).chain(headset_items(&settings)) {
+    // Those of a race have a page of their own, and so have the measures of three monitors, the headset and the display.
+    let pages = [race_items(&settings), monitor_items(&settings), headset_items(&settings), screen_items(&settings, false)];
+    for item in pages.into_iter().flatten() {
         let before = settings.clone();
         let answer = match &item.kind {
             Kind::Choice { options, at } => Answer::Picked(item.id, (at + 1) % options.len()),
             Kind::Slider { value, step, .. } => Answer::Moved(item.id, value - step),
+            Kind::Switch(is_on) => Answer::Switched(item.id, !is_on),
             _ => panic!(),
         };
         seen += 1;
@@ -106,8 +108,20 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
         assert!(change(&Answer::Second(item.id), &mut settings) && settings.present() == before.present());
     }
     assert!(!change(&Answer::Back, &mut settings) && !change(&Answer::Chosen(1), &mut settings));
-    // The start screen has those of the car, its livery and the track.
-    assert!(seen == Setting::ALL.len() - 3);
+    // The start screen has those of the car, its livery, the track, the time of day and the weather. Nobody sets how far the
+    // first drive is, or whether somebody has driven.
+    assert!(seen == Setting::ALL.len() - 7);
+    let hours = [(0, 7.0), (1, 12.0), (2, 15.0), (3, 18.0), (4, 19.25), (5, 23.0)];
+    assert!(settings.present().hour() == 15.0);
+    for (place, hour) in hours {
+        settings.choose(Setting::Hour, place as f64);
+        assert!(settings.present().hour() == hour);
+    }
+    assert!(settings.present().weather() == tb_types::Weather::Dry);
+    for (place, weather) in tb_types::Weather::ALL.into_iter().enumerate() {
+        settings.choose(Setting::Weather, place as f64);
+        assert!(settings.present().weather() == weather && super::super::weathers::FILES[place] == weather.name());
+    }
     for answer in [Answer::Back, Answer::Go] {
         assert!(!sheet.answer(&answer, &mut settings, false));
     }
@@ -139,12 +153,17 @@ fn the_demo_has_only_what_works_on_a_page() {
             sheet.answer(&Answer::Tab(tab), &mut standard(), false);
         }
         let own = page(&demo, &settings).items;
-        for word in ["Fullscreen", "AI agent", "Monitors", "VR headset", "Steering wheel", "Quit from a page", "Practise"] {
+        for word in ["Fullscreen", "AI agent", "Look for", "Monitors", "VR headset", "Steering wheel", "Quit from a page", "Practise"] {
             assert!(own.iter().all(|item| !item.label.starts_with(word)));
         }
         counts.push(page(&whole, &settings).items.len() - own.len());
     }
-    assert!(counts == [1, 9, 0, 6]);
+    assert!(counts == [2, 4, 0, 6]);
+    // The page of the display goes by the same.
+    let labels: Vec<String> = screen_items(&settings, true).into_iter().map(|item| item.label).collect();
+    assert!(labels == ["Size", "Times and places", "Gap to the ghost", "Map", "Speed, gear and pedals", "Tyres and load", "Frame rate"]);
+    // The caller opens it.
+    assert!(!demo.answer(&Answer::Chosen(SCREEN), &mut standard(), false));
 }
 
 #[test]
@@ -262,4 +281,20 @@ fn names_go_by_the_layout() {
     assert!(controls.assign_key(Control::Recover, true, W).is_ok());
     let names = Names::of(&controls, PadKind::Xbox, french);
     assert!(names.keys(Control::Throttle) == "Up arrow" && names.keys(Control::Recover) == "T or Z");
+}
+
+#[test]
+fn only_a_game_with_its_files_offers_photo() {
+    let mut settings = standard();
+    let mut sheet = Sheet::new();
+    sheet.answer(&Answer::Tab(1), &mut settings, false);
+    let offers = |settings: &Settings| {
+        let mut items = page(&sheet, settings).items;
+        leave_out_photo(&mut items);
+        let quality = items.into_iter().find(|item| item.label == "Quality").unwrap();
+        matches!(quality.kind, Kind::Choice { options, .. } if options.iter().any(|name| name == "Photo") && options.len() == 5)
+    };
+    assert!(!offers(&settings));
+    settings.choose(Setting::Quality, 4.0);
+    assert!(offers(&settings));
 }

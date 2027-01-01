@@ -40,9 +40,9 @@ pub fn expected(car: &Car, road: f64, racing: f64) -> f64 {
     if is_racing(car) { racing } else { road }
 }
 
-/// A slick needs more heat than a road tyre ever has on a clean lap.
+/// A slick holds more than a road tyre. That is the grip in the dry, so a racing car stays one on its rain tyres.
 pub fn is_racing(car: &Car) -> bool {
-    car.rubber.reference.temperature() > 65.0
+    car.front_tyre.grip_left > 1.3
 }
 
 fn parts(name: &str) -> (&str, &str) {

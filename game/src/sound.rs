@@ -9,7 +9,7 @@
 //! unplayed, and uses the count only to put that right. So each frame adds as much sound as it lasted, which the voice
 //! needs to be even.
 
-use audio::{example, Other, Others, Tone, Voice, Volumes};
+use audio::{example, Other, Others, Tone, Voice, Volumes, Wet};
 use math::clamp;
 use session::{OtherCar, Reading};
 use tb_backend::Backend;
@@ -107,12 +107,14 @@ impl Sound {
     }
 
     /// Once per frame. Gives how many seconds were still queued, or `None` without sound. The game goes on without it, so
-    /// nothing here is a failure. `others` are from the same ticks as the reading.
+    /// nothing here is a failure. `others` are from the same ticks as the reading, and `wet` is what
+    /// its car drives through.
     pub fn feed(
         &mut self,
         backend: &mut Backend,
         reading: &Reading,
         others: &[OtherCar],
+        wet: Wet,
         frame_time: f64,
     ) -> Option<f64> {
         if !self.is_on {
@@ -149,8 +151,10 @@ impl Sound {
             } else {
                 let heard = if is_running {
                     // The engine of a car that is off the road would go on for ever.
+                    self.voice.set_wet(wet);
                     Some(&reading.latest).filter(|_| reading.has_car)
                 } else if self.example_time > 0.0 {
+                    self.voice.set_wet(Wet { water: 0.0, rain: 0.0 });
                     Some(&self.example)
                 } else {
                     None

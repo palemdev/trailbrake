@@ -4,11 +4,15 @@
 usage:
   tools/simrun [--threads N] [--name LABEL] [--] COMMAND [ARG]...
   tools/simrun status
+  tools/simrun --test
 
 Keeps background simulations from overloading the PC or spoiling timing-sensitive checks:
-  - Enforces a machine-wide thread budget across all worktrees (default: half of CPU cores, min 4; override via SIMRUN_BUDGET).
-  - Pauses starting new queued jobs while `tools/full-checks` holds `~/.cache/trailbrake/full-checks.lock` or while
-    an `# Alone:` GPU check holds `/tmp/trailbrake-gpu.lock` exclusively.
+  - Enforces a machine-wide thread budget across all worktrees (default: two-thirds of CPU cores, min 4; override via SIMRUN_BUDGET).
+  - Pauses starting new queued jobs while timing-sensitive checks hold `~/.cache/trailbrake/timing-checks.lock`
+    (`ci.sh` `speed`/`stock-speed`, or `# Alone:` / quiet-retry parts in `game/check/run.py`).
+    Non-timing `tools/offscreen` GPU runs and `game/check.sh`'s `beside` phase do not pause CPU simulations.
+  - Uses bounded backfill so smaller queued jobs can fill idle threads behind a waiting larger job during its
+    first 60 s; once the oldest job ahead has waited 60 s, backfill pauses until it starts.
   - Runs each job in `trailbrake-sim.slice` with `CPUWeight=5`, `IOWeight=10`, and `nice -n 19`, so builds, `ci.sh`,
     `game/check.sh`, and desktop work always win CPU/IO immediately.
   - Exports `SIMRUN_THREADS=N` to the child process. Locks release automatically if a process dies, and cancelling
@@ -21,13 +25,15 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 HOME = Path(os.environ.get("SIMRUN_HOME", str(Path.home() / ".cache/trailbrake/simrun")))
-FULL_CHECKS_LOCK = Path(os.environ.get("SIMRUN_CHECKS_LOCK", str(Path.home() / ".cache/trailbrake/full-checks.lock")))
-GPU_LOCK = Path(os.environ.get("SIMRUN_GPU_LOCK", "/tmp/trailbrake-gpu.lock"))
-DEFAULT_BUDGET = max(4, (os.cpu_count() or 8) // 2)
+TIMING_LOCK = Path(os.environ.get("SIMRUN_CHECKS_LOCK", str(Path.home() / ".cache/trailbrake/timing-checks.lock")))
+DEFAULT_BUDGET = max(4, ((os.cpu_count() or 8) * 2) // 3)
+# Stop backfilling smaller jobs once the oldest waiting job ahead has waited this long, preventing starvation.
+BACKFILL_AGING_NS = 60 * 1_000_000_000
 LIBC = ctypes.CDLL(None) if sys.platform.startswith("linux") else None
 
 
@@ -67,11 +73,11 @@ def try_lock(path, shared=False, create=True):
     return file
 
 
-def is_locked_exclusively(path):
-    """True if another process holds an exclusive flock on `path`.
+def is_locked(path):
+    """True if another process holds any flock (shared or exclusive) on `path`.
 
     Uses `/proc/locks` as a fast negative filter on Linux so unlocked files never
-    touch `flock()`, then confirms inode matches with non-blocking `LOCK_SH`
+    touch `flock()`, then confirms inode matches with a non-blocking exclusive probe
     (which handles Btrfs subvolumes where `st_dev` differs from `/proc/locks`).
     """
     try:
@@ -85,7 +91,7 @@ def is_locked_exclusively(path):
             inode_locked = False
             for line in proc_locks.read_text().splitlines():
                 parts = line.split()
-                if len(parts) >= 6 and parts[1] == "FLOCK" and parts[3] == "WRITE" and parts[5].endswith(ino_suffix):
+                if len(parts) >= 6 and parts[1] == "FLOCK" and parts[3] in ("READ", "WRITE") and parts[5].endswith(ino_suffix):
                     inode_locked = True
                     break
             if not inode_locked:
@@ -93,7 +99,7 @@ def is_locked_exclusively(path):
         except OSError:
             pass
     try:
-        probe = try_lock(path, shared=True, create=False)
+        probe = try_lock(path, shared=False, create=False)
     except OSError:
         return False
     if probe is None:
@@ -103,19 +109,70 @@ def is_locked_exclusively(path):
 
 
 def checks_hold_floor():
-    """True if full checks or an exclusive `# Alone:` GPU check currently owns the machine."""
-    if is_locked_exclusively(FULL_CHECKS_LOCK):
-        return "full-checks"
-    if is_locked_exclusively(GPU_LOCK):
-        return "gpu-alone"
+    """True if a timing-sensitive check currently owns the machine."""
+    if is_locked(TIMING_LOCK):
+        return "timing-checks"
     return None
+
+
+def parse_ticket_ns(name):
+    try:
+        return int(name.split("-", 1)[0])
+    except (ValueError, IndexError):
+        return 0
+
+
+def parse_ticket_wanted(path):
+    """Parse requested thread count from `<N>t ...`; raises FileNotFoundError if ticket left, defaults to 1 on garbage."""
+    text = path.read_text()
+    parts = text.split(None, 1)
+    if parts and parts[0].endswith("t"):
+        try:
+            n = int(parts[0][:-1])
+            if n >= 1:
+                return n
+        except ValueError:
+            pass
+    return 1
+
+
+def count_free_slots(slots_dir, total):
+    """Count unlocked slots in [0, total) using shared non-blocking probes so waiters never block each other."""
+    free = 0
+    for i in range(total):
+        lock_path = slots_dir / f"{i}.lock"
+        try:
+            probe = try_lock(lock_path, shared=True, create=False)
+        except FileNotFoundError:
+            free += 1
+            continue
+        except OSError:
+            continue
+        if probe is not None:
+            probe.close()
+            free += 1
+    return free
+
+
+def can_backfill(ahead_tickets, wanted, free_slots, now_ns=None):
+    """True if `wanted` fits in `free_slots`, no earlier ticket can fit, and the oldest ahead has waited < BACKFILL_AGING_NS."""
+    if not ahead_tickets:
+        return free_slots >= wanted
+    if free_slots < wanted:
+        return False
+    if now_ns is None:
+        now_ns = time.time_ns()
+    oldest_ns = min(created_ns for created_ns, _ in ahead_tickets)
+    if now_ns - oldest_ns >= BACKFILL_AGING_NS:
+        return False
+    return all(a_wanted > free_slots for _, a_wanted in ahead_tickets)
 
 
 class Ticket:
     """FIFO ticket in the queue; automatically reaped if its owner dies."""
 
-    def __init__(self, what):
-        self.folder = HOME / "queue"
+    def __init__(self, what, home=None):
+        self.folder = (HOME if home is None else home) / "queue"
         self.folder.mkdir(parents=True, exist_ok=True)
         self.path = self.folder / ("%020d-%d" % (time.time_ns(), os.getpid()))
         hidden = self.folder / ("." + self.path.name)
@@ -124,8 +181,9 @@ class Ticket:
         self.file.flush()
         hidden.rename(self.path)
 
-    def ahead(self):
-        count = 0
+    def ahead_info(self):
+        """Return list of (created_ns, wanted_threads) for all live tickets strictly ahead of this one."""
+        live = []
         for path in sorted(self.folder.glob("[0-9]*")):
             if path.name >= self.path.name:
                 break
@@ -137,50 +195,68 @@ class Ticket:
                 path.unlink(missing_ok=True)
                 dead.close()
             else:
-                count += 1
-        return count
+                try:
+                    a_wanted = parse_ticket_wanted(path)
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    a_wanted = 1
+                live.append((parse_ticket_ns(path.name), a_wanted))
+        return live
+
+    def ahead(self):
+        return len(self.ahead_info())
 
     def leave(self):
         self.path.unlink(missing_ok=True)
         self.file.close()
 
 
-def acquire_slots(wanted, total, label, cmd_text):
-    """Wait in FIFO order until `wanted` slots are free and no timing-sensitive check holds the floor."""
-    slots_dir = HOME / "slots"
+def acquire_slots(wanted, total, label, cmd_text, home=None, poll_interval=0.5):
+    """Wait until `wanted` slots are free (FIFO with bounded 60 s backfill) and no timing-sensitive check holds the floor."""
+    base = HOME if home is None else home
+    slots_dir = base / "slots"
     slots_dir.mkdir(parents=True, exist_ok=True)
-    ticket = Ticket(f"{wanted}t {label}: {cmd_text}")
+    alloc_lock = base / "alloc.lock"
+    ticket = Ticket(f"{wanted}t {label}: {cmd_text}", home=base)
     held = []
     told = None
     start = time.time()
     try:
         while True:
-            ahead = ticket.ahead()
             blocker = checks_hold_floor()
-            if ahead == 0 and blocker is None:
-                for i in range(total):
-                    if len(held) >= wanted:
-                        break
-                    lock_path = slots_dir / f"{i}.lock"
-                    if any(p == lock_path for p, _ in held):
-                        continue
-                    f = try_lock(lock_path, create=True)
-                    if f is not None:
-                        held.append((lock_path, f))
-                if len(held) == wanted:
-                    info = json.dumps({
-                        "pid": os.getpid(),
-                        "threads": wanted,
-                        "label": label,
-                        "cmd": cmd_text,
-                        "since": time.strftime("%Y-%m-%d %H:%M:%S"),
-                    })
-                    for p, _ in held:
-                        p.with_suffix(".json").write_text(info)
-                    return held, time.time() - start
-                for _, f in held:
-                    f.close()
-                held.clear()
+            af = open(alloc_lock, "a+")
+            try:
+                fcntl.flock(af, fcntl.LOCK_EX)
+                ahead_tickets = ticket.ahead_info()
+                ahead = len(ahead_tickets)
+                free_slots = count_free_slots(slots_dir, total) if blocker is None else 0
+                if blocker is None and can_backfill(ahead_tickets, wanted, free_slots):
+                    for i in range(total):
+                        if len(held) >= wanted:
+                            break
+                        lock_path = slots_dir / f"{i}.lock"
+                        if any(p == lock_path for p, _ in held):
+                            continue
+                        f = try_lock(lock_path, create=True)
+                        if f is not None:
+                            held.append((lock_path, f))
+                    if len(held) == wanted:
+                        info = json.dumps({
+                            "pid": os.getpid(),
+                            "threads": wanted,
+                            "label": label,
+                            "cmd": cmd_text,
+                            "since": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        })
+                        for p, _ in held:
+                            p.with_suffix(".json").write_text(info)
+                        return held, time.time() - start
+                    for _, f in held:
+                        f.close()
+                    held.clear()
+            finally:
+                af.close()
 
             state = (ahead, blocker)
             if state != told:
@@ -189,15 +265,29 @@ def acquire_slots(wanted, total, label, cmd_text):
                 else:
                     say(f"waiting for {wanted}/{total} sim threads ({ahead} ahead)")
                 told = state
-            time.sleep(0.5)
+            time.sleep(poll_interval)
     finally:
         ticket.leave()
 
 
-def release_slots(held):
-    for p, f in held:
-        p.with_suffix(".json").unlink(missing_ok=True)
-        f.close()
+def release_slots(held, home=None):
+    base = HOME if home is None else home
+    af = None
+    try:
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+            af = open(base / "alloc.lock", "a+")
+            fcntl.flock(af, fcntl.LOCK_EX)
+        except OSError:
+            if af is not None:
+                af.close()
+                af = None
+        for p, f in held:
+            p.with_suffix(".json").unlink(missing_ok=True)
+            f.close()
+    finally:
+        if af is not None:
+            af.close()
 
 
 def make_preexec(parent_pid):
@@ -291,11 +381,212 @@ def parse_positive_int(raw, flag_name):
     return n
 
 
+def self_test():
+    """Unit tests for timing-check pause detection, GPU lock independence, and bounded backfill."""
+    import threading
+
+    global TIMING_LOCK, BACKFILL_AGING_NS, say
+    assert BACKFILL_AGING_NS == 60 * 1_000_000_000, f"unexpected production BACKFILL_AGING_NS: {BACKFILL_AGING_NS}"
+    old_timing = TIMING_LOCK
+    old_aging = BACKFILL_AGING_NS
+    old_say = say
+    with tempfile.TemporaryDirectory(prefix="simrun-test-") as tmp:
+        root = Path(tmp)
+        TIMING_LOCK = root / "timing-checks.lock"
+        gpu_lock = root / "gpu.lock"
+        say = lambda _msg: None
+        try:
+            # 1. Missing timing lock -> not paused.
+            assert checks_hold_floor() is None
+
+            # 2. Exclusive non-timing GPU lock (pointed to by SIMRUN_GPU_LOCK in a fresh subprocess) must NOT pause simrun.
+            gf = try_lock(gpu_lock, shared=False, create=True)
+            assert gf is not None
+            try:
+                env = dict(os.environ, SIMRUN_HOME=str(root / "simrun"), SIMRUN_CHECKS_LOCK=str(TIMING_LOCK), SIMRUN_GPU_LOCK=str(gpu_lock))
+                status_out = subprocess.check_output([sys.executable, "-I", __file__, "status"], env=env, text=True)
+                assert "(paused for" not in status_out, f"simrun unexpectedly paused on GPU lock:\n{status_out}"
+            finally:
+                gf.close()
+
+            # 3. Shared and exclusive timing-checks.lock MUST pause simrun.
+            for shared in (True, False):
+                tf = try_lock(TIMING_LOCK, shared=shared, create=True)
+                assert tf is not None
+                try:
+                    assert checks_hold_floor() == "timing-checks"
+                finally:
+                    tf.close()
+                assert checks_hold_floor() is None
+
+            # 4. Pure backfill rules: FIFO among fitting jobs, no stealing when head fits, oldest-ticket aging cap.
+            now = 1_000_000_000_000
+            assert can_backfill([(now - 10_000_000_000, 4)], wanted=2, free_slots=2, now_ns=now)
+            assert not can_backfill([(now - 10_000_000_000, 4)], wanted=2, free_slots=4, now_ns=now), "must not steal from fitting head"
+            assert not can_backfill([(now - 10_000_000_000, 8), (now - 5_000_000_000, 2)], wanted=2, free_slots=2, now_ns=now), "must preserve FIFO among 2t jobs"
+            assert not can_backfill([(now - BACKFILL_AGING_NS, 8)], wanted=2, free_slots=2, now_ns=now), "must stop backfilling at aging cap"
+            assert not can_backfill([(now - BACKFILL_AGING_NS, 8), (now - 1, 8)], wanted=2, free_slots=2, now_ns=now), "aging must track oldest ticket, not newest"
+            assert not can_backfill([(now - 1_000_000_000, 1)], wanted=2, free_slots=2, now_ns=now), "unparseable/1t ahead must block backfill"
+            assert can_backfill([], wanted=4, free_slots=4, now_ns=now)
+            assert parse_ticket_ns("not-a-timestamp") == 0
+
+            # 4b. Shared slot probes & live garbage-content ticket parsing fallback.
+            probe_dir = root / "probe-slots"
+            probe_dir.mkdir()
+            sf = try_lock(probe_dir / "0.lock", shared=True, create=True)
+            assert sf is not None
+            try:
+                assert count_free_slots(probe_dir, 2) == 2, "count_free_slots must use shared probes"
+            finally:
+                sf.close()
+            live_garbage = root / "live-garbage"
+            gf_t = try_lock(live_garbage, create=True)
+            assert gf_t is not None
+            try:
+                gf_t.write("garbage-no-threads")
+                gf_t.flush()
+                assert parse_ticket_wanted(live_garbage) == 1
+            finally:
+                gf_t.close()
+
+            # 5. Live acquire_slots() backfill test: 2t backfills past blocked 4t, then 4t runs once 4 slots free.
+            home_bf = root / "bf-home"
+            slots_bf = home_bf / "slots"
+            slots_bf.mkdir(parents=True, exist_ok=True)
+            preheld = [try_lock(slots_bf / f"{i}.lock", create=True) for i in range(6)]
+            assert all(f is not None for f in preheld)
+            order = []
+            a_ready = threading.Event()
+            b_done = threading.Event()
+            a_done = threading.Event()
+
+            def run_job(tag, wanted, done_ev):
+                held, _ = acquire_slots(wanted, 8, tag, tag, home=home_bf, poll_interval=0.02)
+                try:
+                    assert len({p for p, _ in held}) == wanted
+                    order.append(tag)
+                    done_ev.set()
+                    if tag == "B":
+                        time.sleep(0.05)
+                finally:
+                    release_slots(held, home=home_bf)
+
+            ta = threading.Thread(target=run_job, args=("A-4t", 4, a_done), daemon=True)
+            tb = None
+            try:
+                ta.start()
+                # Wait until A-4t's ticket is visible in queue/.
+                deadline = time.time() + 2
+                while time.time() < deadline:
+                    if list((home_bf / "queue").glob("[0-9]*")):
+                        a_ready.set()
+                        break
+                    time.sleep(0.01)
+                assert a_ready.is_set(), "A-4t ticket did not appear in queue"
+                # Waiting 4t job must not hold onto partial free slots.
+                assert count_free_slots(slots_bf, 8) == 2
+
+                # Live garbage-content ticket ahead must conservatively block backfill until it leaves.
+                live_bad = home_bf / "queue" / "00000000000000000002-999998"
+                live_bad_f = try_lock(live_bad, create=True)
+                assert live_bad_f is not None
+                live_bad_f.write("not-a-valid-header")
+                live_bad_f.flush()
+                try:
+                    t_probe = Ticket("2t probe", home=home_bf)
+                    try:
+                        assert not can_backfill(t_probe.ahead_info(), wanted=2, free_slots=2)
+                    finally:
+                        t_probe.leave()
+                finally:
+                    live_bad.unlink(missing_ok=True)
+                    live_bad_f.close()
+
+                # Garbage-named / dead ticket must not break backfill.
+                dead_ticket = home_bf / "queue" / "00000000000000000001-999999"
+                dead_ticket.write_text("garbage")
+
+                # Backfill must STILL pause while timing-checks.lock is held.
+                tf_bf = try_lock(TIMING_LOCK, shared=True, create=True)
+                assert tf_bf is not None
+                try:
+                    tb = threading.Thread(target=run_job, args=("B", 2, b_done), daemon=True)
+                    tb.start()
+                    time.sleep(0.12)
+                    assert not b_done.is_set(), "2t job B backfilled while timing-checks.lock was held"
+                finally:
+                    tf_bf.close()
+
+                assert b_done.wait(2), "2t job B failed to backfill past blocked 4t job A"
+                assert not a_done.is_set(), "4t job A unexpectedly ran with only 2 free slots"
+                assert not dead_ticket.exists(), "dead ticket was not reaped"
+            finally:
+                for f in preheld:
+                    f.close()
+            assert a_done.wait(2), "4t job A did not run after slots freed"
+            ta.join(2)
+            if tb is not None:
+                tb.join(2)
+            assert order == ["B", "A-4t"], f"unexpected backfill order: {order}"
+
+            # 6. Anti-starvation test: once head 4t ages past BACKFILL_AGING_NS, 2t must NOT backfill; 4t runs first.
+            BACKFILL_AGING_NS = int(0.15 * 1_000_000_000)
+            home_as = root / "as-home"
+            slots_as = home_as / "slots"
+            slots_as.mkdir(parents=True, exist_ok=True)
+            preheld2 = [try_lock(slots_as / f"{i}.lock", create=True) for i in range(6)]
+            order2 = []
+            a2_done = threading.Event()
+            b2_done = threading.Event()
+
+            def run_job2(tag, wanted, done_ev):
+                held, _ = acquire_slots(wanted, 8, tag, tag, home=home_as, poll_interval=0.02)
+                try:
+                    order2.append(tag)
+                    done_ev.set()
+                finally:
+                    release_slots(held, home=home_as)
+
+            ta2 = threading.Thread(target=run_job2, args=("A-aged-4t", 4, a2_done), daemon=True)
+            tb2 = None
+            try:
+                ta2.start()
+                deadline = time.time() + 2
+                while time.time() < deadline and not list((home_as / "queue").glob("[0-9]*")):
+                    time.sleep(0.01)
+                time.sleep(0.22)  # Age A past 0.15 s cap.
+                tb2 = threading.Thread(target=run_job2, args=("B-2t", 2, b2_done), daemon=True)
+                tb2.start()
+                time.sleep(0.15)
+                assert not b2_done.is_set(), "2t job backfilled past aged 4t head (starvation!)"
+                # Free 2 more slots so 4 slots are free -> aged A-4t must win first.
+                preheld2[0].close()
+                preheld2[1].close()
+                preheld2 = preheld2[2:]
+                assert a2_done.wait(2), "aged 4t job A did not start once 4 slots freed"
+            finally:
+                for f in preheld2:
+                    f.close()
+            assert b2_done.wait(2), "2t job B did not start after aged A finished"
+            ta2.join(2)
+            if tb2 is not None:
+                tb2.join(2)
+            assert order2 == ["A-aged-4t", "B-2t"], f"aged head did not run first: {order2}"
+        finally:
+            TIMING_LOCK = old_timing
+            BACKFILL_AGING_NS = old_aging
+            say = old_say
+    print("simrun: self-tests ok")
+    return 0
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return 0 if args else 2
+    if args == ["--test"]:
+        return self_test()
     if args[0] == "status":
         show_status()
         return 0

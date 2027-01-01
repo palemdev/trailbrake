@@ -1,10 +1,13 @@
 //! The start screen, with the car on the track behind it.
 
+use super::first::First;
 use super::sample::Sample;
-use super::{laps, plain, setups, side, Screen, Step};
+use super::{coached, laps, plain, setups, side, Screen, Step};
 use crate::game::Game;
 use menu::{Answer, Id, Item, Kind, Page};
+use pages::first::Standing;
 use settings::{Setting, Sheet, LIVERIES};
+use tb_types::Weather;
 
 const DRIVE: Id = 1;
 const SAMPLE: Id = 2;
@@ -18,6 +21,18 @@ const CAR: Id = 9;
 const TRACK: Id = 10;
 const LIVERY: Id = 11;
 const AGENT: Id = 12;
+const HOUR: Id = 13;
+const WEATHER: Id = 14;
+const FIRST: Id = 15;
+const COACH: Id = 16;
+const NEW_VERSION: Id = 17;
+
+/// What the button for a new version does.
+const DOWNLOAD: &str = match std::env::consts::OS.as_bytes() {
+    b"windows" => "Download for Windows",
+    b"macos" => "Download for Mac",
+    _ => "Download for Linux",
+};
 
 pub struct Start {
     /// The player has chosen it while another car or track was on its way, and gets there once that has come.
@@ -39,6 +54,7 @@ impl Start {
         match self.put_off.take() {
             // On the track before, there may have been opponents.
             Some(Answer::Chosen(RACE)) if !has_opponents(game) => Step::Stay,
+            Some(Answer::Chosen(RACE | MULTIPLAYER)) if game.chosen_weather().is_wet() => Step::Stay,
             Some(put_off) => answer(&put_off, game),
             None => Step::Stay,
         }
@@ -56,19 +72,28 @@ impl Start {
 
     pub(super) fn answer(&mut self, wanted: &Answer, game: &mut Game) -> Step {
         self.put_off = None;
-        let goes_by_them = !matches!(wanted, Answer::Chosen(SETTINGS | QUIT | SAMPLE));
+        let goes_by_them = !matches!(wanted, Answer::Chosen(SETTINGS | QUIT | SAMPLE | FIRST | NEW_VERSION));
         if game.is_changing() && goes_by_them && matches!(wanted, Answer::Chosen(_) | Answer::Go) {
             self.put_off = Some(wanted.clone());
             return Step::Stay;
         }
         answer(wanted, game)
     }
-}
 
-/// The button for an exercise of the player's AI agent, if there is one, and all that the agent says of it.
-pub(super) fn agents(id: Id, game: &Game) -> Vec<Item> {
-    let Some(told) = game.agents_exercise() else { return Vec::new() };
-    vec![Item::button(id, "Your agent's exercise"), Item::text(&told.text())]
+    pub(super) fn page(&self, game: &Game) -> Page {
+        let mut page = page(game);
+        let wanted = match self.put_off {
+            Some(Answer::Go) => Some(DRIVE),
+            Some(Answer::Chosen(item)) => Some(item),
+            _ => None,
+        };
+        if let (Some(wanted), Some((track, _))) = (wanted, game.coming_track()) {
+            for item in page.items.iter_mut().filter(|item| item.id == wanted) {
+                item.label = format!("{}, as soon as the {track} is there", item.label);
+            }
+        }
+        page
+    }
 }
 
 fn has_opponents(game: &Game) -> bool {
@@ -100,11 +125,17 @@ fn track(game: &Game) -> Option<Item> {
     Some(Item::new(TRACK, "Track", Kind::Choice { options, at }).with_help(tracks.about(at)))
 }
 
-pub(super) fn page(game: &Game) -> Page {
-    let mut items = vec![car(game), livery(game)];
-    items.extend(track(game));
-    items.push(Item::button(DRIVE, "Drive"));
-    items.extend(agents(AGENT, game));
+/// Whether the card has the track, and not yet the controls for whoever has never driven.
+pub(super) fn has_track_card(game: &Game) -> bool {
+    game.settings.present().is_on(Setting::HasDriven) || game.coming_track().is_some()
+}
+
+fn page(game: &Game) -> Page {
+    let weather = game.chosen_weather();
+    let mut items = vec![Item::button(DRIVE, "Drive").large().with_help("Alone on the track, for as long as you like.")];
+    if game.may_drive_first() && game.first_standing() == Standing::Begun {
+        items.insert(0, Item::button(FIRST, "Go on with your first drive").large().with_help("From where you stopped. There you can also leave it for good."));
+    }
     if game.options.track.is_some() {
         let (garage, car) = (&game.options.garage, game.chosen_car());
         let rivals = garage.rivals_of(car);
@@ -113,25 +144,42 @@ pub(super) fn page(game: &Game) -> Page {
         } else {
             "Against up to 11 opponents, who all drive the roadster, since they haven't practised with this car here."
         };
-        let why_not = if rivals.is_none() { Some(String::from("Nobody has practised on this track.")) } else { None };
+        let is_wet = weather.is_wet().then(|| String::from("Races are only in the dry for now."));
+        let why_not = if rivals.is_none() { Some(String::from("Nobody has practised on this track.")) } else { is_wet.clone() };
         let multiplayer = Item::button(MULTIPLAYER, "Multiplayer").with_help("With others, on a server that anybody can run.");
-        items.push(Item { why_not, ..Item::button(RACE, "Race").with_help(race) });
-        items.push(multiplayer);
+        let multiplayer = Item { why_not: is_wet, ..multiplayer };
+        items.push(Item { why_not, ..Item::button(RACE, "Race").large().with_help(race) });
+        items.push(multiplayer.large());
+    }
+    items.extend(pages::coach::start(AGENT, game.trainer()).map(|item| item.large()));
+    items.extend(pages::coach::entry(COACH, game.shelf()));
+    items.extend([car(game), livery(game)]);
+    items.extend(track(game));
+    items.push(settings::hour_item(HOUR, &game.settings));
+    // The endless plane and the demo are always dry.
+    if game.options.may_choose_weather() {
+        let at = Weather::ALL.iter().position(|one| *one == weather).unwrap_or(0);
+        items.push(settings::weather_item(WEATHER, &game.settings, at));
     }
     if game.options.has_sample_page {
-        items.push(Item::button(SAMPLE, "Another drive"));
+        items.push(Item::button(SAMPLE, "Another drive").quiet());
     }
     if game.laps.has_track() {
-        items.push(laps::entry(LAPS));
+        items.push(laps::entry(LAPS).quiet());
     }
-    items.push(setups::entry(SETUP, game));
-    items.push(Item::button(SETTINGS, "Settings"));
-    items.push(Item::button(QUIT, "Quit"));
-    items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
+    items.push(setups::entry(SETUP, game).quiet());
+    items.push(Item::button(SETTINGS, "Settings").quiet());
+    items.push(Item::button(QUIT, "Quit").quiet());
+    if let Some((label, help)) = game.newest.told().filter(|_| game.settings.present().is_on(Setting::NewVersions)) {
+        items.insert(0, Item::button(NEW_VERSION, label).banner().with_state(DOWNLOAD).with_help(help));
+    }
+    let controls = || settings::controls_in_brief(game.device, &game.names, game.options.demo);
     Page {
         subtitle: game.title(),
         darkness: 0.0,
         back: Some(String::from("Quit")),
+        card: if has_track_card(game) { Vec::new() } else { controls() },
+        has_sign: true,
         ..side("Trailbrake", items)
     }
 }
@@ -146,12 +194,24 @@ fn answer(answer: &Answer, game: &mut Game) -> Step {
             game.settings.choose(Setting::Livery, *at as f64);
             Step::Stay
         }
+        Answer::Picked(HOUR, at) => {
+            game.settings.choose(Setting::Hour, *at as f64);
+            Step::Stay
+        }
+        Answer::Picked(WEATHER, at) => {
+            game.choose_weather(Weather::ALL.get(*at).copied().unwrap_or(Weather::Dry));
+            Step::Stay
+        }
         Answer::Picked(TRACK, at) => {
             game.choose_track(*at);
             Step::Stay
         }
+        Answer::Chosen(NEW_VERSION) => {
+            game.wants_download = true;
+            Step::Stay
+        }
         Answer::Chosen(DRIVE) => Step::Drive(None),
-        Answer::Chosen(AGENT) => if game.begin_agents_exercise() { Step::Drive(None) } else { Step::Stay },
+        Answer::Chosen(AGENT) => coached::begin(game),
         Answer::Chosen(RACE) => Step::Open(Screen::Race),
         Answer::Chosen(MULTIPLAYER) => Step::Open(Screen::Multiplayer),
         Answer::Chosen(SAMPLE) => Step::Open(Screen::Sample(Sample::new(game))),
@@ -160,7 +220,9 @@ fn answer(answer: &Answer, game: &mut Game) -> Step {
             Step::Open(Screen::Setups { is_driving: false })
         }
         Answer::Chosen(LAPS) => Step::Open(Screen::Laps),
-        Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings(Sheet::new())),
+        Answer::Chosen(COACH) => Step::Open(coached::open(game)),
+        Answer::Chosen(FIRST) => Step::Open(Screen::First(First::new())),
+        Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings(if game.may_drive_first() { Sheet::new().with_first_drive() } else { Sheet::new() })),
         Answer::Chosen(QUIT) => Step::Quit,
         Answer::Back => Step::Open(Screen::Quit),
         _ => plain(answer),

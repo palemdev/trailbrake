@@ -2,7 +2,7 @@
 
 use super::super::layout::{bar_left, column, layout, Layout, Spot, View, BAR, CHIP, PAD as EDGE};
 use super::super::navigation::nearest_step;
-use super::super::{Answer, Device, Item, Kind, Page, Place};
+use super::super::{Answer, Device, Item, Kind, Page, Place, Weight};
 use super::*;
 use canvas::Sheet;
 use tb_types::PadKind;
@@ -446,7 +446,7 @@ fn every_item_can_be_reached_in_every_window() {
     mixed.items.push(item(7, Kind::Cells(vec![String::from("W"), String::from("Up arrow"), String::from("-")])));
     mixed.items.push(Item::text("A line to read at the end of it all."));
     let mut pages = Vec::new();
-    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar] {
+    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar, Place::Low] {
         pages.push(Page { place, ..full() });
         pages.push(Page { place, tabs: tabs.clone(), text: String::from("It says something."), ..mixed.clone() });
         pages.push(Page { place, tabs: tabs.clone(), ..long(30) });
@@ -525,7 +525,7 @@ fn between_two_other_monitors_all_is_as_on_one() {
     assert!(player.focus() == 6);
 }
 
-/// Any events in any order, on pages that change below them.
+/// Any events in any order, on pages that change below them. Movement changes no answer.
 #[test]
 fn survives_anything() {
     let mut state = 0x9E37_79B9_7F4A_7C15_u64;
@@ -539,6 +539,8 @@ fn survives_anything() {
     let pages = [full(), long(60), page(Vec::new()), Page { tabs, tab: 5, ..long(3) }, page(vec![Item::text("Only words")])];
     let keys = [UP, DOWN, LEFT, RIGHT, ENTER, ESCAPE, DELETE, 75, 78, W];
     let mut player = Player::on(full());
+    let mut moving = Player::on(full());
+    moving.menu.begin_motion();
     let mut answered = 0;
     for _ in 0..30_000 {
         let at = [any(2200) as i32 - 100, any(1300) as i32 - 100];
@@ -551,11 +553,14 @@ fn survives_anything() {
             9 => stick(any(3) as u32, any(200) as f32 / 100.0 - 1.0),
             10 => [Event::PadRemoved(PAD), Event::Focus(false), Event::Minimised(true)][any(3) as usize],
             _ => {
-                player.wait(any(100) as f64 / 100.0);
+                // Often while something still moves.
+                let seconds = any(100) as f64 / [100.0, 1000.0][any(2) as usize];
+                assert!(player.wait(seconds) == moving.wait(seconds));
                 continue;
             }
         };
         let answers = player.does(event);
+        assert!(moving.does(event) == answers && moving.menu.focus() == player.menu.focus());
         answered += answers.len();
         for answer in &answers {
             if let Answer::Moved(_, value) = answer {
@@ -563,16 +568,79 @@ fn survives_anything() {
             }
         }
         match any(60) {
-            0 => player.page = pages[any(5) as usize].clone(),
-            1 => player.menu.open(None),
+            0 => {
+                player.page = pages[any(5) as usize].clone();
+                moving.page = player.page.clone();
+            }
+            1 => {
+                player.menu.open(None);
+                moving.menu.open(None);
+                moving.menu.enter([Entrance::First, Entrance::Deeper, Entrance::Back][any(3) as usize]);
+            }
             2..=20 => {
                 let size = [SIZES[any(8) as usize], (1, 1)][(any(9) / 8) as usize];
                 let beside = [0, 1, 1920, u32::MAX][any(4) as usize];
-                player.menu.set_beside(beside, beside);
-                player.menu.quads(&player.page, size, any(200) as f64);
+                let top = any(200) as f64;
+                for one in [&mut player, &mut moving] {
+                    one.menu.set_beside(beside, beside);
+                    one.menu.quads(&one.page, size, top);
+                }
             }
             _ => {}
         }
     }
     assert!(answered > 300);
+}
+
+/// News at the upper right is chosen like any other button, and has its place in the list if there is no room beside that.
+#[test]
+fn a_banner_is_beside_the_page_or_in_it() {
+    let news = Item::button(77, "News").banner().with_state("Look");
+    let mut with_news = full();
+    with_news.items.insert(0, news);
+    let mut player = with_mouse(with_news.clone());
+    let place = seen(&player, SIZE, 0.0);
+    assert!(place.rows.iter().all(|row| row.item != 0) && place.banner.is_some_and(|(item, _)| item == 0));
+    // All else stays where it is without one.
+    let without = seen(&with_mouse(full()), SIZE, 0.0);
+    assert!(place.height == without.height && place.rows[1].top == without.rows[1].top);
+    let at = [1700, 100];
+    assert!(clicks(&mut player, at) == [Answer::Chosen(77)] && player.focus() == 77);
+    // Its left edge is the last that counts.
+    assert!(clicks(&mut player, [1400, 100]).is_empty());
+    player.does(key(LEFT, true));
+    assert!(player.focus() == 1);
+    player.does(key(LEFT, false));
+    player.does(key(RIGHT, true));
+    assert!(player.focus() == 77 && player.does(key(40, true)) == [Answer::Chosen(77)]);
+    // Narrow windows.
+    for size in [(900, 900), (800, 600)] {
+        let mut player = Player::on(with_news.clone());
+        player.menu.quads(&with_news, size, 0.0);
+        let placed = player.menu.placed(&with_news);
+        assert!(placed.items[0].weight == Weight::Large && placed.items.len() == with_news.items.len());
+        // There, it is above the others and not at their right.
+        player.does(key(DOWN, true));
+        let before = player.focus();
+        player.does(key(RIGHT, true));
+        assert!(player.focus() == before);
+    }
+    // It makes room for a notice beside the page.
+    let mut player = with_mouse(with_news);
+    player.menu.set_aside(120.0);
+    player.drawn();
+    assert!(clicks(&mut player, [1700, 100]).is_empty() && clicks(&mut player, [1700, 200]) == [Answer::Chosen(77)]);
+    // In a list that scrolls, a notch of the wheel goes as far as without one.
+    let first = |has_news: bool| {
+        let mut page = long(60);
+        if has_news {
+            page.items.insert(0, Item::button(77, "News").banner());
+        }
+        let mut player = with_mouse(page);
+        player.does(wheel(-1.0));
+        player.drawn();
+        let place = seen(&player, SIZE, 0.0);
+        player.page.items[place.rows[0].item].id
+    };
+    assert!(first(true) == first(false));
 }

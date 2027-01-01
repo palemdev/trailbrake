@@ -1,22 +1,23 @@
 //! The ground: the road's own shape, kerbs on top of it, and the land around it.
 
+use super::bumps::{Bump, Bumps, FADE};
 use super::land::Land;
 use super::line::{Frame, Line, SIGNS, side_of};
 use super::range::{Range, Touching};
 use super::ribs::Ribs;
-use math::{Vec3, vec3};
+use math::{Vec3, clamp, vec3};
 use tb_types::{Surface, SurfaceKind};
 
 /// Painted concrete. Nobody seems to publish a value for dry kerbs, so this is a guess: a little less than asphalt.
-const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0 };
+const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0, water: 0.0 };
 /// With these values and the car's tyres, `simlab/rig` measures 0.39 g with locked wheels on grass, where cars on dry
 /// grass had 0.36 to 0.38 g (Cenek, Jamieson and McLarin, Frictional characteristics of roadside grass types, 2005).
 /// A car's tyre rolls with 0.04 to 0.08 on medium hard soil (engineeringtoolbox.com, Rolling resistance).
-const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.06 };
+const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.06, water: 0.0 };
 /// The same bench measures 0.24 g rolling and 0.81 g with locked wheels in gravel. Cars in gravel beds had 0.205 to 0.294
 /// and 0.77 to 0.82 g (Ambroz and others, Decelerations of passenger vehicles on gravel arrester beds, Sustainability
 /// 12, 2020).
-const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.6, rolling_resistance: 0.23 };
+const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.6, rolling_resistance: 0.23, water: 0.0 };
 
 /// Where a kerb begins and ends, it rises and falls over this length in m, or half its own.
 pub const KERB_RAMP: f64 = 3.0;
@@ -51,16 +52,18 @@ pub struct Ground {
     pub strips: Vec<Strip>,
     pub kerbs_at: Touching,
     pub strips_at: Touching,
+    /// `None` on a smooth road.
+    pub bumps: Option<Bumps>,
 }
 
 /// The height of the ground, and its slopes along the world's axes.
 #[derive(Clone, Copy, Debug)]
 pub struct Lie {
     pub height: f64,
-    /// Without the ribs of a kerb.
+    /// Without the ribs of a kerb and the bumps.
     pub slope_x: f64,
     pub slope_y: f64,
-    /// What the ribs add to the slopes.
+    /// What the ribs or bumps add to the slopes.
     pub ribs: Option<(f64, f64)>,
 }
 
@@ -100,7 +103,7 @@ pub(super) fn surface(kind: SurfaceKind) -> Surface {
 /// From 0 to 1 and level at both ends, as `math::smooth_step`, with its slope. `x` is held to 0 to 1.
 #[inline]
 fn step(x: f64) -> (f64, f64) {
-    let x = math::clamp(x, 0.0, 1.0);
+    let x = clamp(x, 0.0, 1.0);
     (x * x * (3.0 - 2.0 * x), 6.0 * x * (1.0 - x))
 }
 
@@ -212,6 +215,42 @@ impl Ground {
         }
         let (own_x, own_y) = to_world(own_s, own_n);
         Lie { height, slope_x: own_x + land.x * away, slope_y: own_y + land.y * away, ribs }
+    }
+
+    /// What the bumps add at a place, which is at `x` and `y` on the map. `None` where there are none, as beside the asphalt.
+    #[inline]
+    pub fn bump(&self, at: &Frame, across: f64, x: f64, y: f64) -> Option<Bump> {
+        let bumps = self.bumps.as_ref()?;
+        let side = side_of(across);
+        let piece = &self.line.pieces[at.segment];
+        // The names are as in `lie`.
+        let offset_n = 1.0 / at.level;
+        let offset = across * offset_n;
+        let inside = piece.width[side].value(at.past) - SIGNS[side] * offset;
+        if inside <= 0.0 {
+            return None;
+        }
+        let inside_s = piece.width[side].slope(at.past) + SIGNS[side] * offset * at.level_slope * offset_n;
+        let inside_n = -SIGNS[side] * offset_n;
+        let (fade, fade_slope) = step(inside / FADE);
+        let along = &bumps.strength[at.segment];
+        let (strength, steep) = (along.value(at.past), along.value(at.past) * fade_slope / FADE);
+        let along_s = (along.slope(at.past) * fade + steep * inside_s) / at.pace_at(across).max(0.05);
+        let along_n = steep * inside_n;
+        let whole = bumps.at(x, y);
+        let share = strength * fade;
+        Some(Bump {
+            height: share * whole.height,
+            slope_x: share * whole.slope_x + whole.height * (at.ahead_x * along_s - at.ahead_y * along_n),
+            slope_y: share * whole.slope_y + whole.height * (at.ahead_y * along_s + at.ahead_x * along_n),
+        })
+    }
+
+    /// How strong the bumps are at a place, from 0 to 1.
+    pub fn bumps_at(&self, at: &Frame, across: f64) -> f64 {
+        let Some(bumps) = &self.bumps else { return 0.0 };
+        let inside = self.line.pieces[at.segment].width[side_of(across)].value(at.past) - across.abs() / at.level;
+        clamp(bumps.strength[at.segment].value(at.past), 0.0, 1.0) * step(inside / FADE).0
     }
 
     /// How high the ribs are at a place, and the way across them, which is as long as there are ribs in a metre. `None`

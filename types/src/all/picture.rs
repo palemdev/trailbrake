@@ -36,7 +36,8 @@ pub struct Vertex {
     /// Bits 0 to 7 are the `Material`, which is the same at all corners of a triangle. Bits 8 to 15 say how much of the
     /// sky the surface sees: 255 is all of it. `Finish::vertex` fills these in. Bits 16 to 23 are the sheet of leaves. On
     /// anything else, they are a second `Material` that lies over the first one, the same at all corners of a triangle,
-    /// and bits 24 to 31 say how much of it there is, up to 255. `under` fills these in.
+    /// and bits 24 to 31 say how much of it there is, up to 255. `under` fills these in. On what isn't ground, while those are 0,
+    /// bits 16 to 23 are the `Finish::scan`.
     pub surface: u32,
 }
 
@@ -125,6 +126,9 @@ pub enum Material {
     Water = 18,
     /// Slabs of stone, along the world's axes.
     Paving = 19,
+    /// Dull by day, and shines in the dark: lamps, and the marks on gauges. `place` is how bright it is then, where 0 counts as
+    /// 1, and from 0 to 1 how warm.
+    Lantern = 20,
 }
 
 /// The images that surfaces are made of, in `Backend::set_images`. `tb_backend.h` says what is in them. The numbers are
@@ -136,10 +140,20 @@ pub enum Images {
     Normal = 1,
     /// Leaves, and whatever else is flat and has holes.
     Sheet = 2,
+    /// The light of the lamps beside a track, seen from above.
+    Pools = 3,
+    /// A photographed sky, for `Quality::Photo`.
+    Sky = 4,
+    /// More sheets, from `PLANTS` on, for `Quality::Photo`.
+    Plants = 5,
 }
 
 impl Images {
-    pub const ALL: [Images; 3] = [Images::Colour, Images::Normal, Images::Sheet];
+    pub const ALL: [Images; 6] = [Images::Colour, Images::Normal, Images::Sheet, Images::Pools, Images::Sky, Images::Plants];
+    /// The number of the first sheet of `Plants` in `Vertex::on_sheet`.
+    pub const PLANTS: u32 = 128;
+    /// Those layers of `Plants` that are surfaces and can lie on walls. `tools/photo/surfaces.txt` names them.
+    pub const SCANS: std::ops::Range<u8> = 12..60;
 }
 
 /// How a surface looks.
@@ -149,12 +163,21 @@ pub struct Finish {
     pub colour: [f64; 3],
     /// How much of the sky the surface sees, 0 to 1. The sun doesn't count here.
     pub open: f64,
+    /// The scan that `Quality::Photo` lays over it, one of `Images::SCANS`, or 0 for none. No other quality looks at it.
+    pub scan: u8,
 }
 
 impl Finish {
     /// In the open.
     pub const fn new(material: Material, colour: [f64; 3]) -> Finish {
-        Finish { material, colour, open: 1.0 }
+        Finish { material, colour, open: 1.0, scan: 0 }
+    }
+
+    /// With this scan, for walls, roofs and all else that stands still and isn't ground. It has to be the same at all corners of a
+    /// triangle. Where on the scan a point is, the shader works out from its place in the world and the triangle's normal, so
+    /// `Vertex::place` stays free.
+    pub const fn scanned(self, scan: u8) -> Finish {
+        Finish { scan, ..self }
     }
 
     /// With each part of the colour times `by`.
@@ -181,7 +204,7 @@ impl Finish {
             colour: [self.colour[0] as f32, self.colour[1] as f32, self.colour[2] as f32],
             place: [0.0; 2],
             packed_normal: packed(normal),
-            surface: self.material as u32 | open << 8,
+            surface: self.material as u32 | open << 8 | (self.scan as u32) << 16,
         }
     }
 }
@@ -225,7 +248,8 @@ impl Draw {
     /// It shows what is behind it. Such things are drawn after all others, in their order here, so what is further away has
     /// to come first. Ghosts in a row are one thing, whose insides don't show. A ghost hides what comes after it.
     pub const GHOST: u32 = 16;
-    /// The same, with the look of glass, unless its material is `Net`.
+    /// The same, with the look of glass, unless its material is `Net`, `Plain` for soft shade, `Rubber` for a mark on the
+    /// road or `Glow` for smoke. `tb_backend.h` says what each of them needs.
     pub const GLASS: u32 = 32;
     /// It has the holes of a sheet of `Images::Sheet`, and its colours times its own. `place` goes from 0 at the sheet's top
     /// left corner to 1. Without sheets it is solid.
@@ -303,6 +327,44 @@ pub struct Light {
     /// Half of each underside's length and width in m, and how much of the sky it hides, 0 to 1. The first one that hides
     /// nothing ends the list.
     pub car_sizes: [[f32; 3]; Light::CARS],
+    /// What `Material::Glow` further away than 1500 m is times: hills and forests at the horizon, which are painted for the
+    /// afternoon.
+    pub land: [f32; 3],
+    /// The sun's light on clouds, which have it for longer than the ground. If it is black, there are no clouds.
+    pub clouds: [f32; 3],
+    /// Of the ground: 0 is dry, and 1 as it is in steady rain.
+    pub wetness: f32,
+    /// How much of the hills and forests further away than 1500 m haze hides, 0 to 1.
+    pub veil: f32,
+    /// Water that stands on the road, each an ellipse: how far along the road its middle is and how far to the left, as in
+    /// `Vertex::place` of the road, and half its length and width, all in m.
+    pub puddles: [[f32; 4]; Light::PUDDLES],
+    /// In the middle of each in mm. The first one without any ends the list.
+    pub puddle_depths: [f32; Light::PUDDLES],
+    /// How bright the headlamps of each of `cars` are. 0 is off.
+    pub lamps: [f32; Light::CARS],
+    /// What a level surface gets where `Images::Pools` is white.
+    pub pools: [f32; 3],
+    /// The corner of that image with the least x and y, from the camera, and 1 / its width in m.
+    pub pool_place: [f32; 3],
+    /// Of `Material::Lantern`, 0 to 1.
+    pub shine: f32,
+    /// 0 to 1.
+    pub stars: f32,
+    /// 1 if the camera is in the first of `cars`, into which no other car's lamps shine.
+    pub inside: f32,
+    /// 1: with `Quality::Photo`, the sky and its light are those of `Images::Sky`, and all other light is made for them.
+    pub photo: f32,
+    /// The camera's place in the world in m, by which scans lie on walls.
+    pub place: [f32; 3],
+    /// 1 if `Images::SCANS` are surfaces. At 0, sheets with holes may be there, and none is on a wall.
+    pub scans: f32,
+    /// How many m of the road each of the first eight sheets of `Images::Plants` shows, one after another. 0 if they aren't there.
+    pub wear: f32,
+    /// While it rains: the time in s, above 0, by which drops fall on the road and on the glass of the first of `cars`, its
+    /// speed in m/s, the x of its windscreen's foot, in its axes in `cars`, and 1 if it has a wiper. Without rain, all 0 but the
+    /// time, which is below 0 then: only the sea's waves of the quality Photo go by it.
+    pub rain: [f32; 4],
 }
 
 impl Light {
@@ -314,6 +376,8 @@ impl Light {
     pub const CABIN: usize = 3;
     /// How many cars can have a dark place below them.
     pub const CARS: usize = 4;
+    /// How many pools of water can show.
+    pub const PUDDLES: usize = 8;
 
     /// For a picture without a world.
     pub const NONE: Light = Light {
@@ -332,6 +396,23 @@ impl Light {
         maps: [[0.0; 16]; Light::MAPS],
         cars: [[0.0; 16]; Light::CARS],
         car_sizes: [[0.0; 3]; Light::CARS],
+        land: [1.0; 3],
+        clouds: [0.0; 3],
+        wetness: 0.0,
+        veil: 0.0,
+        puddles: [[0.0; 4]; Light::PUDDLES],
+        puddle_depths: [0.0; Light::PUDDLES],
+        lamps: [0.0; Light::CARS],
+        pools: [0.0; 3],
+        pool_place: [0.0; 3],
+        shine: 0.0,
+        stars: 0.0,
+        inside: 0.0,
+        photo: 0.0,
+        place: [0.0; 3],
+        scans: 0.0,
+        wear: 0.0,
+        rain: [0.0; 4],
     };
 }
 
@@ -496,10 +577,12 @@ pub enum Quality {
     Low = 1,
     Medium = 2,
     High = 3,
+    /// Light in its whole range, and the plants and the sky of photographs where a track has them.
+    Photo = 4,
 }
 
 impl Quality {
-    pub const ALL: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
+    pub const ALL: [Quality; 4] = [Quality::Low, Quality::Medium, Quality::High, Quality::Photo];
 
     /// As the options of the command line have it.
     pub fn name(self) -> &'static str {
@@ -507,6 +590,7 @@ impl Quality {
             Quality::Low => "low",
             Quality::Medium => "medium",
             Quality::High => "high",
+            Quality::Photo => "photo",
         }
     }
 }

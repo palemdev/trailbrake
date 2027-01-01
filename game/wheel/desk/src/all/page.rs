@@ -51,7 +51,7 @@ const DONE: Id = 17;
 const BUTTONS: Id = 100;
 const MENU_BUTTONS: Id = 200;
 
-const EXPERIMENTAL: &str = "Experimental: nobody has tried this with a real wheel yet.";
+const TESTED: &str = "We tested the game with direct drive. Tell us how your wheel feels.";
 
 fn half_turn(place: usize) -> f64 {
     (0.5 * TURNS[place.min(TURNS.len() - 1)] as f64).to_radians()
@@ -136,6 +136,8 @@ pub(super) fn page(desk: &Desk) -> Page {
         darkness: 0.5,
         is_sudden: false,
         back: Some(String::from(if matches!(desk.stage, Stage::Overview) { "Back" } else { "Stop the setup" })),
+        card: Vec::new(),
+        has_sign: false,
     }
 }
 
@@ -195,9 +197,9 @@ fn overview(desk: &Desk) -> (String, Vec<Item>) {
     let mut items = Vec::new();
     let Some((fitting, _)) = &desk.fitted else {
         let text = if desk.is_missing() {
-            format!("{EXPERIMENTAL} Yours is set up, but not all of it is plugged in.")
+            format!("{TESTED} Yours is set up, but not all of it is plugged in.")
         } else {
-            String::from(EXPERIMENTAL)
+            String::from(TESTED)
         };
         items.push(set_up(desk));
         if desk.is_missing() {
@@ -261,7 +263,7 @@ fn overview(desk: &Desk) -> (String, Vec<Item>) {
     );
     items.push(set_up(desk));
     items.push(Item::button(FORGET, "Forget the wheel").with_help("The game then does nothing with it."));
-    (String::from(EXPERIMENTAL), items)
+    (String::from(TESTED), items)
 }
 
 fn set_up(desk: &Desk) -> Item {

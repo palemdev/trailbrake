@@ -3,7 +3,7 @@
 use pages::player::Player;
 use super::{plain, side, Screen, Step};
 use crate::game::Game;
-use crate::recording::ago;
+use recording::ago;
 use hud::{clock, short};
 use laps::{Line, List};
 use menu::{Answer, Id, Item, Kind, Page, Place};
@@ -49,7 +49,7 @@ pub(super) fn page(game: &Game) -> Page {
             cells.push(ago(line.time));
             let picked = if line.is_ghost { "  ghost" } else { "" };
             let label = format!("{}{picked}", clock(line.ticks));
-            items.push(Item::new(FIRST + at as Id, &label, Kind::Row(cells)).with_help(&driven_with(line)));
+            items.push(Item::new(FIRST + at as Id, &label, Kind::Row(cells)).with_help(&driven_with(line)).own(line.is_ghost));
         }
     }
     if let Some(ideal) = list.ideal {
@@ -187,7 +187,7 @@ pub(super) fn question(name: &str, game: &Game) -> Page {
         Some(line) => format!("Delete the lap of {}?", clock(line.ticks)),
         None => String::from("Delete the lap?"),
     };
-    let items = vec![Item::button(KEEP, "Keep it"), Item::button(DELETE, "Delete")];
+    let items = vec![Item::button(KEEP, "Keep it").large(), Item::button(DELETE, "Delete")];
     Page {
         text: String::from("It can't be brought back."),
         place: Place::Centre,

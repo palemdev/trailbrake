@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "starting",
+    # For the constants of other packages that call functions.
+    const_eval = True,
+    deps = [
+        "//game/content",
+        "//game/input",
+        "//game/session",
+        "//game/settings",
+        "//sim/math",
+        "//sim/track",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

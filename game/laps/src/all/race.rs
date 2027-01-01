@@ -4,12 +4,12 @@ use math::{clamp, wrap_turn, Vec3};
 use session::{Jump, Lapped, Note, PracticeNow, Reading};
 use std::sync::Arc;
 use store::Store;
-use tb_types::{Lap, LapTimes, Snapshot, DT};
+use tb_types::{Lap, LapTimes, Snapshot, Weather, DT};
 use timing::Pace;
 use trace::{Recorder, View};
 
 use lap_head::{Car, Head, Rules};
-use super::piece::{Compared, Piece};
+use super::piece::{Compared, Piece, Stretch};
 use super::table::{Goal, Kept, Rival, Table};
 
 /// The drive so far is kept for its last hour, in ticks.
@@ -92,6 +92,8 @@ pub struct Road {
     pub number: u64,
     /// Of the centreline once round, in m.
     pub length: f64,
+    /// The same for all of the game's laps, since a drive never changes it.
+    pub weather: Weather,
 }
 
 /// For a lap that ends now.
@@ -107,7 +109,7 @@ pub struct Now {
 pub struct Laps {
     /// `None` on a road without laps.
     pub(super) road: Option<Road>,
-    /// `sim::PHYSICS`, and the program's name for the files.
+    /// `sim::physics` of the weather, and the program's name for the files.
     pub(super) physics: u64,
     program: String,
     /// The car that the latest note is of.
@@ -172,7 +174,7 @@ impl Laps {
 
     /// `None` on a road without laps.
     pub(super) fn rules(&self) -> Option<Rules> {
-        self.road.as_ref().map(|road| Rules { physics: self.physics, car: self.car.number, track: road.number })
+        self.road.as_ref().map(|road| Rules { weather: road.weather, physics: self.physics, car: self.car.number, track: road.number })
     }
 
     pub(super) fn table(&self) -> Option<&Table> {
@@ -225,7 +227,7 @@ impl Laps {
                 }
                 Note::Piece { sample, is_break } => self.piece.see(sample, *is_break),
                 Note::Practice(note) => self.piece.hear(note, self.road.as_ref().map_or(0.0, |road| road.length)),
-                Note::Hit(_) => {}
+                Note::Begun | Note::Hit(_) => {}
             }
         }
     }
@@ -262,6 +264,15 @@ impl Laps {
         }
     }
 
+    /// The time in ticks of what the present lap goes against: the ghost's, or else the best one. Until a lap begins it is
+    /// that of the next one, which changes when the files have been read. `epoch` is that of the latest reading.
+    pub fn time_to_beat(&self, epoch: u64) -> Option<u64> {
+        match &self.present {
+            Some(present) if present.epoch == epoch && present.began.is_some() => present.goal.time(),
+            _ => self.goal().time(),
+        }
+    }
+
     /// Once per frame, for the files. Whatever comes from them counts from the next lap on.
     pub fn pass(&mut self, store: &Store) {
         let (rules, length) = (self.rules(), self.road.as_ref().map_or(0.0, |road| road.length));
@@ -285,14 +296,28 @@ impl Laps {
     /// The attempts that ended since the last call: the number of the exercise, see `session::Beginning`, that of the attempt,
     /// and its path as a file. 0 is the drive that the exercise was made of. Those of exercises that nobody wants are dropped.
     pub fn take_attempts(&mut self, is_wanted: impl Fn(u32) -> bool) -> Vec<(u32, u32, Vec<u8>)> {
+        // The drives of one exercise have one weather, but a lap that one is compared with may have another.
+        let head = self.road.as_ref().map_or(String::new(), |road| format!("[attempt]\nweather = {}\n", road.weather.name()));
         let ended = self.piece.take_ended().into_iter().filter(|(lesson, _, _)| is_wanted(*lesson));
-        ended.filter_map(|(lesson, number, path)| Some((lesson, number, trace::file::write("", &path)?))).collect()
+        ended.filter_map(|(lesson, number, path)| Some((lesson, number, trace::file::write(&head, &path)?))).collect()
+    }
+
+    /// Of the exercise: how the attempt of this number, if it is the last one, and the first drive from its start got from each
+    /// of these places to the next. They are in m after the start, and rise.
+    pub fn stretches(&self, number: u32, borders: &[f64]) -> Option<(Vec<Stretch>, Vec<Stretch>)> {
+        self.piece.stretches(number, borders)
     }
 
     /// What goes with this reading.
     pub fn follow(&mut self, reading: &Reading) -> Shown {
+        self.follow_ahead(reading, 0.0)
+    }
+
+    /// The same, but in an exercise the ghost sets off so many ticks before the driver and loses that until the end, so that it
+    /// can be seen.
+    pub fn follow_ahead(&mut self, reading: &Reading, head_start: f64) -> Shown {
         if let PracticeNow::On(now) = &reading.practice {
-            let Compared { gap, against, ghost } = self.piece.follow(now, reading.share);
+            let Compared { gap, against, ghost } = self.piece.follow(now, reading.share, head_start);
             let against = against.map(|(number, ticks)| (Rival::Attempt(number), ticks));
             return Shown { gap, against, ghost, ..Shown::NOTHING };
         }

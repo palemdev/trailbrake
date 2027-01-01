@@ -181,6 +181,13 @@ def file_text(circuit):
             for kind, width in layers:
                 add(f"{number(a, 1)}, {number(b, 1)}, {side}, {kind}, {number(width, 1)}  # {corner.name}")
     add("")
+    add("[bumps]")
+    add("# Of the asphalt, which the wheels feel: 0 is as smooth as glass, and 1 a very good public road.")
+    add(f"pattern = {layout.PATTERN}")
+    add("columns = distance, strength")
+    for s, strength in circuit.bumps:
+        add(f"{number(s, 1)}, {number(strength, 2)}  # {nearest_corner(circuit, s).name}")
+    add("")
     add("[walls]")
     add(f"# The rows of a side follow each other without a gap, and one goes over smoothly into the next. Where a wall comes")
     if layout.NOSES:
@@ -204,6 +211,13 @@ def file_text(circuit):
     for row in circuit.trees:
         for part in circuit.split(row):
             add(", ".join(number(v, 3 if i == 5 else 1) for i, v in enumerate(part)))
+    add("")
+    add("[water]")
+    add("# Pools, which are there only when it is wet: each one's middle, in m along the lap and to the left of the centreline, its")
+    add("# length and width in m, and its depth in mm when it rains.")
+    add("columns = at, offset, length, width, depth")
+    for row in circuit.pools:
+        add(", ".join(number(v, 1) for v in row))
     return "\n".join(out) + "\n", points
 
 

@@ -2,11 +2,11 @@
    <nav><a href="#scratch">The game</a><a href="#practice">AI coach</a><a href="#broadcast">Broadcasting</a><a href="news.html">News</a><a href="#join">Discord</a></nav></div></div>
 <main id="content">
  <div class="hero">
-  <div class="pic"><video id="film" poster="hero.jpg" muted loop playsinline preload="metadata" aria-label="Twelve GT3 cars race on the three tracks"><source src="hero-large.mp4" media="(min-width:1400px),(min-width:900px) and (min-resolution:1.5dppx)" type="video/mp4"><source src="hero.mp4" type="video/mp4"></video><button id="stop" type="button" hidden>Play film</button></div>
+  <div class="pic"><video id="film" poster="hero.jpg" muted loop playsinline preload="metadata" aria-label="GT3 cars race through a forest and over hills that look almost like a photo, and one drives through a harbour town, in the sun and in the rain"><source src="hero-large.mp4" media="(min-width:1400px),(min-width:900px) and (min-resolution:1.5dppx)" type="video/mp4"><source src="hero.mp4" type="video/mp4"></video><button id="stop" type="button" hidden>Play film</button></div>
   <div class="wrap in">
    <h1>A high-quality racing sim. <span>Free and open source.</span></h1>
-   <div class="low"><p>An early version, for Windows and Linux.</p>
-   <div class="go"><a class="btn" href="{download}">Download</a><a class="btn two" href="{discord}"><i class="logo" aria-hidden="true">&#xf392;</i>Join the Discord</a></div></div>
+   <div class="low">
+   <div class="go"><a class="btn" href="download.html">Download</a><a class="btn two" href="{discord}"><i class="logo" aria-hidden="true">&#xf392;</i>Join the Discord</a></div><p class="systems"><a href="download.html?windows"><i class="logo" aria-hidden="true">&#xf17a;</i>Windows</a><a href="download.html?mac"><i class="logo" aria-hidden="true">&#xf179;</i>Mac</a><a href="download.html?linux"><i class="logo" aria-hidden="true">&#xf17c;</i>Linux</a></p></div>
    <!--demo--><a class="try" href="drive.html"><span class="shot"><img src="wheel.jpg" alt="The view over the wheel of the orange roadster, in the stadium of the Falkenbruchring"><i class="disc" aria-hidden="true"></i></span><span class="say"><b>Drive a lap right here</b>In your browser, without a download</span></a><!--/demo-->
   </div>
  </div>
@@ -17,14 +17,14 @@
   <ul class="own">
    <li><b>Its own engine</b><span>Written from the first line for this game, down to the graphics card. No Unity, no Unreal.</span></li>
    <li><b>Its own physics</b><span>Springs, wings, gearbox and tyres that heat up, each car a thousand times a second.</span></li>
-   <li><b>Its own world</b><span>Cars, tracks, houses, sounds, sponsors, even the letters on the display. Only photos of surfaces, bark and leaves are free ones by others.</span></li>
-   <li><b>Fast</b><span>An RTX 3080 needs 1 to 3.5 ms for a picture of 2560 by 1440 at medium quality.</span></li>
+   <li><b>Its own world</b><span>Cars, tracks, houses, sounds, sponsors, even the letters on the display. Only scans and photos of surfaces, plants, the sky and some things beside the track, such as rocks and tyres, and the basic bodies of some spectators, are free ones by others.</span></li>
+   <li><b>Fast</b><span>An RTX 3080 needs 1 to 3 ms for a picture of 2560 by 1440 at medium quality.</span></li>
   </ul>
  </div></section>
 
  <section class="ai" id="practice"><div class="wrap">
   <h2>One corner, twenty times.</h2>
-  <p class="lead"><b>Your AI agent is the coach.</b> It reads your laps, finds where you lose time, and sets up the exercise. The car brings you back to the corner at speed, again and again.</p>
+  <p class="lead"><b>Your AI agent is the coach.</b> It reads your laps, finds where you lose time, and sets up the exercise. It can show you charts of your laps, right in the game. Press a button, and the car brings you back to the corner at speed, as often as you like.</p>
   <div class="coach">
    <a class="film" href="f-practice.mp4"><img src="f-practice.jpg" alt="GT3 car after a corner, with a list of six attempts, from 10.9 down to 8.0 seconds"><span class="play">Watch how it works, 1 min</span></a>
    <div class="chat" role="group" aria-label="An example of a talk with an AI agent">
@@ -54,9 +54,13 @@
   <div class="features">
    <div id="stage"><video src="f-vr.mp4" poster="f-vr.jpg" muted loop playsinline controls preload="none" aria-label="VR"></video></div>
    <ul>
-   <li><a href="f-vr.mp4"><b>VR</b><span>Sit in the cockpit at real size, and look around by turning your head. An experiment.</span></a></li>
-   <li><a href="f-triple.mp4"><b>Triple screens</b><span>Three monitors, each at its true angle. An experiment: nobody has tried it on three real ones yet.</span></a></li>
-   <li><a href="f-race.mp4"><b>Race up to eleven others</b><span>Against the computer. With friends on a server too, as an experiment.</span></a></li>
+   <li><a href="f-vr.mp4"><b>VR</b><span>Sit in the cockpit at real size, and look around by turning your head. In beta.</span></a></li>
+   <li><a href="f-triple.mp4"><b>Triple screens</b><span>Three monitors, each at its true angle.</span></a></li>
+   <li><a href="f-race.mp4"><b>Race up to eleven others</b><span>The computer's drivers dive for the inside and close the door. Also as a race weekend with practice and qualifying. With friends on a server too, as an experiment.</span></a></li>
+   <li><a href="f-photo.mp4"><b>Almost like a photo</b><span>All three tracks in the quality "Photo", made from scans of real plants and surfaces. It needs a strong graphics card, and looks best on a dry afternoon. Not in VR.</span></a></li>
+   <li><a href="f-hours.mp4"><b>From morning to night</b><span>Choose the time of day. After dark, headlamps and street lamps light the way. On a server it is always afternoon.</span></a></li>
+   <li><a href="f-line.mp4"><b>Racing line</b><span>Drawn on the road, if you want it. Orange means brake now. It goes by your own best lap, and moves with you as you get quicker.</span></a></li>
+   <li><a href="f-wet.mp4"><b>Rain</b><span>Damp or rain, when you drive alone. The road is slippery, most of all in its pools. Drops fall, your car throws up spray, and the closed cars have a wiper.</span></a></li>
    <li><a href="f-radar.mp4"><b>Radar and mirror</b><span>See who is beside you before you turn in.</span></a></li>
    <li><a href="f-ghost.mp4"><b>Your ghost</b><span>Your best lap drives ahead of you, and the display says how far.</span></a></li>
    <li><a href="f-setup.mp4"><b>Car setup</b><span>Springs, bars, differential, brakes and gears. Or say what the car does, and get advice.</span></a></li>
@@ -67,10 +71,11 @@
 
  <section id="tracks"><div class="wrap">
   <h2>Tracks and cars.</h2>
+  <p class="lead">You can also add tracks that other players make.</p>
   <div class="cars tracks">
    <figure><div class="shot"><img src="falkenbruch.jpg" alt="Twelve GT3 cars in the stadium bend of the Falkenbruchring, before full stands">{map:falkenbruch}<!--demo--><a class="now" href="drive.html"><span class="play">Drive it now</span></a><!--/demo--></div><figcaption><h3>Falkenbruchring</h3><p>Fast, through a forest and a stadium.</p><p class="facts">4.4 km, 15 corners</p></figcaption></figure>
    <figure><div class="shot"><img src="rabenkamm.jpg" alt="Twelve GT3 cars climb between vineyards on the Rabenkamm, with a chapel in the valley">{map:rabenkamm}</div><figcaption><h3>Rabenkamm</h3><p>Up to a ridge and down again. Some bends show themselves late.</p><p class="facts">4.8 km, 14 corners, 65 m of height</p></figcaption></figure>
-   <figure><div class="shot"><img src="moewenkai.jpg" alt="Twelve GT3 cars between the coloured town houses on the Möwenkai">{map:moewenkai}</div><figcaption><h3>Möwenkai</h3><p>Through a harbour town, between walls all the way.</p><p class="facts">3.5 km, 14 corners</p></figcaption></figure>
+   <figure><div class="shot"><img src="moewenkai.jpg" alt="A GT3 below the castle and the town wall on the Möwenkai">{map:moewenkai}</div><figcaption><h3>Möwenkai</h3><p>Through a harbour town, past a castle, a port and a promenade, between walls all the way.</p><p class="facts">3.5 km, 14 corners</p></figcaption></figure>
   </div>
   <div class="cars more-cars">
    <figure><img src="roadster.jpg" alt="Orange open roadster, with a green one behind it"><figcaption><h3>Roadster</h3><p>Open to the sky, with no wing to help you.</p></figcaption></figure>
@@ -87,10 +92,10 @@
  <section id="runs"><div class="wrap split">
   <div><h2>What you need.</h2>
    <dl class="rows">
-    <div><dt>System</dt><dd>Windows 10 or 11, or a Linux from about 2022 or later with a processor that has AVX2</dd></div>
-    <div><dt>Graphics card</dt><dd>One with Vulkan 1.3</dd></div>
-    <div><dt>To drive with</dt><dd>A gamepad, or keyboard and mouse. Steering wheels are an experiment that nobody has tried with a real one yet. <a href="{source}/blob/main/docs/WHEEL-TEST.md">Read this before you connect yours.</a></dd></div>
-    <div><dt>VR</dt><dd>Not needed. It is an experiment, tried so far with a Quest 3 on Linux. Other headsets for PCs with OpenXR may work too. You also need a gamepad, wheel or keyboard.</dd></div>
+    <div><dt>System</dt><dd>Windows 10 or 11, a Mac with Apple's own processor (M1 or later) and macOS 12 or later, or a Linux from about 2022 or later with a processor that has AVX2</dd></div>
+    <div><dt>Graphics card</dt><dd>One with Vulkan 1.3. On a Mac, its own will do.</dd></div>
+    <div><dt>To drive with</dt><dd>A gamepad, or keyboard and mouse. Steering wheels work too, and were tested with direct drive. A strong one can hurt your hands, so <a href="{source}/blob/main/docs/WHEEL-TEST.md">read this before you connect it</a>. Then tell us <a href="{discord}">on Discord</a> how it feels.</dd></div>
+    <div><dt>VR</dt><dd>Not needed. It is in beta, and was tested on Windows and Linux. Any headset for PCs with OpenXR may work, so tell us <a href="{discord}">on Discord</a> how it goes with yours. You also need a gamepad, wheel or keyboard. There is no VR on a Mac.</dd></div>
    </dl></div>
   <div><h2>New versions come often.</h2>
    <ul class="news">
@@ -100,8 +105,8 @@
 
  <div class="join" id="join"><div class="wrap">
   <h2>Come and drive.</h2>
-  <p class="more">It's an early version, so tell us on Discord what you like and what you don't.</p>
-  <div class="go"><a class="btn" href="{download}">Download</a><a class="btn two" href="{discord}"><i class="logo" aria-hidden="true">&#xf392;</i>Join the Discord</a></div>
+  <p class="more">It's in beta, so tell us on Discord what you like and what you don't.</p>
+  <div class="go"><a class="btn" href="download.html">Download</a><a class="btn two" href="{discord}"><i class="logo" aria-hidden="true">&#xf392;</i>Join the Discord</a></div><p class="systems"><a href="download.html?windows"><i class="logo" aria-hidden="true">&#xf17a;</i>Windows</a><a href="download.html?mac"><i class="logo" aria-hidden="true">&#xf179;</i>Mac</a><a href="download.html?linux"><i class="logo" aria-hidden="true">&#xf17c;</i>Linux</a></p>
   <div class="follow"><a href="{youtube}"><i class="logo" aria-hidden="true">&#xf167;</i>YouTube</a><a href="{x}"><i class="logo" aria-hidden="true">&#xe61b;</i>X</a><a href="{tiktok}"><i class="logo" aria-hidden="true">&#xe07b;</i>TikTok</a><a href="{instagram}"><i class="logo" aria-hidden="true">&#xf16d;</i>Instagram</a><a href="{bluesky}"><i class="logo" aria-hidden="true">&#xe671;</i>Bluesky</a><a href="{source}"><i class="logo" aria-hidden="true">&#xf09b;</i>GitHub</a></div>
  </div></div>
 

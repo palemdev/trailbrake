@@ -68,7 +68,7 @@ fn the_winner_goes_before_the_results(says_so: bool) {
     }
     net.run_until(100 * SECOND, |net| net.host.phase() == Phase::Results);
     let has_won = |note: &Note| match note {
-        Note::Result { position: 1, name, laps: 1, ticks: Some(_) } => name == "Anna",
+        Note::Result { position: 1, name, laps: 1, ticks: Some(_), .. } => name == "Anna",
         _ => false,
     };
     assert!(net.has_note(has_won), "{says_so}");

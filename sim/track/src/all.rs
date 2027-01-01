@@ -3,10 +3,12 @@
 //! The ground is one smooth function of the place on the map. `line` has the centreline and all that changes along it
 //! as cubic splines over even steps of 2 m, `land` has the country around as a spline over a grid, and `surface` puts
 //! the two and the kerbs together: beside the asphalt, the road's own shape goes over into the land's. Every part of
-//! that has a continuous slope, and so has the sum. `game/scenery` draws the same function, out of `parts`.
+//! that has a continuous slope, and so has the sum. `game/scenery` draws the same function, out of `parts`. Only `bumps`,
+//! a few mm in the asphalt, are for the wheels alone.
 //!
 //! Offsets count along the surface: 1 m to the left on a banked road is less than 1 m on the map.
 
+mod bumps;
 mod land;
 mod line;
 mod locate;
@@ -18,13 +20,15 @@ mod surface;
 #[cfg(test)]
 mod tests;
 mod walls;
+mod water;
 
 use math::{Vec3, vec3};
 use parts::{Forest, Parts, Stand};
 use surface::Ground as Lay;
 use tb_text::TextError;
-use tb_types::{Barrier, Ground, Road, Segment, SurfaceKind, TrackInfo, TrackPoint, Under};
+use tb_types::{Barrier, Ground, Road, Segment, Surface, SurfaceKind, TrackInfo, TrackPoint, Under, Weather};
 use walls::Walls;
+use water::Wetness;
 
 /// A valid track, with what the lookups need.
 #[derive(Clone, Debug)]
@@ -33,6 +37,7 @@ pub struct Track {
     pole: usize,
     lay: Lay,
     walls: Walls,
+    wetness: Wetness,
     stands: Vec<Stand>,
     forests: Vec<Forest>,
 }
@@ -52,7 +57,7 @@ pub struct Centre {
     pub width_right: f64,
 }
 
-/// Takes any text without panicking.
+/// The track in the dry. Takes any text without panicking.
 pub fn parse_track(text: &str) -> Result<Track, TextError> {
     read::read_track(text)
 }
@@ -60,6 +65,12 @@ pub fn parse_track(text: &str) -> Result<Track, TextError> {
 impl Track {
     pub fn info(&self) -> &TrackInfo {
         &self.info
+    }
+
+    /// The same track in this weather.
+    pub fn in_weather(mut self, weather: Weather) -> Track {
+        self.wetness.weather = weather;
+        self
     }
 
     /// The side on which the first car of a race stands: 0 left, 1 right. The others stand on the two by turns.
@@ -124,19 +135,29 @@ impl Track {
     }
 
     fn ground_of(&self, x: f64, y: f64, at: &line::Frame, across: f64) -> Ground {
-        let lie = self.lay.lie(at, across);
+        let mut lie = self.lay.lie(at, across);
+        if let Some(bump) = self.lay.bump(at, across, x, y) {
+            lie.height += bump.height;
+            lie.ribs = Some((bump.slope_x, bump.slope_y));
+        }
         let base = lie.base();
         Ground {
             point: vec3(x, y, lie.height),
             normal: if lie.ribs.is_some() { lie.normal() } else { base },
             base,
-            surface: surface::surface(self.lay.kind(at, across)),
+            surface: self.surface_of(at, across),
         }
+    }
+
+    fn surface_of(&self, at: &line::Frame, across: f64) -> Surface {
+        let (line, dry) = (&self.lay.line, surface::surface(self.lay.kind(at, across)));
+        let distance = at.segment as f64 * line.step + at.past;
+        self.wetness.on(dry, at.segment, distance, across / at.level, line.length)
     }
 
     /// What it is made of, for the picture.
     pub fn parts(&self) -> Parts<'_> {
-        Parts { pole: self.pole, lay: &self.lay, walls: &self.walls, stands: &self.stands, forests: &self.forests }
+        Parts { pole: self.pole, lay: &self.lay, walls: &self.walls, wetness: &self.wetness, stands: &self.stands, forests: &self.forests }
     }
 }
 
@@ -157,11 +178,16 @@ impl Road for Track {
     fn under(&self, point: Vec3, near: &mut Segment) -> Under {
         if !point.is_finite() {
             *near = Segment::UNKNOWN;
-            return Under { surface: surface::surface(SurfaceKind::Grass), rib_height: 0.0, ribs: math::ZERO };
+            return Under { surface: surface::surface(SurfaceKind::Grass), rib_height: 0.0, ribs: math::ZERO, bumps: 0.0 };
         }
         let found = self.locate(line::held(point.x), line::held(point.y), near);
         let (rib_height, ribs) = self.lay.ribs(&found.at, found.across).unwrap_or((0.0, math::ZERO));
-        Under { surface: surface::surface(self.lay.kind(&found.at, found.across)), rib_height, ribs }
+        let bumps = self.lay.bumps_at(&found.at, found.across);
+        Under { surface: self.surface_of(&found.at, found.across), rib_height, ribs, bumps }
+    }
+
+    fn weather(&self) -> Weather {
+        self.wetness.weather
     }
 
     /// Walls stand upright and have no upper end, so that nothing flies over them. They are blocks 1 m thick. The

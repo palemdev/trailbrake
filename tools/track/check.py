@@ -84,6 +84,7 @@ def layout_errors(circuit):
             wall, edge = circuit.wall_at(s, side), circuit.edge(s, side)
             expect(wall <= ROOM_FOR_WALLS * room[side], f"the wall at {s:.0f} m, side {side}, is {wall} m out, but another stretch is as near from {room[side]:.1f} m on")
             expect(edge + 0.5 <= INSIDE * room[side], f"the track at {s:.0f} m, side {side}, has only {room[side]:.1f} m of room")
+    _check_bumps(circuit, expect)
     _check_ranges(circuit, expect)
     _check_overlap(circuit, expect)
     _check_ground(circuit, expect)
@@ -104,6 +105,17 @@ def _first_of_each(errors):
     return result
 
 
+def _check_bumps(circuit, expect):
+    """What `sim/track` wants of them too, but told with the corner's name."""
+    rows = circuit.bumps
+    for (s, strength), (then, other) in zip(rows, rows[1:] + rows[:1]):
+        name = nearest_corner(circuit, s).name
+        expect(0 <= strength <= 1, f"the bumps at {s:.0f} m, near {name}, have a strength of {strength}")
+        gap = then - s if (then, other) != rows[0] else then + circuit.length - s
+        expect(gap > 0, f"the places of the bumps aren't in order at {s:.0f} m, near {name}")
+        expect(abs(other - strength) * parts.BUMPS_CHANGE <= gap, f"the bumps change too fast after {s:.0f} m, near {name}")
+
+
 def _check_ranges(circuit, expect):
     line = circuit.line
     sectors = circuit.sectors
@@ -115,6 +127,10 @@ def _check_ranges(circuit, expect):
         expect(0.8 <= width <= 1.5 and 0.025 <= height <= 0.050, f"the kerb {what} is {width} m by {height} m")
         # ABS stops later than locked wheels do on ribs of 10 mm: docs/M2-KERBS.md.
         expect((ribs, pitch) in (parts.RIBS, parts.SMOOTH) and ribs < 0.010, f"the kerb {what} has ribs of {ribs} m")
+    for s, offset, length, width, depth in circuit.pools:
+        half = circuit.profile.at(s)[0] / 2
+        expect(abs(offset) + width / 2 <= half, f"the pool at {s:.0f} m reaches {abs(offset) + width / 2:.1f} m out, and the asphalt {half:.1f}")
+        expect(4 <= length <= 40 and 1 <= depth <= 4, f"the pool at {s:.0f} m is {length} m long and {depth} mm deep")
     for rows, what in ((circuit.stands, "stand"), (circuit.trees, "forest")):
         for start, end, side, offset, depth, _ in rows:
             for i in range(0, int((end - start) % circuit.length), 5):

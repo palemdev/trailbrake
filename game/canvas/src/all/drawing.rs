@@ -93,8 +93,18 @@ impl<'a> Canvas<'a> {
         Canvas { sheet, letters, width, height, quads: Vec::with_capacity(512) }
     }
 
+    /// An empty one with the same letters, for a window of another size.
+    pub fn of_size(&self, width: f64, height: f64) -> Canvas<'a> {
+        Canvas::new(self.sheet, self.letters, width, height)
+    }
+
     pub fn into_quads(self) -> Vec<Quad> {
         self.quads
+    }
+
+    /// How many rectangles there are so far.
+    pub fn count(&self) -> usize {
+        self.quads.len()
     }
 
     pub fn window(&self) -> Area {
@@ -226,6 +236,24 @@ impl<'a> Canvas<'a> {
         self.mirrored(area(x - 0.5 * w, y - 0.5 * h, w, h), cell, quarters < 0.0, false, colour);
     }
 
+    /// The game's sign, `width` pixels wide, on the baseline `y`.
+    pub fn sign(&mut self, x: f64, y: f64, width: f64, first: Colour, second: Colour) {
+        let sheet: &'a Sheet = self.sheet;
+        let mut found = None;
+        for sign in &sheet.signs {
+            if found.is_none() || sign.parts[0].width as f64 + NEARLY >= width {
+                found = Some(sign);
+            }
+        }
+        let Some(sign) = found else { return };
+        for (cell, colour) in sign.parts.into_iter().zip([first, second]) {
+            // One of about this size stays as it is, and so sharp.
+            let drawn = if (width - cell.width as f64).abs() < 1.0 { cell.width as f64 } else { width };
+            let high = drawn * cell.height as f64 / cell.width as f64;
+            self.picture(area(x, y - high.round(), drawn, high), cell, colour);
+        }
+    }
+
     /// The smallest that is at least as large or nearly so, or the largest.
     fn radar_for(&self, radius: f64) -> Option<&'a Radar> {
         let sheet: &'a Sheet = self.sheet;
@@ -266,12 +294,13 @@ impl<'a> Canvas<'a> {
         self.fill(area(x + r, y + h - r, w - 2.0 * r, r), colour);
     }
 
-    /// The largest letters that aren't higher than `capital` and have every character of `text`.
+    /// The largest letters that aren't higher than `capital` and have every character of `text`, or of any text if it is
+    /// empty.
     fn style(&self, text: &str, capital: f64) -> Option<Style<'a>> {
         let sheet: &'a Sheet = self.sheet;
         let mut found: Option<Style<'a>> = None;
         for size in &sheet.sizes {
-            if !size.is_full && !has_all(size, text) {
+            if !size.is_full && (text.is_empty() || !has_all(size, text)) {
                 continue;
             }
             let height = size.measures.capital;

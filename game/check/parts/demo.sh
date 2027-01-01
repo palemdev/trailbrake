@@ -1,8 +1,8 @@
 # The demo of the website, on this PC: it begins at once, drives without a thread, and has no way out but its page's
 
 # F10, F5, F11 and P do nothing. Then a pause, with the settings in it.
-taps 300:key:26 2500:key:67 2600:key:62 2700:key:68 2800:key:19 4500:key:41 > "$out/demo.hands"
-echo "5500 quit 0 0" >> "$out/demo.hands"
+taps 300:key:26 2500:key:67 2600:key:62 2700:key:68 2800:key:19 5200:key:41 > "$out/demo.hands"
+echo "6200 quit 0 0" >> "$out/demo.hands"
 handed demo --demo
 finish demo 3500
 grep -qx 'recording: none' "$out/demo" || fail "the demo left a recording"

@@ -81,6 +81,13 @@ esac
 [[ $approved =~ ^([0-9a-f]{7,40})(-[0-9a-f]{8})?$ ]] && [[ $(git rev-parse HEAD) = "${BASH_REMATCH[1]}"* ]] ||
     stop "the approved commit isn't the one that is checked out"
 [ -z "$(git status --porcelain)" ] || stop "there are uncommitted changes"
+# The buttons lead to files on GitHub, and a site whose downloads are missing is worse than the one before.
+if [ -n "$publication" ]; then
+    files=$(python3 -Ic 'import json; print(json.load(open("website/site.json"))["links"]["files"])')
+    for system in windows mac linux; do
+        curl -sfIL -o /dev/null --max-time 20 "$files$system.zip" || stop "there is no download at $files$system.zip. tools/release/github puts it there"
+    done
+fi
 rm -rf "$built"
 tools/website/build --to "$built" "$([ -n "$publication" ] && echo --publication || echo --rehearsal)"
 

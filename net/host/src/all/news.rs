@@ -99,6 +99,9 @@ impl Host {
                 timed: details.laps as u32,
                 fate: player.fate,
                 ruling: player.ruling,
+                penalty: player.penalty,
+                points: player.points,
+                contact: player.contact,
             })
         };
         Board {
@@ -108,7 +111,8 @@ impl Host {
             go_at: if self.phase == Phase::Race { self.go_at() } else { 0 },
             laps: self.settings.race_laps,
             has_contact: self.settings.has_contact,
-            has_rules: self.settings.has_rules,
+            level: self.settings.level,
+            has_qualifying: self.has_qualifying(),
             casters: self.caster_count() as u8,
             players: self.players.iter().enumerate().filter_map(entry).collect(),
         }
@@ -147,7 +151,7 @@ impl Host {
         let field = self.running.as_ref().filter(|_| self.phase == Phase::Race).map(|running| running.field());
         let Some((field, stewards)) = field.and_then(|field| Some((field, field.stewards()?))) else { return Rules::NONE };
         if field.runners()[place].fate() != race::Fate::Racing {
-            return Rules::NONE;
+            return Rules { can_be_passed: field.can_be_passed(place), ..Rules::NONE };
         }
         Rules {
             flag: match stewards.flag(place) {
@@ -162,6 +166,7 @@ impl Host {
                 race::Outing::Back { since } => Outing::Back { since },
                 race::Outing::Cleared { at } => Outing::Cleared { at },
             },
+            can_be_passed: false,
         }
     }
 

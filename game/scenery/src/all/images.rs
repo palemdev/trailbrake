@@ -18,7 +18,7 @@ const HEADER: usize = 32;
 const BLOCK: usize = 16;
 /// Of what the backend takes, and more than all images may ever need.
 const MOST_SIDE: u32 = 4096;
-const MOST_LAYERS: u32 = 64;
+const MOST_LAYERS: u32 = 128;
 /// More than this is refused, before anything is calculated with it.
 pub const MOST_BYTES: usize = 200_000_000;
 
@@ -47,7 +47,8 @@ impl ImageFile {
         if number(&bytes, 4) != VERSION || number(&bytes, 20) != 0 {
             return Err("it is of another version");
         }
-        let Some(&kind) = Images::ALL.get(number(&bytes, 8) as usize) else {
+        // The game works out the light of the lamps by itself.
+        let Some(&kind) = Images::ALL.get(number(&bytes, 8) as usize).filter(|kind| **kind != Images::Pools) else {
             return Err("it has an unknown kind");
         };
         let (side, layers) = (number(&bytes, 12), number(&bytes, 16));
@@ -62,6 +63,24 @@ impl ImageFile {
             return Err("it is damaged");
         }
         Ok(ImageFile { kind, side, layers, bytes })
+    }
+
+    /// With the images of another file between its own, before the one with the number `at`.
+    pub fn with_between(self, at: u32, other: &ImageFile) -> Result<ImageFile, &'static str> {
+        if other.kind != self.kind || other.side != self.side {
+            return Err("its images are of another kind or size");
+        }
+        let layers = self.layers + other.layers;
+        if at > self.layers || layers > MOST_LAYERS {
+            return Err("it has an impossible number of images");
+        }
+        let (own, middle) = (self.blocks(), at as usize * layer_bytes(self.side));
+        let mut bytes = Vec::with_capacity(HEADER + own.len() + other.blocks().len());
+        bytes.resize(HEADER, 0);
+        for part in [&own[..middle], other.blocks(), &own[middle..]] {
+            bytes.extend_from_slice(part);
+        }
+        Ok(ImageFile { kind: self.kind, side: self.side, layers, bytes })
     }
 
     pub fn blocks(&self) -> &[u8] {

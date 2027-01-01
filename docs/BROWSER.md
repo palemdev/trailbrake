@@ -128,7 +128,7 @@ The same trial on 2026-12-28, in Chrome 159. Both computers were locked. A whole
 | Start | A picture with a button. Nothing loads before it is pressed. Then a bar, and the car stands on the track. |
 | Until driving | About 3 to 9 s, estimated for 16 to 50 Mbit/s and a PC up to half as fast as the owner's |
 | Control | Keyboard or gamepad, with the aids and automatic shifting on |
-| Steering wheel | No. The site calls wheels an experiment anyway, and force feedback would be work of its own in each browser. |
+| Steering wheel | No. Force feedback would be work of its own in each browser. |
 | Sound | Yes, after the press of the button, since [browsers want one first](https://developer.chrome.com/blog/autoplay). It begins at half the volume, which the owner asked for on 2026-12-28, and the settings change it. |
 | Left out | Other cars and tracks, races, driving with others, recordings, setups |
 | Kept | Nothing. The best lap is gone with the page, so "the site stores nothing" stays true. |
@@ -152,7 +152,7 @@ First version with all that the trial uses, from [Mozilla's compatibility data](
 - **Tried:** Chromium 159 and Firefox 162 on Linux, Chrome and Edge 159 on Windows, all with NVIDIA cards, and Chrome 159 on a Mac. In Safari 27.2 only pictures and measurements.
 - **Not tried:** AMD and Intel graphics, Firefox on Windows, and driving in Safari.
 - **A browser that lacks something** gets the film and a sentence, not an error.
-- **On a Mac it runs in Chrome,** though the site offers no download for it. The page says "for Windows and Linux" beside the download.
+- **On a Mac it runs in Chrome,** and the page offers the download for the Mac too.
 
 ## 4. What it takes
 
@@ -229,7 +229,7 @@ The site's one goal is a download that somebody starts and tells us about.
 - **Far more people try what runs in the browser.** Of 169 developers on itch.io who [answered a survey](https://howtomarketagame.com/2025/05/12/benchmark-itch-io-traffic/), 37% of a game's viewers played it in the browser in the median, and 7% downloaded one. They answered by choice, and most games there are small.
 - **Whether they download afterwards, nobody says.** Some will have had enough after the demo.
 - **Against it:** most visitors have only a keyboard at hand, and a sim is at its worst with one. Whoever slides off in the first corner may leave. And most phones are left out.
-- **We would hardly see its effect.** The site counts nothing, and itch.io only sees that somebody came from it. A week with and a week without the button would be a rough answer.
+- **We would hardly see its effect.** The site counts nothing, and GitHub only counts the downloads. A week with and a week without the button would be a rough answer.
 
 The owner wanted it ready before the site opened, and it was.
 

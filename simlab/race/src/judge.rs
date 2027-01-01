@@ -68,15 +68,14 @@ const ALL: &[(Trial, u64, u32)] = &[
 ];
 /// How many, and laps, from `TUNING` on. They only tell whether the judge still judges as it did. After a change of how the
 /// cars drive, one may end without its hit. Then compare all trials with those of before, and only take another one here if
-/// the judge is as good. Of `Lifts`, only the last one is driven.
+/// the judge is as good.
 const FEW: &[(Trial, u64, u32)] = &[
     // It has a ruling in its second lap.
     (Trial::Slow, 1, 2),
     (Trial::Reckless, 1, 1),
     (Trial::Brakes, 1, 1),
     (Trial::Dabs, 1, 1),
-    // In the first one, nobody is hit within a lap.
-    (Trial::Lifts, 2, 1),
+    (Trial::Lifts, 1, 1),
     (Trial::Early, 1, 1),
     (Trial::Jump, 2, 0),
     (Trial::Cut, 2, 0),
@@ -630,8 +629,7 @@ pub fn judge(car: &Choice, words: &[String]) -> Result<(), String> {
     let names: Vec<&String> = words.iter().filter(|word| !word.starts_with("--")).collect();
     let mut jobs = Vec::new();
     for &(trial, count, laps) in plan.iter().filter(|kind| names.is_empty() || names.iter().any(|name| **name == format!("{:?}", kind.0))) {
-        let first = if is_few && trial == Trial::Lifts { count - 1 } else { 0 };
-        jobs.extend((first..count).map(|i| (trial, laps, seed + i)));
+        jobs.extend((0..count).map(|i| (trial, laps, seed + i)));
     }
     // To work out their line takes seconds.
     let careful = jobs.iter().any(|job| job.0 == Trial::Careful).then(|| Stranger::new(&ring));

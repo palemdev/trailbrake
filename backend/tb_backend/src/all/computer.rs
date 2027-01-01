@@ -1,9 +1,11 @@
-//! What the computer is made of, and its clipboard.
+//! What the computer is made of, its clipboard, and what it finds out on trailbrake.gg.
 
-use super::{done, ffi, Backend, Error};
+use super::{done, ffi, value, Backend, Error};
 
 const CARD_BYTES: usize = 256;
 const PROCESSOR_BYTES: usize = 64;
+/// `TB_MAX_RELEASES`
+const RELEASES_BYTES: usize = 4096;
 
 /// `TbComputer`
 #[derive(Clone, Copy)]
@@ -57,6 +59,28 @@ impl Backend {
     /// Puts the text into the system's clipboard. A `Limit` error means that it has more than 4096 bytes.
     pub fn copy_text(&mut self, text: &str) -> Result<(), Error> {
         done(ffi::tb_copy_text(text.as_bytes()))
+    }
+
+    /// Asks trailbrake.gg which versions of the game are out, which `releases` then tells.
+    pub fn ask_releases(&mut self) -> Result<(), Error> {
+        done(ffi::tb_releases_ask())
+    }
+
+    /// What trailbrake.gg has answered, in printable ASCII and lines, or `None` as long as that is on its way. An answer or
+    /// an error ends it.
+    pub fn releases(&mut self) -> Result<Option<String>, Error> {
+        let mut bytes = [0; RELEASES_BYTES];
+        let length = value(ffi::tb_releases_read(&mut bytes))? as usize;
+        let mut text = String::new();
+        for i in 0..length.min(RELEASES_BYTES) {
+            text.push(if bytes[i] == b'\n' || (0x20..0x7f).contains(&bytes[i]) { bytes[i] as char } else { '?' });
+        }
+        Ok(if length == 0 { None } else { Some(text) })
+    }
+
+    /// Opens the page in the player's browser that starts the download for this system.
+    pub fn open_downloads(&mut self) -> Result<(), Error> {
+        done(ffi::tb_open_downloads())
     }
 }
 

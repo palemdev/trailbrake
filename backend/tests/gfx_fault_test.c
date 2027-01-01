@@ -22,12 +22,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-static uint32_t calls;          // since the last arm()
+static _Atomic uint32_t calls;  // since the last arm(). Several threads make the pipelines
 static uint32_t fail_at;        // fail this call, counted from 1; 0: none
 static const char *fail_name;   // count only calls of this function; null: all
 static uint32_t fail_count = 1; // and fail this many in a row
 static VkResult fail_with;
-static const char *fired; // the function that failed
+static const char *_Atomic fired; // the function that failed
 static uint32_t allocations;
 static bool is_card_full; // there is only the memory of the computer
 static bool hide_maintenance, hide_present_wait, hide_msaa, hide_rgba, slow_gpu;
@@ -47,8 +47,8 @@ static bool due(const char *name) {
     if (fail_name && strcmp(name, fail_name) != 0) {
         return false;
     }
-    calls++;
-    if (fail_at == 0 || calls < fail_at || calls >= fail_at + fail_count) {
+    const uint32_t call = ++calls;
+    if (fail_at == 0 || call < fail_at || call >= fail_at + fail_count) {
         return false;
     }
     fired = name;
@@ -557,10 +557,28 @@ static void test_window_faults(void) {
 // Another setting while the calls that it needs fail. Either it is in use then, or all of the one before.
 static void test_settings(void) {
     static const char *const names[] = {"vkCreateImage", "vkCreateImageView", "vkAllocateMemory", "vkBindImageMemory"};
-    const uint32_t settings[][2] = {{TB_QUALITY_HIGH, 60}, {TB_QUALITY_MEDIUM, 80}, {TB_QUALITY_LOW, 100}};
+    const uint32_t settings[][2] = {{TB_QUALITY_HIGH, 60}, {TB_QUALITY_MEDIUM, 80}, {TB_QUALITY_LOW, 100}, {TB_QUALITY_PHOTO, 100}};
     open_window(&CONFIG);
-    CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_graphics_set(TB_QUALITY_HIGH + 1, 0));
+    CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_graphics_set(TB_QUALITY_PHOTO + 1, 0));
     CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_graphics_set(TB_QUALITY_HIGH, 49));
+    // The first time, a thread makes the pipelines of the quality "photo". It may fail at any of them, and the next wish starts it again.
+    for (uint32_t at = 1;; at += 7) {
+        CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_MEDIUM, 100));
+        frames_work();
+        arm("vkCreateGraphicsPipelines", at, 1, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+        CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_PHOTO, 100));
+        TbStats stats = stats_now();
+        for (int i = 0; i < 2000 && stats.quality != TB_QUALITY_PHOTO && !stats.lacks_memory; i++) {
+            SDL_Delay(10);
+            frames_work();
+            stats = stats_now();
+        }
+        CHECK(stats.lacks_memory == (fired != NULL) && (stats.quality == TB_QUALITY_PHOTO) == (fired == NULL));
+        if (!fired) {
+            break;
+        }
+    }
+    CHECK(stats_now().quality == TB_QUALITY_PHOTO);
     uint32_t points = 0, kept = 0;
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
         for (size_t j = 0; j < sizeof settings / sizeof *settings; j++) {
@@ -755,9 +773,9 @@ static void test_window_lost_device(void) {
 static void test_window_init(void) {
     // What init does only with a window.
     static const char *const names[] = {"vkCreateSwapchainKHR", "vkGetSwapchainImagesKHR", "vkCreateFence",
-                                        "vkGetPhysicalDeviceSurfaceFormatsKHR"};
+                                        "vkGetPhysicalDeviceSurfaceFormatsKHR", "vkCreateGraphicsPipelines"};
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
-        arm(names[i], 1, 1, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+        arm(names[i], 1, 6, VK_ERROR_OUT_OF_DEVICE_MEMORY); // several threads may fail at once
         CHECK_CODE(TB_ERR_GRAPHICS, tb_gfx_init(window, &CONFIG, shader_dir));
         CHECK(fired && validation_errors() == 0);
     }

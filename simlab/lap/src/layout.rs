@@ -60,8 +60,8 @@ pub struct Circuit {
 }
 
 const KERB_WIDTH: f64 = 1.0;
-const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0 };
-const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.45, rolling_resistance: 0.08 };
+const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0, water: 0.0 };
+const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.45, rolling_resistance: 0.08, water: 0.0 };
 
 impl Circuit {
     /// Two straights and two bends of 60 m.

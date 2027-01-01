@@ -24,11 +24,75 @@ layout(set = 1, binding = 0) uniform Frame {
     // Samples in a row for a shadow's edge; 1 if there is grain; bit i says whether map i is there; and images of kind i.
     vec4 detail;
     vec4 viewer;      // xyz: the place of the eye that sees all this, from the camera's. Only a headset's eyes are elsewhere
+    vec4 land;        // what hills and forests at the horizon are times, since they are painted for the afternoon
+    vec4 clouds;      // the sun's light on them
+    vec4 wet;         // x: how wet the ground is, 0 to 1; y: how much of the land far away haze hides
+    vec4 puddles[8];    // how far along the road and to the left the middle of each is, half its length and half its width
+    vec4 puddle_depths[2]; // in mm. One without any ends the list
+    vec4 lamps;       // how bright the headlamps of each of `cars` are
+    vec4 pools;       // what the lamps beside the track give where their map is white; w: the shine of what glows in the dark
+    vec4 pool_place;  // xy: the map's corner, z: 1 / its width; w: the stars
+    vec4 inside;      // x: 1 if the camera is in the first car; y: 1 if the photographed sky is there; z: see `wear` in tb_backend.h
+    vec4 rain;        // see `rain` in tb_backend.h
+    vec4 place;       // xyz: the camera's in the world; w: `scans` of TbLight
 } frame;
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow shadow_maps;
 layout(set = 1, binding = 2) uniform sampler2DArray colours; // see tb_images_set
 layout(set = 1, binding = 3) uniform sampler2DArray leanings;
 layout(set = 1, binding = 4) uniform sampler2DArray sheets;
+layout(set = 1, binding = 5) uniform sampler2DArray lamp_map;
+
+// With PHOTO, all is as for the quality "photo": light keeps its range until photo_end.frag, and may come from a photograph.
+#ifdef PHOTO
+layout(set = 1, binding = 6) uniform sampler2DArray sky_image; // see TB_IMAGES_SKY
+layout(set = 1, binding = 7) uniform sampler2DArray plants;    // more sheets, from the number PLANTS on
+layout(set = 1, binding = 8) uniform sampler2DArray scans;     // the same, sharp from aside too, for walls
+
+const uint PLANTS = 128u;
+layout(constant_id = 2) const int SAMPLES = 4; // of each pixel
+// How much of a surface's light comes from the sky and all round, and not from the sun: shade in corners takes only that.
+float of_sky = 0.0;
+
+bool has_photo() {
+    return frame.inside.y > 0.0;
+}
+
+// The photograph, blurred as a surface of this roughness mirrors it. At 1 it is what a dull surface gets that looks that way.
+// tools/photo/sky.py makes it.
+vec3 photographed(vec3 direction, float rough) {
+    vec3 at = direction / (abs(direction.x) + abs(direction.y) + abs(direction.z));
+    vec2 on = at.z >= 0.0 ? at.xy : (1.0 - abs(at.yx)) * vec2(at.x >= 0.0 ? 1.0 : -1.0, at.y >= 0.0 ? 1.0 : -1.0);
+    return textureLod(sky_image, vec3(on * 0.5 + 0.5, 0.0), rough > 0.0 ? 2.0 + 5.0 * sqrt(rough) : 0.0).rgb;
+}
+
+// Whether a sheet is solid all over: the ground's, and those for walls if the track has them.
+bool is_surface(uint sheet) {
+    return sheet >= PLANTS && sheet < PLANTS + (frame.place.w > 0.0 ? TB_SCAN_LAST + 1 : TB_SCAN_FIRST);
+}
+
+// The first layer of the map of the land, or 0 without one.
+int map_of_land() {
+    return max(int(uint(frame.place.w) & 255u) - 1, 0);
+}
+
+// Whether the alpha of a sheet says where it has panes.
+bool is_glazed(uint sheet) {
+    uint first = uint(frame.place.w) >> 8 & 255u, many = uint(frame.place.w) >> 16;
+    return sheet >= PLANTS + first && sheet < PLANTS + first + many;
+}
+
+// The samples of a pixel that something covers so much of. Which ones it is differs from pixel to pixel, so that the steps don't
+// show.
+int covered(float share, vec2 pixel) {
+    float grain = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+    int count = int(share * float(SAMPLES) + 0.2 + 0.6 * grain), first = int(grain * 64.0) % SAMPLES;
+    int mask = (1 << count) - 1 << first;
+    return (mask | mask >> SAMPLES) & (1 << SAMPLES) - 1;
+}
+#endif
+
+// Whether anything shines in the dark. By day the shader is made without all that, since even a branch that isn't taken costs time.
+layout(constant_id = 1) const bool IS_DARK = true;
 
 float square(float x) {
     return x * x;
@@ -38,11 +102,19 @@ float square(float x) {
 
 // Without the sun itself. `direction` has length 1.
 vec3 sky(vec3 direction) {
+#ifdef PHOTO
+    if (has_photo()) {
+        return photographed(direction, 0.0);
+    }
+#endif
     float up = max(direction.z, 0.0);
     vec3 colour = mix(frame.horizon.rgb, frame.middle.rgb, 1.0 - exp(-7.0 * up));
     colour = mix(colour, frame.zenith.rgb, smoothstep(0.05, 1.0, up));
     float near = max(dot(direction, frame.sun.xyz), 0.0);
-    return colour + frame.glow.rgb * (0.22 * square(square(near)) + 0.9 * pow(near, 40.0));
+    // Round a low sun the sky is so bright that the end of the first of these would look like an edge.
+    float low = 1.0 - smoothstep(0.25, 0.6, frame.sun.z);
+    float close = mix(pow(near, 40.0), 1.0 / (1.0 + 60.0 * (1.0 - near)), low);
+    return colour + frame.glow.rgb * (0.22 * square(square(near)) + 0.9 * close);
 }
 
 float chance(ivec2 cell) {
@@ -68,9 +140,14 @@ float billows(vec2 at, int octaves) {
 }
 
 // The sky's colour in a direction, with the clouds before it. They are one thin layer, lit by the sun, so there are none
-// without a sun. More octaves show finer wisps.
+// without its light. More octaves show finer wisps.
 vec3 clouded(vec3 colour, vec3 direction, int octaves) {
-    float share = smoothstep(0.015, 0.14, direction.z) * min(frame.sunlight.g, 1.0);
+#ifdef PHOTO
+    if (has_photo()) {
+        return colour; // it has clouds of its own
+    }
+#endif
+    float share = smoothstep(0.015, 0.14, direction.z) * (frame.clouds.g > 0.0 ? 1.0 : 0.0);
     if (share <= 0.0) {
         return colour;
     }
@@ -81,13 +158,35 @@ vec3 clouded(vec3 colour, vec3 direction, int octaves) {
     }
     // Where there is more cloud towards the sun, less light gets through.
     float lit = clamp(1.3 - 1.2 * billows(at + 0.12 * frame.sun.xy, 3), 0.0, 1.0);
-    vec3 cloud = mix(0.25, 0.58, lit) * frame.sunlight.rgb + frame.from_above.rgb;
+    vec3 cloud = mix(0.25, 0.58, lit) * frame.clouds.rgb + frame.from_above.rgb;
     return mix(colour, cloud, 0.9 * thick * share);
+}
+
+// `pixel` is how far the directions of neighbouring pixels are apart.
+vec3 stars(vec3 direction, float pixel) {
+    const float CELLS = 170.0, FEW = 0.993;
+    if (!IS_DARK || frame.pool_place.w <= 0.0 || direction.z <= 0.0) {
+        return vec3(0.0);
+    }
+    vec3 at = direction * CELLS, corner = floor(at);
+    ivec3 cell = ivec3(corner);
+    float one = chance(cell.xy + cell.z * 911);
+    if (one <= FEW) {
+        return vec3(0.0);
+    }
+    // One that is smaller than a pixel would come and go as the camera moves, so it is larger and weaker.
+    float size = 0.16, reach = clamp(pixel * CELLS, size, 0.45);
+    float bright = (one - FEW) / (1.0 - FEW) * square(size / reach) * (1.0 - smoothstep(0.0, reach, length(at - corner - 0.5)));
+    return frame.pool_place.w * smoothstep(0.02, 0.25, direction.z) * 1.6 * bright * vec3(0.90, 0.95, 1.0);
 }
 
 // The disc of the sun, a little larger than the real one, with a bright rim.
 vec3 sun_disc(vec3 direction) {
     float away = length(cross(direction, frame.sun.xyz));
+#ifdef PHOTO
+    // Its rim comes from the glow that photo_end.frag puts round bright things.
+    return dot(direction, frame.sun.xyz) < 0.0 ? vec3(0.0) : (1.0 - smoothstep(0.0055, 0.0075, away)) * frame.sunlight.rgb * 300.0;
+#endif
     float share = dot(direction, frame.sun.xyz) < 0.0 ? 0.0
         : max(1.0 - smoothstep(0.0075, 0.0110, away), 0.16 * square(max(1.0 - away / 0.055, 0.0)));
     return share * frame.sunlight.rgb * 4.0;
@@ -95,17 +194,51 @@ vec3 sun_disc(vec3 direction) {
 
 // What haze looks like in this direction: the sky's edge behind it.
 vec3 hazy(vec3 direction) {
+#ifdef PHOTO
+    if (has_photo()) {
+        return photographed(normalize(vec3(direction.xy, 0.12)), 0.1);
+    }
+#endif
     return sky(vec3(direction.xy, 0.0));
 }
 
+#ifdef PHOTO
+// What the sun lights across the street and on the ground throws some of that back into the shade: warm, on whatever looks away
+// from the sun. The first track goes without, whose look is done.
+vec3 thrown_into_shade(vec3 normal) {
+    if (frame.place.w <= 0.0) {
+        return vec3(0.0);
+    }
+    vec2 sun = frame.sun.xy / max(length(frame.sun.xy), 1e-3);
+    float across = max(0.35 * length(normal.xy) - 0.65 * dot(normal.xy, sun), 0.0), below = 0.5 * max(-normal.z, 0.0);
+    return frame.sunlight.rgb * vec3(0.120, 0.100, 0.078) * (across + below);
+}
+#endif
+
 // What a dull surface with this normal gets from everywhere but the sun.
 vec3 around(vec3 normal) {
+#ifdef PHOTO
+    if (has_photo()) {
+        vec3 seen = photographed(normal, 1.0);
+        // In the photograph there is a meadow below. Here most of it is road and concrete, whose light is grey.
+        return mix(seen, dot(seen, vec3(0.30, 0.59, 0.11)) * vec3(1.02, 1.0, 0.95), 0.75 * smoothstep(0.1, 0.9, -normal.z)) + thrown_into_shade(normal);
+    }
+#endif
     return mix(frame.from_below.rgb, frame.from_above.rgb, 0.5 + 0.5 * normal.z);
 }
 
 // What a surface sees in a direction, blurred by how rough it is, 0 to 1. Only smooth ones show clouds. Trees
 // stand all round the horizon.
 vec3 reflected(vec3 direction, float rough) {
+#ifdef PHOTO
+    if (has_photo()) {
+        vec3 seen = photographed(direction, max(rough, 0.01));
+        float blur = 0.015 + 0.6 * rough;
+        // Trees stand all round.
+        return mix(mix(photographed(vec3(0.0, 0.0, -1.0), 1.0), 0.09 * photographed(vec3(direction.xy, 0.0), 1.0), smoothstep(-blur, blur, direction.z)), seen,
+                   smoothstep(-blur, blur, direction.z - frame.sunlight.w));
+    }
+#endif
     float blur = 0.015 + 0.6 * rough;
     vec3 above = sky(normalize(vec3(direction.xy, max(direction.z, 0.0) + 0.5 * rough + 1e-4)));
     if (rough < 0.2) {
@@ -146,6 +279,7 @@ Look look_of(uint material) {
         case TB_MATERIAL_DIRT: return Look(0.95, 0.0, 0.3, 0.0);
         case TB_MATERIAL_WATER: return Look(0.12, 0.0, 1.0, 0.0);
         case TB_MATERIAL_PAVING: return Look(0.86, 0.0, 0.7, 0.0);
+        case TB_MATERIAL_LANTERN: return Look(1.00, 0.0, 0.0, 0.0);
         default: return Look(1.00, 0.0, 0.0, 0.0);
     }
 }
@@ -168,28 +302,61 @@ float sunny_by(int map, vec3 at, int row) {
 }
 
 const int CABIN = 3;
+// While the sun is lower than this, as a sine, trees aren't in the smallest maps if there is the middle one.
+// game/view/src/all/shadows.rs has the same.
+const float LOW_SUN = 0.4226;
+const int MIDDLE_MAP = 1;
+
+// How far a place in a map is from its edges: 0 is outside, and 1 where this map alone counts. While the sun is low, a map also
+// ends towards the sun and away from it, long before its sides do.
+float within(vec3 at) {
+    float deep = frame.sun.z < LOW_SUN ? abs(2.0 * at.z - 1.0) : 0.0;
+    return clamp((0.98 - max(max(abs(at.x), abs(at.y)), deep)) * 8.0, 0.0, 1.0);
+}
+
+// How much of the sun gets past the trees and hills to a place in the smallest map or the cabin's. One sample is enough: the texels are
+// coarse, and the shadows of trees far off are soft.
+float past_trees(vec3 place, vec3 out_of_it) {
+    float sum = 0.0, rest = 1.0;
+    for (int map = MIDDLE_MAP; map < CABIN && rest > 0.0; map++) {
+        vec3 at = (frame.maps[map] * vec4(place + out_of_it * frame.texels[map], 1.0)).xyz;
+        float inside = within(at);
+        if (inside > 0.0) {
+            sum += rest * inside * texture(shadow_maps, vec4(at.xy * 0.5 + 0.5, map, at.z));
+            rest *= 1.0 - inside;
+        }
+    }
+    return sum + rest;
+}
 
 // The smallest map that has the place counts. Near its edge, the next one takes over bit by bit. `facing` is the cosine
 // between the normal and the sun. `most` is that of `row` in `sunny_by`, apart from the cabin.
 float sunny(vec3 place, vec3 normal, float facing, int most) {
-    if (facing <= 0.0) {
+    if (facing <= 0.0 || frame.sunlight.g <= 0.0) {
         return 0.0;
     }
     // A texel covers more of a surface the more this one leans away, so go out of it by that much, or it would be in its
     // own shadow.
     vec3 out_of_it = normal * (0.5 + 2.0 * sqrt(max(1.0 - facing * facing, 0.0)));
     float sum = 0.0, rest = 1.0;
+    bool is_low = frame.sun.z < LOW_SUN && (int(frame.detail.z) >> MIDDLE_MAP & 1) != 0;
     for (int i = 0; i < 4; i++) {
         int map = (i + CABIN) % 4;
         if ((int(frame.detail.z) >> map & 1) == 0) {
             continue;
         }
         vec3 at = (frame.maps[map] * vec4(place + out_of_it * frame.texels[map], 1.0)).xyz;
-        float inside = clamp((0.98 - max(abs(at.x), abs(at.y))) * 8.0, 0.0, 1.0);
+        float inside = within(at);
         if (inside > 0.0) {
             // The driver sees the cabin's from so near that its edges are smooth at every quality.
             int row = map == CABIN ? max(int(frame.detail.x), 3) : most;
-            sum += rest * inside * sunny_by(map, at, row);
+            bool is_small = map == CABIN || map < MIDDLE_MAP;
+            // The long shadows of a low sun take their time to draw, and this makes up for it.
+            float share = sunny_by(map, at, is_low && !is_small ? min(row, 2) : row);
+            if (is_low && is_small && share > 0.0) {
+                share = min(share, past_trees(place, out_of_it));
+            }
+            sum += rest * inside * share;
             rest *= 1.0 - inside;
         }
         if (rest <= 0.0) {
@@ -213,6 +380,104 @@ float beside_cars(vec3 place, vec3 normal) {
         open *= 1.0 - min(size.z, 1.0) * hidden.x * hidden.y * up;
     }
     return open;
+}
+
+// ---- Lamps -----------------------------------------------------------------------------------
+
+// Of each lamp of a car: from the middle of its underside, in m.
+const vec3 HEADLAMP = vec3(1.95, 0.70, 0.42);
+const float FURTHEST = 240.0;
+const float MOST_LIT = 0.35; // where the afternoon gives about 1
+
+// What a car's lamps throw into a direction: a wide low beam with a flat upper edge, and a narrow one for far ahead. `aside` and
+// `up` are how far it leads away from straight ahead, for each m.
+float beam(float aside, float up) {
+    float far = exp(-square(aside / 0.12) - square((up + 0.004) / 0.030));
+    float near = exp(-square(aside / 0.62)) * (1.0 - smoothstep(-0.015, 0.03, up)) * exp(min(up, 0.0) / 0.10);
+    // A little light goes everywhere.
+    return far + 0.13 * near + 0.010 * exp(-square(aside / 0.7) - square(up / 0.3));
+}
+
+// What the lamps beside the track give there.
+vec3 by_the_track(vec3 place) {
+    if (frame.pools.g > 0.0 && (int(frame.detail.w) >> TB_IMAGES_POOLS & 1) != 0) {
+        vec2 at = (place.xy - frame.pool_place.xy) * frame.pool_place.z;
+        if (all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) {
+            float root = textureLod(lamp_map, vec3(at, 0.0), 0.0).r;
+            return frame.pools.rgb * (root * root);
+        }
+    }
+    return vec3(0.0);
+}
+
+// What the lamps of the cars and those beside the track give a dull surface. `back` is how much more than others it throws back
+// to where light comes from, as road markings do.
+vec3 lamplight(vec3 place, vec3 normal, float back) {
+    vec3 sum = vec3(0.0);
+    if (!IS_DARK) {
+        return sum;
+    }
+    float of_cars = 0.0;
+    if (frame.lamps.x + frame.lamps.y + frame.lamps.z + frame.lamps.w > 0.0) {
+        for (int car = 0; car < 4; car++) {
+            if (frame.lamps[car] <= 0.0) {
+                continue;
+            }
+            vec3 at = (frame.cars[car] * vec4(place, 1.0)).xyz;
+            if (at.x < HEADLAMP.x || at.x > FURTHEST) {
+                continue;
+            }
+            if (car > 0 && frame.inside.x > 0.0) {
+                vec3 own = (frame.cars[0] * vec4(place, 1.0)).xyz;
+                if (abs(own.x) < 2.3 && abs(own.y) < 1.05 && own.z > 0.0 && own.z < 1.4) {
+                    continue;
+                }
+            }
+            vec3 up = mat3(frame.cars[car]) * normal;
+            float bright = 0.0;
+            for (int side = -1; side <= 1; side += 2) {
+                vec3 from = at - vec3(HEADLAMP.x, HEADLAMP.y * float(side), HEADLAMP.z);
+                float away = dot(from, from), ahead = max(from.x, 1e-3);
+                float facing = -dot(up, from) * inversesqrt(max(away, 1e-6));
+                // A rough road, which the light only grazes, looks brighter from the lamps than a dull one would.
+                facing = max(facing, 0.0) + 0.08 * back * smoothstep(0.0, 0.004, facing);
+                bright += beam(from.y / ahead, from.z / ahead) * facing / (away + 9.0);
+            }
+            of_cars += bright * frame.lamps[car] * (1.0 - smoothstep(0.6 * FURTHEST, FURTHEST, at.x));
+        }
+        // Boards and cars face the lamps, and the road hardly does. Without a limit well below daylight, they would seem to glow
+        // by themselves.
+        sum += of_cars / (1.0 + of_cars / MOST_LIT) * vec3(1.0, 0.95, 0.86);
+    }
+    return sum + by_the_track(place) * (0.4 + 0.6 * max(normal.z, 0.0));
+}
+
+// The same for smoke, which has no surface: it gets as much from each side, and one lamp in the middle of a car will do. Many
+// pieces lie behind each other, so this has to be quick.
+vec3 lamplight_in_smoke(vec3 place) {
+    float of_cars = 0.0;
+    for (int car = 0; car < 4; car++) {
+        if (frame.lamps[car] <= 0.0) {
+            continue;
+        }
+        vec3 from = (frame.cars[car] * vec4(place, 1.0)).xyz - vec3(HEADLAMP.x, 0.0, HEADLAMP.z);
+        if (from.x > 0.0 && from.x < FURTHEST) {
+            float ahead = max(from.x, 1e-3);
+            float reach = 1.0 - smoothstep(0.6 * FURTHEST, FURTHEST, from.x);
+            of_cars += 2.0 * beam(from.y / ahead, from.z / ahead) / (dot(from, from) + 9.0) * frame.lamps[car] * reach;
+        }
+    }
+    return of_cars / (1.0 + of_cars / MOST_LIT) * vec3(1.0, 0.95, 0.86) + 0.7 * by_the_track(place);
+}
+
+// A colour as it looks in the light of lamps, since eyes see less of it in the dark.
+vec3 by_lamp(vec3 colour) {
+    return mix(vec3(dot(colour, vec3(0.2126, 0.7152, 0.0722))), colour, 0.72);
+}
+
+// How much more than others a material throws back to the lamps.
+float thrown_back(uint material) {
+    return material == TB_MATERIAL_LINE ? 4.0 : material == TB_MATERIAL_KERB ? 2.0 : 1.0;
 }
 
 // ---- Light on a surface ----------------------------------------------------------------------
@@ -248,6 +513,9 @@ vec3 lit(Surface s) {
     vec3 f0 = mix(vec3(0.04 * s.look.shine), s.colour, s.look.metal);
     vec3 dull = s.colour * (1.0 - s.look.metal);
     vec3 result = dull * (sunlight * to_sun + around(s.normal) * s.open);
+#ifdef PHOTO
+    vec3 dull_sky = dull * around(s.normal) * s.open;
+#endif
     vec3 seen = f0 + (max(vec3(1.0 - s.look.rough) * s.look.shine, f0) - f0) * edge;
     result += sunlight * highlight(s, f0, s.look.rough, to_sun, to_view) + seen * reflected(mirrored, s.look.rough) * s.open;
     if (s.look.coat > 0.0) {
@@ -255,13 +523,31 @@ vec3 lit(Surface s) {
         result = result * (1.0 - through) + sunlight * highlight(s, vec3(0.04), COAT_ROUGH, to_sun, to_view)
             + through * reflected(mirrored, COAT_ROUGH) * s.open;
     }
+#ifdef PHOTO
+    of_sky = clamp(dull_sky.g / max(result.g, 1e-5), 0.0, 1.0);
+#endif
     return result;
 }
+
+#ifdef PHOTO
+// Of the light on it. Wood and stone let none through.
+float shines_through = 0.38;
+#endif
 
 // Leaves and bark, of which many lie behind each other: one sample of the shadows, and nothing is mirrored.
 vec3 lit_leaf(vec3 place, vec3 normal, vec3 colour, float open) {
     float to_sun = dot(normal, frame.sun.xyz);
-    return colour * (frame.sunlight.rgb * (max(to_sun, 0.0) * sunny(place, normal, to_sun, 1)) + around(normal) * open);
+#ifdef PHOTO
+    // Light also shines through a leaf, and takes on more of its colour there.
+    vec3 front = colour * (1.0 - shines_through), behind = shines_through * colour * mix(vec3(1.0), colour / max(max(colour.r, max(colour.g, colour.b)), 1e-4), 0.5);
+    // What the sky hardly reaches lies deep in the crown or the grass, and other leaves are between it and the sun too.
+    vec3 from_sun = frame.sunlight.rgb * smoothstep(0.1, 1.0, open) * abs(to_sun) * sunny(place, to_sun < 0.0 ? -normal : normal, abs(to_sun), 1);
+    vec3 from_sky = front * around(normal) * open + behind * around(-normal) * open;
+    vec3 all = (to_sun < 0.0 ? behind : front) * from_sun + from_sky + by_lamp(colour) * lamplight(place, normal, 1.0);
+    of_sky = clamp(from_sky.g / max(all.g, 1e-5), 0.0, 1.0);
+    return all;
+#endif
+    return colour * (frame.sunlight.rgb * (max(to_sun, 0.0) * sunny(place, normal, to_sun, 1)) + around(normal) * open) + by_lamp(colour) * lamplight(place, normal, 1.0);
 }
 
 // A thin pane. Its alpha says how much of what is behind it is gone, and its colour is what comes instead: the sky and the
@@ -447,6 +733,87 @@ vec3 water(vec3 at, vec3 direction, vec3 colour, vec3 right, vec3 below) {
     return mix(inside, above, share) + frame.sunlight.rgb * glint;
 }
 
+#ifdef PHOTO
+// Waves on the sea from the longest to the shortest: how fast each turns in rad per m to the east and to the north, how fast in
+// rad per s, and where it begins. The clock starts again after 1024 s, and by then each has turned whole turns. No two lengths are a multiple of each other, so nothing repeats in sight.
+const int WAVES = 16;
+const vec4 WAVE[WAVES] = vec4[](
+    vec4(-0.2747, -0.1033, 1.699651, 4.99),
+    vec4(-0.1797, -0.3227, 1.902136, 5.79),
+    vec4(-0.4119, -0.3872, 2.356194, 5.92),
+    vec4(-0.1122, -0.6654, 2.570952, 0.71),
+    vec4(-0.3541, -0.8465, 3.000466, 3.41),
+    vec4(-1.1477, 0.3246, 3.417709, 1.36),
+    vec4(-1.6254, 0.3034, 4.025166, 4.81),
+    vec4(-0.4584, -2.1821, 4.675573, 0.87),
+    vec4(0.0228, -2.7350, 5.178719, 0.01),
+    vec4(-3.4755, 0.0779, 5.841399, 1.35),
+    vec4(-4.3552, 1.2059, 6.657477, 1.82),
+    vec4(-4.1536, -4.3182, 7.663768, 4.26),
+    vec4(-7.5893, 4.6974, 9.357283, 4.34),
+    vec4(3.0189, -10.0137, 10.130409, 1.88),
+    vec4(2.3634, -15.0081, 12.210487, 0.92),
+    vec4(-21.0621, -1.3177, 14.388740, 3.79));
+
+// The sea. `at` is the place in the world in m, `out_at_sea` how far that is from the quay, and `right` and `below` how far apart the
+// places of neighbouring pixels are. What is finer than a pixel counts as roughness, so nothing flickers.
+vec3 sea(vec3 at, float out_at_sea, vec3 direction, vec3 colour, vec3 right, vec3 below) {
+    float pixel = max(length(right), length(below)), out_there = max(out_at_sea, 0.0);
+    // Gusts ruffle some of it, and in the lee of the quay it is calm.
+    vec2 on = at.xy + 9000.0;
+    float gust = billows(on / vec2(210.0, 130.0), 3) / 0.875, group = billows(on.yx / 37.0 + 5.0, 2) / 0.75;
+    float open_sea = smoothstep(0.0, 260.0, out_there);
+    float strength = mix(0.55, 1.0, open_sea) * mix(0.55, 1.45, smoothstep(0.25, 0.75, gust));
+    // Straight waves that cross would look woven, so their ways bend from place to place.
+    vec2 bent = at.xy + 5.0 * slopes(on / 41.0) + 1.1 * slopes(on.yx / 8.3) + 0.22 * slopes(on / 1.9);
+    vec2 lean = vec2(0.0);
+    float lost = 0.0006, time = abs(frame.rain.x);
+    for (int i = 0; i < WAVES; i++) {
+        vec4 wave = WAVE[i];
+        // Long waves come from the open sea, and they come in groups.
+        float share = float(i) / float(WAVES - 1), other = (i & 1) == 0 ? group : 1.0 - group;
+        float steep = 0.080 * strength * mix(mix(0.30, 1.0, open_sea), 1.0, share) * mix(0.35, 1.65, other);
+        float turns = abs(dot(wave.xy, right.xy)) + abs(dot(wave.xy, below.xy));
+        float seen = 1.0 - smoothstep(0.9, 2.6, turns);
+        if (seen > 0.0) {
+            // Each rides on those before it, and no crest is long.
+            float phase = dot(wave.xy, bent) + 1.3 * dot(normalize(wave.xy), lean) - wave.z * time + wave.w;
+            steep *= 1.0 + 0.75 * sin(0.31 * dot(vec2(-wave.y, wave.x), bent) + 0.13 * phase + 2.4 * wave.w);
+            // Sharper at the top than in the dale.
+            lean += seen * steep * 1.6 * cos(phase) * exp(sin(phase) - 1.0) * normalize(wave.xy);
+        }
+        lost += (1.0 - seen * seen) * 0.36 * steep * steep;
+    }
+    vec3 normal = normalize(vec3(-lean, 1.0));
+    float ruffled = sqrt(lost);
+    // From a flat angle one sees mostly the sides of waves that lean this way: they mirror less, and the sky further up.
+    float to_view = clamp(dot(normal, -direction), 0.0, 1.0);
+    float share = 0.02 + 0.98 * pow(1.0 - to_view, 5.0 * exp(-2.69 * ruffled)) / (1.0 + 22.7 * pow(ruffled, 1.5));
+    vec3 mirrored = reflect(direction, normal);
+    mirrored = normalize(vec3(mirrored.xy, abs(mirrored.z) + 1.2 * ruffled + 0.01));
+    float rough = min(1.15 * sqrt(ruffled), 1.0);
+    vec3 above = has_photo() ? photographed(mirrored, rough) : clouded(sky(mirrored), mirrored, 3);
+    // Green and murky at the quay, and a little different from place to place.
+    vec3 own = mix(vec3(0.030, 0.050, 0.030), colour * vec3(0.80, 0.78, 0.86), 1.0 - exp(-out_there / 45.0)) * mix(0.8, 1.2, gust);
+    vec3 lit = frame.from_above.rgb + 0.6 * frame.sunlight.rgb * max(frame.sun.z, 0.0);
+    // Thin wave tops let some light through.
+    vec3 inside = own * lit * (1.0 + 1.6 * max(dot(lean, direction.xy), 0.0));
+    vec3 middle = normalize(frame.sun.xyz - direction);
+    float a2 = 0.002 + lost;
+    float d = square(max(dot(normal, middle), 0.0)) * (a2 - 1.0) + 1.0;
+    float glint = min(a2 / max(d * d, 1e-7), 60.0) * 0.25 * (0.02 + 0.98 * pow(1.0 - max(dot(middle, -direction), 0.0), 5.0));
+    vec3 light = mix(inside, above, share) + frame.sunlight.rgb * glint;
+    // Foam where the water laps at the wall, and what drifts there.
+    if (out_there < 9.0 && pixel < 1.5) {
+        float lace = abs(billows(at.xy * 2.3 + 0.10 * time, 3) - 0.44) * 9.0, lap = 0.12 + 0.5 * billows(at.xy * 0.45 + 300.0 - 0.06 * time, 2);
+        float line = (1.0 - smoothstep(0.5 * lap, lap, out_there)) * (1.0 - 0.6 * smoothstep(0.3, 1.0, lace));
+        float drift = (1.0 - smoothstep(0.1, 0.45, lace)) * smoothstep(0.50, 0.68, billows(at.xy * 0.21 + 80.0 + 0.02 * time, 2)) * (1.0 - smoothstep(2.0, 9.0, out_there));
+        light = mix(light, 0.42 * lit, clamp(0.75 * line + 0.35 * drift, 0.0, 1.0) * (1.0 - smoothstep(0.3, 1.5, pixel)));
+    }
+    return light;
+}
+#endif
+
 // ---- What goes along with a surface -----------------------------------------------------------
 //
 // `on` is the vertices' `place`, and `pixel` how much of each part of it a pixel covers. All of it is an even surface where
@@ -549,29 +916,265 @@ float ragged(float share, vec3 at, float pixel) {
     return smoothstep(0.28, 0.72, share + 0.62 * room * rough);
 }
 
-// ---- The screen ------------------------------------------------------------------------------
+// ---- Rain tyres ------------------------------------------------------------------------------
 
-// Leaves everything below KNEE as it is. What is brighter comes ever closer to 1, and pales a little on the way, so that
-// it keeps its hue instead of being cut off part by part.
-const float KNEE = 0.72;
+// The grooves of a rain tyre. `on` counts the blocks around it, and goes from 1 to 3 across it. `with_tread` in game/view
+// gives it. Two grooves go around, and between the blocks slanted ones run out to the sides.
+void cut_tread(vec2 on, vec2 pixel, inout vec3 own, inout Look look) {
+    float across = abs(on.y - 2.0);
+    float around = lines(across / 0.36 - 0.92, 0.17, pixel.y / 0.36) * step(0.2, across) * step(across, 0.9);
+    float slanted = lines(on.x + 1.6 * across, 0.24, pixel.x + 1.6 * pixel.y) * smoothstep(0.06, 0.12, across);
+    // They end at the shoulder.
+    float cut = max(around, slanted) * (1.0 - smoothstep(0.93, 0.98, across));
+    own *= mix(1.25, 0.22, cut);
+    look.rough = mix(min(look.rough, 0.55), 1.0, cut);
+    look.shine *= 1.0 - cut;
+}
+
+// ---- Wet ground -------------------------------------------------------------------------------
+
+// The depth of the pool here in mm, by the same ellipses as in sim/track. `on` is as for `lay_road`.
+float pool_at(vec2 on) {
+    float deepest = 0.0;
+    for (int i = 0; i < 8; i++) {
+        float depth = frame.puddle_depths[i / 4][i % 4];
+        if (depth <= 0.0) {
+            break;
+        }
+        vec2 from_middle = (on - frame.puddles[i].xy) / frame.puddles[i].zw;
+        deepest = max(deepest, depth * square(max(1.0 - dot(from_middle, from_middle), 0.0)));
+    }
+    return deepest;
+}
+
+vec2 ripples(vec2 at, float pixel); // see below
+
+// What water makes of a surface: darker, smoother and level, up to a pool that mirrors the sky. `flat_normal` is without the
+// image's slopes. Only the road has pools, and `on` tells where on it this is.
+void moisten(uint material, vec3 at, vec2 on, vec3 flat_normal, float pixel, inout vec3 own, inout vec3 normal, inout Look look) {
+    float up = smoothstep(0.70, 0.95, flat_normal.z);
+    // While it dries, the higher places do so first.
+    float wet = clamp(frame.wet.x + 2.0 * frame.wet.x * (1.0 - frame.wet.x) * (grain(at.xy, 4.0, pixel) + 0.6 * grain(at.xy, 0.5, pixel)), 0.0, 1.0);
+    float dark, rough, shine, level; // of a surface that is as wet as it gets
+    switch (material) {
+        case TB_MATERIAL_ASPHALT:
+            // The film is thicker in some places, and more level there. It is never as smooth as what shows clouds in `reflected`,
+            // or else its edge there would look like a pool that no wheel feels.
+            dark = 0.44; rough = 0.255 - 0.066 * (grain(at.xy, 8.0, pixel) + 0.6 * grain(at.xy, 2.0, pixel)); shine = 1.0; level = 0.75; break;
+        case TB_MATERIAL_LINE: dark = 0.80; rough = 0.24; shine = 1.0; level = 0.75; break;
+        case TB_MATERIAL_KERB: dark = 0.78; rough = 0.20; shine = 1.0; level = 0.80; break;
+        case TB_MATERIAL_CONCRETE:
+        case TB_MATERIAL_PAVING: dark = 0.66; rough = mix(0.70, 0.34, up); shine = 1.0; level = 0.5; break;
+        case TB_MATERIAL_GRAVEL:
+        case TB_MATERIAL_DIRT: dark = 0.60; rough = 0.72; shine = 0.7; level = 0.0; break;
+        case TB_MATERIAL_GRASS: dark = 0.82; rough = 0.74; shine = 0.45; level = 0.0; break;
+        default: return;
+    }
+    own *= mix(1.0, dark, wet);
+    look.rough = mix(look.rough, min(look.rough, rough), wet);
+    look.shine = mix(look.shine, max(look.shine, shine), wet);
+    normal = normalize(mix(normal, flat_normal, level * wet * up));
+    if ((material == TB_MATERIAL_ASPHALT || material == TB_MATERIAL_LINE) && on.x > 0.0) {
+        // Its edge follows the grain of the road.
+        float depth = pool_at(on);
+        float pool = depth <= 0.0 ? 0.0 : up * smoothstep(0.12, 0.42, depth + min(depth * 4.0, 1.0)
+            * (0.22 * sin(1.1 * on.x + 2.0 * sin(1.7 * on.y)) + 0.45 * grain(at.xy, 2.0, pixel) + 0.35 * grain(at.xy, 0.5, pixel) + 0.18 * grain(at.xy, 1.0 / 8.0, pixel)));
+        own *= mix(1.0, 0.72, pool);
+        look.rough = mix(look.rough, 0.05, pool);
+        normal = normalize(mix(normal, flat_normal, 0.98 * pool));
+        if (frame.rain.x > 0.0) {
+            normal = normalize(normal + vec3(ripples(at.xy, pixel) * (0.35 + 0.65 * pool) * up, 0.0));
+        }
+    }
+}
+
+// ---- Rain ------------------------------------------------------------------------------------
+
+// See below.
+vec3 fitted(vec3 light);
+vec3 display(vec3 light);
+
+// The cells of a pattern that repeats with `frame.eye`.
+float chance_in(ivec2 cell, int salt) {
+    return chance(cell + ivec2(salt * 1543, salt * 769));
+}
+
+// The drops of a veil of rain, 0 to 1. `on` is how far round the eye and how far along their way this is, each from 0 to 1.
+float veil(vec2 on, vec2 pixel, int number) {
+    int columns = 1900 + 900 * number, rows = 20 + 5 * number;
+    float x = max(on.x, 0.0) * float(columns);
+    int column = int(floor(x)) % columns;
+    float y = max(on.y, 0.0) * float(rows) + 7.0 * chance_in(ivec2(column, number), 71), high = fract(y);
+    int row = int(floor(y)) % rows;
+    float bright = chance_in(ivec2(column, row + 64 * number), 72);
+    // Few are thick, and there are more in some places than in others.
+    float gust = 0.5 + 0.5 * sin(6.2831853 * (2.0 * on.x + on.y + 0.3 * float(number)) + 2.0 * sin(6.2831853 * (3.0 * on.x - on.y)));
+    float one = (1.0 - square(2.0 * fract(x) - 1.0)) * smoothstep(0.0, 0.4, high) * (1.0 - smoothstep(0.6, 1.0, high)) * square(bright);
+    // Where a pixel has several, it shows their mean.
+    return (0.45 + 0.55 * gust) * mix(one, 0.13, smoothstep(0.5, 1.6, pixel.x * float(columns)));
+}
+
+// Rings where drops fall into the water on the road, as a slope.
+vec2 ripples(vec2 at, float pixel) {
+    float strength = 0.5 * (1.0 - smoothstep(0.006, 0.030, pixel));
+    if (strength <= 0.0) {
+        return vec2(0.0);
+    }
+    vec2 slope = vec2(0.0);
+    for (int layer = 0; layer < 2; layer++) {
+        const float SIZE = 0.125;
+        vec2 on = at / SIZE + 0.5 * float(layer);
+        ivec2 cell = ivec2(floor(on)), same = cell & (int(GRAIN_WORLD / SIZE) - 1);
+        float when = frame.rain.x * 2.2 + chance_in(same, 11 + layer);
+        int turn = int(when);
+        vec2 middle = 0.35 + 0.3 * vec2(chance_in(same + turn, 12), chance_in(same + turn, 13));
+        vec2 off = (fract(on) - middle) * SIZE;
+        float age = fract(when), far = length(off), ring = (far - 0.050 * age) / 0.006;
+        slope += off / max(far, 1e-4) * sin(3.0 * ring) * exp(-ring * ring) * square(1.0 - age);
+    }
+    return strength * slope;
+}
+
+// How much of what is behind them the drops hide that splash up from the ground, 0 to 1. They stand up from it: one sees each
+// before the ground behind it, so this looks for those between that ground and the eye. `seen_from` is from the eye.
+float splashes(vec2 at, vec3 seen_from) {
+    const float SIZE = 0.125, HIGH = 0.034, FURTHEST_ONE = 34.0;
+    const int STEPS = 4;
+    float far = length(seen_from.xy);
+    float fades = 1.0 - smoothstep(0.35 * FURTHEST_ONE, FURTHEST_ONE, far);
+    if (fades <= 0.0) {
+        return 0.0;
+    }
+    vec2 way = seen_from.xy / max(far, 1e-3);
+    float steep = max(-seen_from.z, 0.0) / max(far, 1e-3), pixel = 0.0010 * far;
+    float reach = min(HIGH / max(steep, 0.02), float(STEPS) * SIZE), sum = 0.0;
+    for (int i = 0; i < STEPS; i++) {
+        vec2 on = (at - way * reach * (float(i) + 0.5) / float(STEPS)) / SIZE;
+        ivec2 cell = ivec2(floor(on)), same = cell & (int(GRAIN_WORLD / SIZE) - 1);
+        float when = frame.rain.x * 2.7 + chance_in(same, 21), life = fract(when) / 0.42;
+        if (life >= 1.0) {
+            continue;
+        }
+        int turn = int(when);
+        vec2 middle = 0.1 + 0.8 * vec2(chance_in(same + turn, 22), chance_in(same + turn, 23));
+        vec2 off = at - (vec2(cell) + middle) * SIZE;
+        float size = chance_in(same + turn, 24), behind = dot(off, way), beside = abs(dot(off, vec2(-way.y, way.x)));
+        float top = HIGH * (0.2 + 0.8 * size * size) * 4.0 * life * (1.0 - life) + 0.003;
+        float half_wide = 0.003 + 0.013 * life * (0.3 + size), shown = max(half_wide, pixel);
+        float high = behind * steep / top;
+        // A crown: open in the middle, and higher at its sides.
+        float round_it = beside / shown, hollow = mix(1.0, 0.35 + 0.65 * smoothstep(0.1, 0.8, round_it), clamp(half_wide / pixel - 1.0, 0.0, 1.0));
+        float part = smoothstep(-0.4, 0.1, high) * (1.0 - smoothstep(0.0, 1.0, high)) * (1.0 - smoothstep(0.35, 1.0, round_it)) * hollow;
+        sum = max(sum, part * (half_wide / shown) * (1.0 - 0.8 * life) * (0.25 + 0.75 * size));
+    }
+    return sum * fades;
+}
+
+// The nearest bead of water on glass in a pattern with cells of this size in m: where in it this is, -1 to 1, and how much of a
+// pixel it covers. `since` is how long ago the glass was wiped, in s, and `turn` how often.
+// Below 0, no wiper comes here: each bead runs off at a time of its own, and another one comes.
+vec3 bead(vec2 on, float size, float since, int turn, int salt, float pixel) {
+    vec2 at = on / size;
+    ivec2 cell = ivec2(floor(at));
+    float left = 1.0;
+    if (since < 0.0) {
+        const float LIFE = 6.4;
+        float lives = frame.rain.x / LIFE + chance_in(cell + turn, salt + 5);
+        turn += int(lives);
+        since = 3.0 * LIFE * fract(lives);
+        left = 1.0 - smoothstep(0.95, 1.0, fract(lives));
+    }
+    cell += ivec2(turn * 31, turn * 57);
+    float large = chance_in(cell, salt), wide = size * (0.09 + 0.20 * large * large);
+    if (chance_in(cell, salt + 1) > 0.85 * (1.0 - exp(-0.55 * since))) {
+        return vec3(0.0);
+    }
+    vec2 off = (fract(at) - 0.31 - 0.38 * vec2(chance_in(cell, salt + 2), chance_in(cell, salt + 3))) * size / wide;
+    // No bead is quite round.
+    off.x *= 1.0 + 0.35 * chance_in(cell, salt + 4);
+    float soft = clamp(pixel / wide, 0.12, 1.0);
+    return vec3(off, (1.0 - smoothstep(1.0 - soft, 1.0 + 0.5 * soft, length(off))) * min(1.0, wide / pixel) * left);
+}
+
+// The rain on the car's own windows, over what they mirror. `normal` looks to the eye, and the result is as `glass` gives it, but
+// fit for the screen. The wind drives the water up the windscreen and back along the others.
+vec4 rained_on(vec4 pane, vec3 place, vec3 direction, vec3 normal, float pixel) {
+    const float TURN = 1.6, MOST = 1.22, LEAST_REACH = 0.10, REACH = 0.80, BELOW = 0.07;
+    const float TAU = 6.2831853;
+    vec3 at = (frame.cars[0] * vec4(place, 1.0)).xyz, out_of = -(mat3(frame.cars[0]) * normal);
+    if (any(greaterThan(abs(at.xy), frame.car_sizes[0].xy + vec2(0.6, 0.1))) || at.x > frame.rain.z + 0.1) {
+        return pane;
+    }
+    bool is_aside = abs(out_of.y) > 0.6;
+    vec2 on = is_aside ? vec2(at.z, frame.rain.z - at.x) : vec2(at.y, 1.1 * (frame.rain.z - at.x));
+    // Elsewhere old beads run off and new ones come, each at a time of its own.
+    float since = -1.0, blade = 0.0;
+    int turn = is_aside ? (at.y > 0.0 ? 900 : 950) : 0;
+    if (frame.rain.w > 0.0 && !is_aside && out_of.x > 0.05) {
+        vec2 from = on + vec2(0.0, BELOW);
+        float far = length(from), lean = atan(from.x, from.y), turned = frame.rain.x * TAU / TURN;
+        if (abs(lean) < MOST && far > LEAST_REACH && far < REACH) {
+            float passes = acos(lean / MOST), there = turned - passes, back = turned + passes;
+            since = min(fract(there / TAU), fract(back / TAU)) * TURN;
+            turn = int(floor(there / TAU) + floor(back / TAU)) & 1023;
+        }
+        // The rubber is as thick as a finger, and the arm that carries it even thicker.
+        float beside = abs(sin(lean - MOST * cos(turned))) * far;
+        float thick = far < 0.45 ? 0.0085 : 0.0050;
+        blade = far < REACH && cos(lean - MOST * cos(turned)) > 0.0 ? 1.0 - smoothstep(thick - 0.5 * pixel, thick + 0.5 * pixel, beside) : 0.0;
+    }
+    vec3 drop = bead(on, 0.010, since, turn, 31, pixel);
+    vec3 larger = bead(on, 0.021, since, turn, 41, pixel);
+    drop = larger.z > drop.z ? larger : drop;
+    larger = bead(on, 0.047, 0.7 * since, turn, 51, pixel);
+    drop = larger.z > drop.z ? larger : drop;
+    // What runs: down while the car stands, and with the wind when it is fast.
+    float fast = smoothstep(11.0, 24.0, frame.rain.y), slow = 1.0 - smoothstep(3.0, 9.0, frame.rain.y);
+    float runs = max(fast, slow) * (since < 0.0 ? 1.0 : 1.0 - exp(-0.8 * since));
+    if (runs > 0.0) {
+        const float WIDE = 0.019, LONG = 0.30;
+        // Across its way and along it. Down is another way on each pane: the rear one leans the other way.
+        bool is_rear = !is_aside && out_of.x < 0.0;
+        vec2 way = slow <= 0.0 || is_rear ? on : is_aside ? vec2(on.y, -on.x) : vec2(on.x, -on.y);
+        vec2 swayed = vec2(way.x + 0.0025 * sin(way.y * 31.0) + 0.0015 * sin(way.y * 77.0), way.y);
+        int column = int(floor(swayed.x / WIDE));
+        float own = chance_in(ivec2(column, 3), 61), moves = swayed.y / LONG - frame.rain.x * (slow > 0.0 ? 0.25 : 1.1 + 1.4 * own) + 17.0 * own;
+        ivec2 cell = ivec2(column, int(floor(moves)));
+        if (chance_in(cell, 62) < (slow > 0.0 ? 0.16 : 0.42)) {
+            float tail = fract(moves), wide = 0.0012 + 0.0020 * chance_in(cell, 63) * tail;
+            float beside = (fract(swayed.x / WIDE) - 0.5) * WIDE / wide, soft = clamp(pixel / wide, 0.15, 1.0);
+            float cover = (1.0 - smoothstep(1.0 - soft, 1.0 + 0.5 * soft, abs(beside))) * tail * (1.0 - smoothstep(0.97, 1.0, tail)) * min(1.0, wide / pixel);
+            if (cover * runs > drop.z) {
+                float lengthwise = 0.4 * (2.0 * tail - 1.0);
+                drop = vec3(slow <= 0.0 || is_rear ? vec2(beside, lengthwise) : is_aside ? vec2(-lengthwise, beside) : vec2(beside, -lengthwise), cover * runs);
+            }
+        }
+    }
+    // Each drop is a lens in which the world stands on its head: the road above and the sky below.
+    vec3 right = normalize(cross(direction, vec3(0.0, 0.0, 1.0))), up = cross(right, direction);
+    // The pane's own axes as one sees them from here.
+    vec3 off = is_aside ? vec3(-drop.y, 0.0, drop.x) : vec3(-drop.y, drop.x, out_of.x > 0.0 ? 0.45 * drop.y : -0.45 * drop.y);
+    off = off * mat3(frame.cars[0]);
+    vec2 aslant = vec2(dot(off, right), dot(off, up));
+    aslant *= length(drop.xy) / max(length(aslant), 1e-4);
+    vec3 bent = normalize(direction - 0.55 * right * aslant.x - up * (0.75 * aslant.y - 0.10));
+    vec3 light = reflected(bent, 0.30) * (1.05 - 0.45 * dot(drop.xy, drop.xy));
+    float cover = clamp(drop.z, 0.0, 1.0) * (IS_DARK ? 0.45 : 0.72);
+    vec4 seen = vec4(mix(fitted(pane.rgb), display(max(light, vec3(0.0))), cover), mix(pane.a, 1.0, cover));
+    return mix(seen, vec4(display(0.012 * around(normal)), 1.0), blade);
+}
+
+#ifdef PHOTO
+// photo_end.frag does what follows, once all is there. Nothing here may be more than the image holds, or no number at all.
+vec3 fitted(vec3 light) {
+    return min(max(light, vec3(0.0)), vec3(2000.0));
+}
 
 vec3 display(vec3 light) {
-    light = max(light, vec3(0.0));
-    float peak = max(light.r, max(light.g, light.b));
-    if (!(peak > KNEE)) {
-        return light;
-    }
-    float room = 1.0 - KNEE;
-    float shown = 1.0 - room * room / (peak - KNEE + room);
-    float pale = 1.0 - 1.0 / (0.15 * (peak - shown) + 1.0);
-    return mix(light * (shown / peak), vec3(shown), pale);
+    return fitted(light);
 }
-
-// Half a step of the screen's 8 bits up or down, in a fixed pattern, so that the sky shows no steps.
-vec3 dithered(vec3 colour, vec2 pixel) {
-    float noise = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) - 0.5;
-    // One step is that much light, since the screen's numbers are about its square root.
-    return max(colour + noise * 2.0 * sqrt(colour) / 255.0, vec3(0.0));
-}
+#else
+#include "tones.glsl"
+#endif
 
 #endif

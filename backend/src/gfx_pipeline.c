@@ -1,4 +1,9 @@
 #include "gfx_internal.h"
+#include <SDL3/SDL_cpuinfo.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_thread.h>
+#include <SDL3/SDL_timer.h>
+#include <stdatomic.h>
 #include <string.h>
 
 // The renderings of an image. Each has its own attachments.
@@ -36,7 +41,7 @@ _Static_assert(sizeof(TbVertex) == 40 && sizeof(TbLineVertex) == 28, "vertex lay
 _Static_assert(sizeof(TbDraw) == 88 && offsetof(TbDraw, tint) == 64, "draw layout");
 _Static_assert(sizeof(TbQuad) == 56 && offsetof(TbQuad, u0) == 16 && offsetof(TbQuad, colour) == 32, "quad layout");
 // A multiple of 256, which is as much as a GPU may ask for between two blocks in a buffer.
-_Static_assert(sizeof(TbFrameBlock) == 1024, "uniform block layout");
+_Static_assert(sizeof(TbFrameBlock) == 1280, "uniform block layout");
 
 #define PUSH_SIZE 64u // a matrix; 128 bytes are guaranteed
 
@@ -156,10 +161,16 @@ static const PipelineDesc PIPELINES[TB_PIPELINE_COUNT] = {
     },
 };
 
-static int32_t create(const PipelineDesc *desc, VkFormat format, VkPipeline *out) {
+static bool shades_meshes(TbShader frag) {
+    return frag == TB_SHADER_MESH_FRAG || frag == TB_SHADER_PHOTO_MESH_FRAG || frag == TB_SHADER_PHOTO_LEAVES_FRAG;
+}
+
+static int32_t create(const PipelineDesc *desc, bool is_dark, VkFormat format, VkPipeline *out) {
     const bool has_frag = desc->frag != NO_SHADER, is_map = desc->pass == PASS_MAP;
-    const VkSpecializationMapEntry kind = {.constantID = 0, .offset = 0, .size = sizeof desc->kind};
-    const VkSpecializationInfo special = {1, &kind, sizeof desc->kind, &desc->kind};
+    const uint32_t constants[] = {desc->kind, is_dark ? VK_TRUE : VK_FALSE, (uint32_t)tb_gfx.samples};
+    const VkSpecializationMapEntry entries[] = {
+        {0, 0, sizeof *constants}, {1, sizeof *constants, sizeof *constants}, {2, 2 * sizeof *constants, sizeof *constants}};
+    const VkSpecializationInfo special = {COUNT(entries), entries, sizeof constants, constants};
     const VkPipelineShaderStageCreateInfo stages[] = {
         {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -172,7 +183,7 @@ static int32_t create(const PipelineDesc *desc, VkFormat format, VkPipeline *out
             .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
             .module = has_frag ? tb_gfx.shaders[desc->frag] : VK_NULL_HANDLE,
             .pName = "main",
-            .pSpecializationInfo = desc->frag == TB_SHADER_MESH_FRAG ? &special : NULL,
+            .pSpecializationInfo = shades_meshes(desc->frag) ? &special : NULL,
         },
     };
     const VkPipelineVertexInputStateCreateInfo input = {
@@ -204,7 +215,8 @@ static int32_t create(const PipelineDesc *desc, VkFormat format, VkPipeline *out
     const VkPipelineMultisampleStateCreateInfo multisample = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
         .rasterizationSamples = desc->pass == PASS_WORLD ? tb_gfx.samples : VK_SAMPLE_COUNT_1_BIT,
-        .alphaToCoverageEnable = desc->kind == LEAVES, // its alpha says how many of a pixel's samples it covers
+        // Its alpha says how many of a pixel's samples it covers. For the quality "photo", the shader says so by itself.
+        .alphaToCoverageEnable = desc->kind == LEAVES && desc->frag == TB_SHADER_MESH_FRAG,
     };
     const VkPipelineDepthStencilStateCreateInfo depth = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
@@ -261,27 +273,127 @@ static void destroy_pipelines(VkPipeline pipelines[TB_PIPELINE_COUNT]) {
     }
 }
 
+// A driver takes two seconds or more to compile them all, unless it has done so before: at the first start of a new version, and
+// after an update of the driver. So several threads share them, and the window goes on answering the system meanwhile.
+#define MAX_MAKERS 8
+
+typedef struct Making {
+    VkFormat format;
+    _Atomic uint32_t next, ended;
+    _Atomic int32_t code; // of the first one that failed, and then no more are begun
+    VkPipeline pipelines[2][TB_PIPELINE_COUNT]; // the second ones for the dark, where there are any
+} Making;
+
+static int SDLCALL make_some(void *data) {
+    Making *making = data;
+    for (uint32_t i; making->code == TB_OK && (i = making->next++) < 2 * TB_PIPELINE_COUNT;) {
+        const bool is_dark = i >= TB_PIPELINE_COUNT;
+        const PipelineDesc *desc = &PIPELINES[i % TB_PIPELINE_COUNT];
+        if (is_dark && desc->frag != TB_SHADER_MESH_FRAG) {
+            continue;
+        }
+        const int32_t code = create(desc, is_dark, making->format, &making->pipelines[is_dark][i % TB_PIPELINE_COUNT]);
+        int32_t before = TB_OK;
+        if (code != TB_OK) {
+            (void)atomic_compare_exchange_strong(&making->code, &before, code);
+        }
+    }
+    making->ended++;
+    return 0;
+}
+
+// The window's own thread calls this, as only that one may take the system's messages. They wait in SDL's queue.
+static int32_t make_all(Making *making) {
+    SDL_Thread *threads[MAX_MAKERS];
+    uint32_t count = 0;
+    const int cores = SDL_GetNumLogicalCPUCores();
+    const uint32_t wanted = cores < 2 ? 1 : cores > MAX_MAKERS ? MAX_MAKERS : (uint32_t)cores;
+    while (count < wanted && (threads[count] = SDL_CreateThread(make_some, "pipelines", making)) != NULL) {
+        count++;
+    }
+    if (count == 0) {
+        (void)make_some(making);
+    }
+    while (count > 0 && making->ended < count) {
+        if (tb_gfx.window) {
+            SDL_PumpEvents();
+        }
+        SDL_Delay(1);
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        SDL_WaitThread(threads[i], NULL);
+    }
+    return making->code;
+}
+
 int32_t tb_gfx_pipeline_set_format(VkFormat format) {
     if (tb_gfx.format == format) {
-        return TB_OK;
+        return tb_gfx_is_photo() ? tb_gfx_photo_prepare() : TB_OK; // which may have failed the last time
     }
     int32_t code = tb_gfx_wait(tb_gfx.submitted, TB_FRAME_TIMEOUT);
     if (code != TB_OK) {
         return code;
     }
+    tb_gfx_photo_abandon(); // it reads the format
     // Keep the old pipelines until the new ones exist, so that a failure leaves offscreen images working.
-    VkPipeline pipelines[TB_PIPELINE_COUNT] = {VK_NULL_HANDLE};
-    for (uint32_t i = 0; i < TB_PIPELINE_COUNT; i++) {
-        code = create(&PIPELINES[i], format, &pipelines[i]);
-        if (code != TB_OK) {
-            destroy_pipelines(pipelines);
-            return code;
-        }
+    Making making = {.format = format, .code = TB_OK};
+    code = make_all(&making);
+    if (code != TB_OK) {
+        destroy_pipelines(making.pipelines[0]);
+        destroy_pipelines(making.pipelines[1]);
+        return code;
     }
     destroy_pipelines(tb_gfx.pipelines);
-    memcpy(tb_gfx.pipelines, pipelines, sizeof pipelines);
+    destroy_pipelines(tb_gfx.dark_pipelines);
+    memcpy(tb_gfx.pipelines, making.pipelines[0], sizeof making.pipelines[0]);
+    memcpy(tb_gfx.dark_pipelines, making.pipelines[1], sizeof making.pipelines[1]);
     tb_gfx.format = format;
-    return TB_OK;
+    return tb_gfx_is_photo() ? tb_gfx_photo_prepare() : TB_OK;
+}
+
+// The same with the shaders that keep light in its range. The alpha of that image is not for the picture: see photo.glsl.
+static PipelineDesc for_photo(const PipelineDesc *plain, VkPipelineColorBlendAttachmentState *blend) {
+    PipelineDesc desc = *plain;
+    switch (plain->frag) {
+        case TB_SHADER_MESH_FRAG: desc.frag = plain->kind == 3 ? TB_SHADER_PHOTO_LEAVES_FRAG : TB_SHADER_PHOTO_MESH_FRAG; break;
+        case TB_SHADER_LINE_FRAG: desc.frag = TB_SHADER_PHOTO_LINE_FRAG; break;
+        case TB_SHADER_LEAF_FRAG: desc.frag = TB_SHADER_PHOTO_LEAF_FRAG; break;
+        default: break;
+    }
+    if (plain->blend && plain->blend != &NOTHING) {
+        *blend = *plain->blend;
+        blend->colorWriteMask = RGBA;
+        blend->srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        desc.blend = blend;
+    }
+    return desc;
+}
+
+int32_t tb_gfx_pipelines_for_photo(VkPipeline out[2][TB_PIPELINE_COUNT]) {
+    int32_t code = TB_OK;
+    for (uint32_t i = 0; i < TB_PIPELINE_COUNT && code == TB_OK; i++) {
+        if (PIPELINES[i].pass == PASS_SCREEN) {
+            continue;
+        }
+        VkPipelineColorBlendAttachmentState blend;
+        const PipelineDesc desc = for_photo(&PIPELINES[i], &blend);
+        code = create(&desc, false, TB_WIDE_FORMAT, &out[0][i]);
+        if (code == TB_OK && shades_meshes(desc.frag)) {
+            code = tb_gfx_photo_go_on();
+            code = code == TB_OK ? create(&desc, true, TB_WIDE_FORMAT, &out[1][i]) : code;
+        }
+        code = code == TB_OK ? tb_gfx_photo_go_on() : code;
+    }
+    return code;
+}
+
+VkPipeline tb_gfx_pipeline_now(TbPipeline pipeline) {
+    const bool is_photo = tb_gfx_is_photo() && tb_gfx.photo.world[0][pipeline];
+    const VkPipeline dark = is_photo ? tb_gfx.photo.world[1][pipeline] : tb_gfx.dark_pipelines[pipeline];
+    if (tb_gfx.is_dark && dark) {
+        return dark;
+    }
+    return is_photo ? tb_gfx.photo.world[0][pipeline] : tb_gfx.pipelines[pipeline];
 }
 
 static int32_t frame_layout_create(void) {
@@ -291,7 +403,12 @@ static int32_t frame_layout_create(void) {
         {TB_IMAGES_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {TB_IMAGES_BINDING + 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {TB_IMAGES_BINDING + 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {TB_IMAGES_BINDING + 3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {TB_IMAGES_BINDING + 4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {TB_IMAGES_BINDING + 5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {TB_SCANS_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
     };
+    _Static_assert(COUNT(bindings) == TB_SCANS_BINDING + 1, "a binding for each kind, and one for walls");
     const VkDescriptorSetLayoutCreateInfo layout = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
         .bindingCount = COUNT(bindings),
@@ -305,7 +422,7 @@ static int32_t frame_layout_create(void) {
     const uint32_t count = (TB_FRAMES_IN_FLIGHT + 1) * TB_VIEW_COUNT;
     const VkDescriptorPoolSize sizes[] = {
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, count},
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, count * (1 + TB_IMAGE_KINDS)},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, count * (2 + TB_IMAGE_KINDS)},
     };
     const VkDescriptorPoolCreateInfo pool = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
@@ -485,6 +602,8 @@ int32_t tb_gfx_pipeline_init(void) {
 
 void tb_gfx_pipeline_shutdown(void) {
     destroy_pipelines(tb_gfx.pipelines);
+    destroy_pipelines(tb_gfx.dark_pipelines);
+    tb_gfx_photo_shutdown();
     tb_gfx.format = VK_FORMAT_UNDEFINED;
     vkDestroyPipelineLayout(tb_gfx.device, tb_gfx.pipeline_layout, NULL);
     vkDestroyDescriptorPool(tb_gfx.device, tb_gfx.frame_pool, NULL);

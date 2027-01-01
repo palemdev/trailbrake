@@ -16,4 +16,4 @@
 
 **If you write to us,** we use your address to answer you, and for nothing else.
 
-Questions: [hello@trailbrake.gg](mailto:hello@trailbrake.gg)
+Questions, or want your data deleted? [hello@trailbrake.gg](mailto:hello@trailbrake.gg)

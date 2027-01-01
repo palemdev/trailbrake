@@ -3,6 +3,8 @@ Description=Official Trailbrake server %i
 PartOf=trailbrake.target
 After=network-online.target
 Wants=network-online.target
+# A version from before there were official servers has none of these files, and then this stays off.
+ConditionPathExists=/opt/trailbrake-server/current/official/%i.txt
 # Five faults in ten minutes, and it stays down.
 StartLimitIntervalSec=600
 StartLimitBurst=5

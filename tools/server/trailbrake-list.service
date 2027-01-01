@@ -3,6 +3,8 @@ Description=List of Trailbrake servers
 PartOf=trailbrake.target
 After=network-online.target
 Wants=network-online.target
+# A version from before there was a list can't keep one, and then this stays off.
+ConditionPathExists=/opt/trailbrake-server/current/official
 # Five faults in ten minutes, and it stays down.
 StartLimitIntervalSec=600
 StartLimitBurst=5

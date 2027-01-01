@@ -1,0 +1,10 @@
+[Unit]
+Description=Delete old logs of Trailbrake's servers each day
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+# Also after the machine was off at that hour.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

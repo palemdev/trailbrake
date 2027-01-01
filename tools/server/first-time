@@ -11,7 +11,8 @@ set -euo pipefail
 [ $# = 1 ] && [ "$(id -u)" = 0 ] || { sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 [[ $1 =~ ^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa)\ [A-Za-z0-9+/=]+(\ [^\"]*)?$ ]] || { echo "first-time: that isn't a public key" >&2; exit 1; }
 here=$(dirname "$(realpath "$0")")
-units=(trailbrake.target trailbrake-server.service trailbrake-official@.service trailbrake-list.service)
+units=(trailbrake.target trailbrake-server.service trailbrake-official@.service trailbrake-list.service
+    trailbrake-log.service trailbrake-log.timer)
 for unit in "${units[@]}"; do
     [ -e "$here/$unit" ] || { echo "first-time: $here/$unit is missing" >&2; exit 1; }
 done
@@ -29,15 +30,15 @@ chmod 440 /etc/sudoers.d/trailbrake-server.new
 visudo -cqf /etc/sudoers.d/trailbrake-server.new
 mv /etc/sudoers.d/trailbrake-server.new /etc/sudoers.d/trailbrake-server
 (cd "$here" && install -m 644 "${units[@]}" /etc/systemd/system/)
-# What they log has players' names and internet addresses. So it is apart from all else here, and deleted after 14 days,
-# as the website's page on privacy says: one file for each day, and the system looks once a day which are older.
-# journalctl --namespace=trailbrake shows it.
-printf '[Journal]\nStorage=persistent\nMaxFileSec=1day\nSystemMaxUse=200M\n' > /etc/systemd/journald@trailbrake.conf
-echo 'e /var/log/journal/*.trailbrake - - - m:13d' > /etc/tmpfiles.d/trailbrake.conf
+# What they log has players' names and internet addresses. So it is apart from all else here, and trailbrake-log.timer
+# deletes it after 14 days, as the website's page on privacy says. journalctl --namespace=trailbrake shows it. What a server
+# logged before this, or logs until its next start, is in the machine's own log, which also holds that of others.
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\n' > /etc/systemd/journald@trailbrake.conf
 for unit in trailbrake-server trailbrake-official@ trailbrake-list; do
     install -d -m 755 "/etc/systemd/system/$unit.service.d"
     printf '[Service]\nLogNamespace=trailbrake\n' > "/etc/systemd/system/$unit.service.d/log.conf"
 done
 systemctl daemon-reload
 systemctl enable trailbrake.target trailbrake-server trailbrake-list trailbrake-official@{falkenbruch,rabenkamm,moewenkai}
+systemctl enable --now trailbrake-log.timer
 echo "first-time: ready for tools/server/deploy"

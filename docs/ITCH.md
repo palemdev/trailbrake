@@ -88,7 +88,7 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 
 ## The description
 
-This is the text for the release `7cc32624` of 2026-12-31, and it is on the page.
+This is the text for the release `d26b6818` of 2027-01-01, and it is on the page.
 
 The owner decided on 2026-12-31 that the game is in beta from that release on, so its versions are called "beta DATE COMMIT". The uploads keep their names with "alpha", such as `windows-alpha`: under a new name they would be other uploads, and the itch app and the links of players would stay with the old ones.
 
@@ -102,14 +102,15 @@ The owner decided on 2026-12-31 that the game is in beta from that release on, s
 >
 > - Windows: the itch app is the easiest way. If you download it with a browser, unpack the whole zip and start `Trailbrake.exe`. Windows may show "Windows protected your PC", because the game isn't signed yet. Choose "More info" and then "Run anyway".
 > - Linux: unpack it and run `./Trailbrake`.
+> - Mac: unpack it and open Trailbrake. macOS may say that it can't check the app, because Apple hasn't seen it. Then open System Settings, "Privacy & Security", scroll down and choose "Open Anyway".
 > - The downloads named "server" are only for people who want to run a server.
 >
 > **You need**
 >
-> - Windows 10 or 11, or a Linux from about 2022 or later with a processor that has AVX2
-> - A graphics card with Vulkan 1.3, and its newest driver
+> - Windows 10 or 11, or a Linux from about 2022 or later with a processor that has AVX2, or a Mac with Apple's own processor (M1 or later) and macOS 12 or later
+> - On Windows and Linux, a graphics card with Vulkan 1.3, and its newest driver
 > - Best with an Xbox controller. Keyboard and mouse work too. Steering wheels work too, and were tested with direct drive. A strong one can hurt your hands, so please read [this](https://github.com/palemdev/trailbrake/blob/main/docs/WHEEL-TEST.md) before you connect it.
-> - VR is in beta, and was tested on Windows and Linux.
+> - VR is in beta, and was tested on Windows and Linux. There is no VR on a Mac.
 >
 > **Controls:** the start screen shows the main ones until you have driven once, then the pause does, and the settings list them all and let you change them. Start or Escape opens the pause. F11 changes between fullscreen and a window.
 >

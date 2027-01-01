@@ -1,5 +1,6 @@
 {
   "releases": {
+    "d26b6818": "windows linux macos",
     "7cc32624": "windows linux macos",
     "ea2877f0": "windows linux macos"
   },

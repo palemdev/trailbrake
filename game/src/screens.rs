@@ -62,6 +62,10 @@ pub enum Screen {
     FirstCard,
     /// Whom to drive with.
     Multiplayer,
+    /// The same on servers that others run.
+    OtherServers,
+    /// To show a race to viewers.
+    Broadcast,
     /// On the way to a server, or after the connection has ended.
     Connecting,
     Settings(Sheet),
@@ -204,6 +208,8 @@ impl Screen {
             Screen::FirstOver => first::over(game),
             Screen::FirstCard => first::card(game),
             Screen::Multiplayer => multiplayer::page(game),
+            Screen::OtherServers => multiplayer::others(game),
+            Screen::Broadcast => multiplayer::broadcast(game),
             Screen::Connecting => online::connecting(game),
             Screen::Settings(sheet) => settings::page(sheet, game),
             Screen::Graphics => graphics::page(game),
@@ -240,7 +246,8 @@ impl Screen {
             Screen::First(first) => first.answer(answer, game),
             Screen::FirstOver => first::answer_over(answer, game),
             Screen::FirstCard => first::answer_card(answer, game),
-            Screen::Multiplayer => multiplayer::answer(answer, game),
+            Screen::Multiplayer | Screen::OtherServers => multiplayer::answer(answer, game, false),
+            Screen::Broadcast => multiplayer::answer(answer, game, true),
             Screen::Connecting => online::answer_connecting(answer, game),
             Screen::Settings(sheet) => settings::answer(sheet, answer, game),
             Screen::Graphics => graphics::answer(answer, game),
@@ -424,7 +431,7 @@ impl Pages {
 
     /// Whether the list of servers is in sight.
     pub fn has_list(&self) -> bool {
-        self.stack.top().is_some_and(|screen| matches!(screen, Screen::Multiplayer))
+        self.stack.top().is_some_and(|screen| matches!(screen, Screen::Multiplayer | Screen::OtherServers))
     }
 
     /// Whether it is open with no other page above it, or with that of the first drive, which has a car and a track too.

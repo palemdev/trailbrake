@@ -46,9 +46,10 @@ def type_in(acts, text):
 def by_the_pages(port):
     """Types an address with a mistake in it, joins, drives, leaves, and finds the server on the page again."""
     acts = List(2500).keys(DOWN, DOWN, ENTER, gap=300)
-    type_in(acts, "a b").keys(*[BACKSPACE] * 3)
-    type_in(acts, f"localhost:{port}").keys(DOWN)
+    acts.keys(DOWN)
     type_in(acts, "Paula").keys(KEY_T, DOWN, ENTER, gap=300)
+    type_in(acts, "a b").keys(*[BACKSPACE] * 3)
+    type_in(acts, f"localhost:{port}").keys(DOWN, ENTER, gap=300)
     acts.time += 3500
     acts.do("key", KEY_W, 1, 3000).do("key", KEY_W, 0)
     acts.keys(ESCAPE, UP, UP, gap=400).keys(ENTER, gap=1500).keys(DOWN, ENTER, gap=600)
@@ -209,8 +210,8 @@ def main():
     # The server's track under another name. Its content tells.
     renamed = play("renamed", stays(), *to_own, "--track", f"{folder}/renamed.track")
     lacking = play("lacking", stays(), *to_own)
-    # Its server has been in the list for a while. The row is above the field that has the focus.
-    chooser = play("chooser", List(4000).keys(UP, ENTER, gap=300), "--servers", f"{folder}/servers.txt")
+    # Its server has been in the list for a while, on the page "Other servers" and there below "Join".
+    chooser = play("chooser", List(4000).keys(DOWN, DOWN, ENTER, DOWN, DOWN, ENTER, gap=300), "--servers", f"{folder}/servers.txt")
     # The race runs by then.
     time.sleep(16)
     late = play("late", List(5000).keys(KEY_T).do("quit", wait=0), "--join", f"localhost:{race_port}", "--player", "Late")

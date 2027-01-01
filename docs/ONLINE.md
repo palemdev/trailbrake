@@ -35,7 +35,7 @@ So this step needs no web service of our own, no encryption and no new name in t
 - **The game asks no server of the list itself.** Otherwise opening the page would show the player's internet address to everybody who runs one.
 - **Nobody can list somebody else's address,** or use the list to flood one: the question holds a number that only who hears it can send back, and it is no longer than the announcement. Strangers get at most 500 questions a second, and 8 from one address. And since every server answers such a question, the answer says whether it has `listed = yes`.
 - **A server of another version** is in the list, but can't be joined, and the list says why.
-- **Official ones come first,** and no other server can say that it is one. It can only choose its name, so the page shows the official ones under a heading of their own.
+- **Official ones come first,** and no other server can say that it is one. It can only choose its name, so the official ones have the page "Multiplayer" to themselves. All others are one step further, under "Other servers", where one also joins by address. The owner decided so, to keep the page simple.
 - **At most 300 others, and 8 from one address,** or from one /48 with IPv6. `--refuse IP` leaves all of that out.
 - **When the keeper begins anew,** the official servers are there at once, and the others within a minute.
 - **Typing an address** works as before, also if the list can't be reached.

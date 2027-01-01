@@ -1717,7 +1717,10 @@ impl<'a> Game<'a> {
         if before.as_ref().map(|before| &before.connection) != Some(&now.connection) {
             say(&format!("Server: {:?}", now.connection));
             if let (Connection::Online, Some(wish)) = (&now.connection, &self.wish) {
-                self.servers.remember(&wish.address);
+                // An official one is on the page anyway.
+                if !self.servers.listing.is_official(&wish.address) {
+                    self.servers.remember(&wish.address);
+                }
                 self.is_there_since.get_or_insert(Instant::now());
             }
         }

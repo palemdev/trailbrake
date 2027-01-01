@@ -36,6 +36,7 @@ pub struct Listing {
     pub file: Option<String>,
     version: String,
     is_awaited: bool,
+    has_answer: bool,
     asked: Option<Instant>,
     /// The last answer was one.
     is_good: bool,
@@ -48,12 +49,17 @@ pub struct Listing {
 
 impl Listing {
     pub fn new(file: Option<String>, version: String) -> Listing {
-        Listing { file, version, is_awaited: false, asked: None, is_good: false, heard: None, servers: Vec::new(), seen: Vec::new() }
+        Listing { file, version, is_awaited: false, has_answer: false, asked: None, is_good: false, heard: None, servers: Vec::new(), seen: Vec::new() }
     }
 
     /// Only a release asks the website. No server there has the version of another build, and a test asks no real network.
     pub fn is_offered(&self) -> bool {
         self.file.is_some() || Newest::of(&self.version) != Newest::Never
+    }
+
+    /// Whether no answer has come so far, not even a bad one.
+    pub fn is_new(&self) -> bool {
+        self.is_offered() && !self.has_answer
     }
 
     pub fn is_awaited(&self) -> bool {
@@ -71,7 +77,7 @@ impl Listing {
 
     /// `None` if none came. The list stays as it was then, for about a minute.
     pub fn hear(&mut self, answer: Option<&str>) {
-        self.is_awaited = false;
+        (self.is_awaited, self.has_answer) = (false, true);
         let servers = answer.and_then(read_list);
         self.is_good = servers.is_some();
         if self.is_good {
@@ -85,6 +91,10 @@ impl Listing {
                 self.seen.push(server.address.clone());
             }
         }
+    }
+
+    pub fn is_official(&self, address: &str) -> bool {
+        self.servers.iter().any(|server| server.is_official && server.address == address)
     }
 
     pub fn address(&self, number: usize) -> Option<&str> {
@@ -102,7 +112,7 @@ impl Listing {
         } else if self.is_awaited || self.asked.is_none() {
             Some("Looking for servers.")
         } else {
-            Some("The list can't be reached right now. You can still join by address.")
+            Some("The list can't be reached right now. You can still join by address, under \"Other servers\".")
         }
     }
 
@@ -153,14 +163,14 @@ mod tests {
     #[test]
     fn a_server_keeps_its_number() {
         let mut listing = Listing::new(None, String::from(VERSION));
-        assert!(listing.is_due() && listing.remark() == Some("Looking for servers."));
+        assert!(listing.is_due() && listing.is_new() && listing.remark() == Some("Looking for servers."));
         listing.ask();
         assert!(!listing.is_due() && listing.is_awaited());
         listing.hear(Some(&write_list(&[server("a:1", 0), server("b:1", 3)])));
         assert!(!listing.is_due() && !listing.is_awaited() && listing.remark().is_none());
         let first = rows(&listing);
         assert!(first[1].cells[1..] == ["GT3", "18:30", "3 / 12"] && first[1].why_not.is_none(), "{:?}", first[1]);
-        assert!(first[0].is_official && !first[1].is_official);
+        assert!(first[0].is_official && !first[1].is_official && listing.is_official("a:1") && !listing.is_official("b:1"));
         listing.hear(Some(&write_list(&[server("c:1", 5), server("b:1", 3)])));
         let numbers: Vec<usize> = rows(&listing).iter().map(|row| row.number).collect();
         assert!(numbers == [2, 1] && listing.address(2) == Some("c:1"));
@@ -188,7 +198,7 @@ mod tests {
         let mut listing = Listing::new(None, String::from(VERSION));
         listing.ask();
         listing.hear(Some("<html>"));
-        assert!(listing.remark().unwrap().contains("can't be reached"));
+        assert!(!listing.is_new() && listing.remark().unwrap().contains("can't be reached"));
         listing.hear(None);
         assert!(listing.remark().unwrap().contains("can't be reached"));
         listing.hear(Some(&write_list(&[])));

@@ -12,7 +12,7 @@ Up to twelve people drive together on a server. Anybody can run one: on the PC t
    - **Windows:** double-click `Start server.cmd`. If Windows shows "Windows protected your PC", choose "More info" and "Run anyway", since the program isn't signed yet. When the firewall asks, allow it.
    - **Linux:** run `./trailbrake-server`.
    - **macOS:** run `./trailbrake-server` in the Terminal. If macOS blocks it, run `xattr -dr com.apple.quarantine .` in this folder first.
-4. In the game, choose "Multiplayer" and type the address. On the same PC that is `localhost`.
+4. In the game, choose "Multiplayer" and "Other servers", and type the address. On the same PC that is `localhost`.
 
 Ctrl+C ends it. Everybody who plays there is then told that the connection is lost.
 
@@ -27,7 +27,7 @@ The server uses **UDP port 47800**, or another one from `server.txt`. An address
 - **If that doesn't work,** your connection may share its IPv4 address with others, as many do with mobile internet and some with cable. Then no port can be passed on. Over IPv6 it may still work: open the port for your PC in the router, and give out its IPv6 address, written like `[2001:db8::20]:47800`. Your players need IPv6 too. Otherwise a small rented machine helps.
 - **On a rented machine,** open the UDP port in its firewall, and in the provider's if there is one.
 
-**To be found by everybody,** write `listed = yes` in `server.txt`. Then the server is in the list under "Multiplayer" in the game, with its name, address, track, car, time of day and number of players, which anybody can read. Usually it is `no`, and then only those find it who know the address. It is there a moment after the start and for about a minute after the end. A server that nobody can reach from outside doesn't show up, and neither do more than 8 from one address, or one /48 with IPv6. Who keeps another list, say for a league, gives its address with `list = my-list.example`. That doesn't make a server private: `listed = yes` means that any list may have it.
+**To be found by everybody,** write `listed = yes` in `server.txt`. Then the server is in the list under "Multiplayer" and "Other servers" in the game, with its name, address, track, car, time of day and number of players, which anybody can read. Usually it is `no`, and then only those find it who know the address. It is there a moment after the start and for about a minute after the end. A server that nobody can reach from outside doesn't show up, and neither do more than 8 from one address, or one /48 with IPv6. Who keeps another list, say for a league, gives its address with `list = my-list.example`. That doesn't make a server private: `listed = yes` means that any list may have it.
 
 To see whether it can be reached, run this from another network:
 
@@ -75,7 +75,7 @@ Who loses the connection keeps their place for a while, and gets it back when th
 
 ## Show the race to others
 
-Somebody can broadcast the race, for a stream or for friends. They join with "Join as broadcaster" on the page "Multiplayer", with the same version of the game, and see all cars from any camera, with graphics for viewers. They never have a car and take no player's place, and OBS or another program films their window.
+Somebody can broadcast the race, for a stream or for friends. They join under "Multiplayer", "Other servers" and "Broadcast a race", with the same version of the game, and see all cars from any camera, with graphics for viewers. They never have a car and take no player's place, and OBS or another program films their window.
 
 - **`most_casters`** in `server.txt` says how many may do so at once: 0 to 4, and usually 2. Everybody's table shows how many there are.
 - **Set a `caster_code` for a league.** Without one, anybody who knows the address can take these places. It has 8 to 32 letters, digits and signs, but no `#`. Don't take an ordinary word, since programs try those first. Give it only to those who broadcast.

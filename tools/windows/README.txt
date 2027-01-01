@@ -49,9 +49,10 @@ IF SOMETHING IS WRONG
 
   The game sends nothing about you by itself. At its start it asks
   trailbrake.gg which versions are out, to tell you of a new one. "Look for
-  new versions" in Settings, Driving, turns that off. A recording holds the
-  car, the track's name, your inputs and how the car moved. The log names
-  your Windows version, your graphics card and folders on your PC.
+  new versions" in Settings, Driving, turns that off. While the page
+  "Multiplayer" is open, it asks there for the list of servers. A recording
+  holds the car, the track's name, your inputs and how the car moved. The log
+  names your Windows version, your graphics card and folders on your PC.
 
 SETTINGS
   They are in settings.txt in the same folder. Without that file, the game

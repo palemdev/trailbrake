@@ -21,9 +21,6 @@ const AGAIN: Duration = Duration::from_secs(15);
 pub struct Row {
     /// Stays the same for a server while the game runs, whoever else comes and goes.
     pub number: usize,
-    /// The list says so, and the server can't. Its name can claim anything.
-    pub is_official: bool,
-    pub players: u8,
     /// Of the day there.
     pub minute: u16,
     /// The track's file, if the game has it.
@@ -88,13 +85,21 @@ impl Listing {
         if self.is_good {
             self.heard = Some(Instant::now());
         }
-        if self.is_good || self.heard.is_none_or(|heard| heard.elapsed() >= PATIENCE) {
-            self.servers = servers.unwrap_or_default();
+        if let Some(servers) = servers {
+            self.servers = servers;
         }
+        self.expire();
         for server in &self.servers {
             if !self.seen.contains(&server.address) {
                 self.seen.push(server.address.clone());
             }
+        }
+    }
+
+    /// Once per frame while the page is open. After a long drive, nobody sees who was there before it.
+    pub fn expire(&mut self) {
+        if self.heard.is_some_and(|heard| heard.elapsed() >= PATIENCE) {
+            (self.servers, self.heard, self.is_good, self.has_answer) = (Vec::new(), None, false, false);
         }
     }
 
@@ -117,18 +122,17 @@ impl Listing {
         } else if self.is_awaited || self.asked.is_none() {
             Some("Looking for servers.")
         } else {
-            Some("The list can't be reached right now. You can still join by address, under \"Other servers\".")
+            Some("The list can't be reached right now. Joining by address still works.")
         }
     }
 
-    pub fn rows(&self, cars: &Cars, tracks: &Tracks) -> Vec<Row> {
+    /// Either the official ones or all others. The list says which those are, since a server's name can claim anything.
+    pub fn rows(&self, cars: &Cars, tracks: &Tracks, are_official: bool) -> Vec<Row> {
         let row = |server: &Listed| {
             let (car, track) = (cars.named(&server.car), tracks.named(&server.track));
             let time = format!("{:02}:{:02}", server.minute / 60, server.minute % 60);
             Row {
                 number: self.seen.iter().position(|address| *address == server.address).unwrap_or(0),
-                is_official: server.is_official,
-                players: server.players,
                 minute: server.minute,
                 path: track.map(|track| String::from(tracks.path(track))),
                 name: server.name.clone(),
@@ -146,7 +150,7 @@ impl Listing {
                 },
             }
         };
-        self.servers.iter().map(row).collect()
+        self.servers.iter().filter(|server| server.is_official == are_official).map(row).collect()
     }
 }
 
@@ -165,7 +169,8 @@ mod tests {
     }
 
     fn rows(listing: &Listing) -> Vec<Row> {
-        listing.rows(&Cars::new("content/cars", None, Vec::new()), &Tracks::new("content/tracks", None, false))
+        let (cars, tracks) = (Cars::new("content/cars", None, Vec::new()), Tracks::new("content/tracks", None, false));
+        [true, false].into_iter().flat_map(|are_official| listing.rows(&cars, &tracks, are_official)).collect()
     }
 
     #[test]
@@ -178,7 +183,7 @@ mod tests {
         assert!(!listing.is_due() && !listing.is_awaited() && listing.remark().is_none());
         let first = rows(&listing);
         assert!(first[1].cells[1..] == ["GT3", "18:30", "3 / 12"] && first[1].why_not.is_none(), "{:?}", first[1]);
-        assert!(first[0].is_official && !first[1].is_official && listing.is_official("a:1") && !listing.is_official("b:1"));
+        assert!(first[0].help.contains("official") && !first[1].help.contains("official") && listing.is_official("a:1") && !listing.is_official("b:1"));
         listing.hear(Some(&write_list(&[server("c:1", 5), server("b:1", 3)])));
         let numbers: Vec<usize> = rows(&listing).iter().map(|row| row.number).collect();
         assert!(numbers == [2, 1] && listing.address(2) == Some("c:1"));
@@ -186,8 +191,9 @@ mod tests {
         listing.hear(None);
         assert!(rows(&listing).len() == 2);
         listing.heard = Instant::now().checked_sub(PATIENCE);
+        listing.expire();
+        assert!(rows(&listing).is_empty() && listing.is_new());
         listing.hear(None);
-        assert!(rows(&listing).is_empty());
         assert!(listing.remark().unwrap().contains("can't be reached"));
     }
 

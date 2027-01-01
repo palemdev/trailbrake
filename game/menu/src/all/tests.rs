@@ -5,7 +5,8 @@ use super::drawing::written;
 use super::layout::{layout, View};
 use super::navigation::stepped;
 use super::{Answer, Device, Entrance, Item, Kind, Menu, Page, Place, Press, WheelHints};
-use canvas::{Canvas, Sheet};
+use math::vec3;
+use canvas::{Icon, Map, Canvas, Sheet};
 use tb_types::{Event, PadId, PadKind, Quad, Texture, WheelId, WHITE};
 
 const LETTERS: Texture = WHITE;
@@ -359,6 +360,9 @@ fn everything_is_in_the_window_and_below_a_notice() {
         long.items[1] = long.items[1].clone().large().with_state(&"As it stands ".repeat(9));
         long.items[7] = long.items[7].clone().quiet();
         long.has_sign = true;
+        let marks = vec![(Icon::Night, "23:00 ".repeat(9)), (Icon::Person, String::from("2 / 12"))];
+        let corners = [vec3(0.0, 0.0, 0.0), vec3(900.0, 0.0, 0.0), vec3(400.0, 300.0, 0.0)];
+        long.items.push(item(10, Kind::Tile { map: Map::with_line(&corners, 7.5), about: "A long name of a car ".repeat(9), marks }));
         long.items.push(Item::text(&"Many words. ".repeat(60)));
         let columns = vec!["Left and right ".repeat(6), String::from("D")];
         long.items.push(item(8, Kind::Row(columns.clone())));

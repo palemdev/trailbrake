@@ -8,7 +8,7 @@ name = Trailbrake server
 # The UDP port, for IPv4 and IPv6. It has to be open in the firewall, and at home the router has to pass it on.
 port = 47800
 
-# Whether the server is in the list that everybody sees in the game under "Multiplayer": yes or no. With yes, it tells
+# Whether the server is in the list that everybody sees in the game under "Multiplayer", "Other servers": yes or no. With yes, it tells
 # trailbrake.gg each minute that it is there, and its address, its name and how many are playing are public. It only shows up
 # if players from outside can reach it.
 listed = no

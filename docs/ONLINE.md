@@ -4,9 +4,9 @@ Status: a plan of 2027-01-01. It replaces a much larger one with a calendar, rac
 
 ## What it is
 
-- **"Multiplayer" shows a list of servers:** name, track, car, time of day, and how many are there. One click joins.
+- **"Multiplayer" shows the official servers:** name, track, car, time of day, and how many are there. One click joins.
 - **A couple of official servers run all the time,** each with a track, a car and an hour of its own. Practice and race take turns, as today.
-- **Servers that others run** are in the same list, if they want to be.
+- **Servers that others run** are one page further, under "Other servers", if they want to be.
 - **An account** gives a protected name on the official servers and a profile picture, and lets us ban somebody.
 
 **Later, each with a plan of its own:** rating, race history, statistics. **Not planned:** a calendar, entering races, chat.

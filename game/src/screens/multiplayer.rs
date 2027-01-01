@@ -36,9 +36,9 @@ fn address(game: &Game) -> Item {
 
 pub(super) fn page(game: &Game) -> Page {
     let servers = &game.servers;
-    let rows = servers.listing.rows(&game.options.garage, &game.options.tracks);
+    let rows = servers.listing.rows(&game.options.garage, &game.options.tracks, true);
     let mut items = vec![Item::heading("Official servers")];
-    items.extend(rows.into_iter().filter(|row| row.is_official).map(|row| {
+    items.extend(rows.into_iter().map(|row| {
         let [track, car, time, drivers] = &row.cells;
         let map = row.path.as_ref().and_then(|path| game.sketches.of(path)).cloned();
         let marks = vec![(Icon::of_minute(row.minute), time.clone()), (Icon::Person, drivers.clone())];
@@ -60,7 +60,7 @@ pub(super) fn page(game: &Game) -> Page {
 /// Those that others run.
 pub(super) fn others(game: &Game) -> Page {
     let servers = &game.servers;
-    let rows = servers.listing.rows(&game.options.garage, &game.options.tracks);
+    let rows = servers.listing.rows(&game.options.garage, &game.options.tracks, false);
     let mut items = vec![
         Item::heading("By address"),
         address(game),
@@ -72,7 +72,7 @@ pub(super) fn others(game: &Game) -> Page {
     }));
     items.push(Item::new(0, "Players' servers", Kind::Heading(["Track", "Car", "Time", "Drivers"].map(String::from).to_vec())));
     let heads = items.len();
-    items.extend(rows.into_iter().filter(|row| !row.is_official).map(|row| Item {
+    items.extend(rows.into_iter().map(|row| Item {
         why_not: row.why_not,
         ..Item::new(LISTED + row.number as Id, &row.name, Kind::Row(row.cells.to_vec())).with_help(&row.help)
     }));
@@ -119,6 +119,8 @@ pub(super) fn answer(answer: &Answer, game: &mut Game, casts: bool) -> Step {
         }
         Answer::Chosen(OTHERS) => return Step::Open(Screen::OtherServers),
         Answer::Chosen(BROADCAST) if !casts => return Step::Open(Screen::Broadcast),
+        // The code comes after the address there, and a server counts each wrong one.
+        Answer::Chosen(ADDRESS) if casts => {}
         // Enter in a field goes on at once too, if there is an address.
         Answer::Chosen(JOIN | ADDRESS | BROADCAST | CODE) => {
             if servers.why_not().is_none() {
@@ -129,6 +131,10 @@ pub(super) fn answer(answer: &Answer, game: &mut Game, casts: bool) -> Step {
         Answer::Chosen(id) => {
             let listed = id.checked_sub(LISTED).and_then(|number| servers.listing.address(number as usize)).map(String::from);
             if let Some(address) = listed.or(last(*id, servers)) {
+                // Whoever broadcasts from there next finds it on that page.
+                if !servers.listing.is_official(&address) {
+                    servers.address = address.clone();
+                }
                 return join(game, &address, false);
             }
         }

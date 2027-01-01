@@ -241,7 +241,7 @@ trailbrake-server --probe ADDRESS    asks a running server for its version and n
 - **The log** goes to the standard output: who joined and left, laps, results, the longest tick, and counts of dropped packets.
 - **It comes with each release** as a download of its own on itch.io.
 
-**In the game,** the start screen has "Multiplayer", with fields for an address and a name, and the last eight servers. `--join ADDRESS` and `--player NAME` do the same from outside, and `--broadcast` with `--code CODE` joins as a broadcaster. `--name` is the window's title.
+**In the game,** the start screen has "Multiplayer", with the official servers and a field for a name. "Other servers" there has the field for an address, the servers of players and the last eight. `--join ADDRESS` and `--player NAME` do the same from outside, and `--broadcast` with `--code CODE` joins as a broadcaster. `--name` is the window's title.
 
 ### The owner's server
 

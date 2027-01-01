@@ -74,7 +74,8 @@ case "$#${1:-}" in
         there "cd $place; echo \"now: \$(readlink current)\"; echo \"before: \$(cat before 2> /dev/null)\"; ls releases
             for unit in trailbrake-server trailbrake-list trailbrake-official@{falkenbruch,rabenkamm,moewenkai}; do echo \"\$unit: \$(systemctl is-active \$unit)\"; done; cat /run/trailbrake-list/servers.txt" || true
         answers && is_fine=1 || is_fine=
-        officials_answer && [ -n "$is_fine" ]
+        officials_answer || is_fine=
+        list_runs "$(there "cat $place/current/version")" && [ -n "$is_fine" ]
         exit
         ;;
     1--back)

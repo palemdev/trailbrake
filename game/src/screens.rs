@@ -420,7 +420,15 @@ impl Pages {
     pub fn notice_connection(&mut self, game: &Game) {
         let is_over = game.online().is_some_and(|now| matches!(now.connection, Connection::Over(_)));
         if is_over && !self.stack.has(|screen| matches!(screen, Screen::Connecting)) {
-            self.open_multiplayer(true);
+            self.open_multiplayer(false);
+            // By the page that leads there.
+            if let Some(wish) = game.wish().filter(|wish| !game.servers.listing.is_official(&wish.address)) {
+                self.open(Screen::OtherServers);
+                if wish.casts.is_some() {
+                    self.open(Screen::Broadcast);
+                }
+            }
+            self.open(Screen::Connecting);
         }
     }
 

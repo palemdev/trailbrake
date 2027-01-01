@@ -40,7 +40,10 @@ fn every_drawing_is_in_the_image_and_apart_from_the_others() {
     for sign in &sheet.signs {
         cells.extend(sign.parts);
     }
-    assert!(cells.len() == 18 * 100 + 9 * 13 + 14 + 12 + 6 * 32 + 2 * (3 + 33) + 4 * 2);
+    for icons in &sheet.icons {
+        cells.extend(icons.cells);
+    }
+    assert!(cells.len() == 18 * 100 + 9 * 13 + 14 + 12 + 6 * 32 + 2 * (3 + 33) + 4 * 2 + 4 * 4);
     for cell in &cells {
         // A clear frame around each, and something fully covered in it.
         for x in cell.x - 1..cell.x + cell.width + 1 {

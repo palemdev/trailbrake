@@ -550,8 +550,9 @@ impl<'a> Game<'a> {
     /// Asks for the list of servers now and then while its page is open.
     pub fn follow_list(&mut self, backend: &mut Backend, is_open: bool) {
         if is_open {
-            let rows = self.servers.listing.rows(&self.options.garage, &self.options.tracks);
-            let paths: Vec<&str> = rows.iter().filter(|row| row.is_official).filter_map(|row| row.path.as_deref()).collect();
+            self.servers.listing.expire();
+            let rows = self.servers.listing.rows(&self.options.garage, &self.options.tracks, true);
+            let paths: Vec<&str> = rows.iter().filter_map(|row| row.path.as_deref()).collect();
             self.sketches.pass(&paths);
         }
         let listing = &mut self.servers.listing;

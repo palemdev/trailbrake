@@ -644,3 +644,18 @@ fn a_banner_is_beside_the_page_or_in_it() {
     };
     assert!(first(true) == first(false));
 }
+
+/// In a small window the card's lines are below the items, where a finger or the mouse gets to them too.
+#[test]
+fn nothing_happens_on_the_lines_of_a_card_in_the_page() {
+    let size = (640, 360);
+    let mut with_card = page(vec![item(1, Kind::Button)]);
+    with_card.card = vec![Item::heading("Controls"), Item::fact("Throttle", "W"), Item::fact("Brake", "S")];
+    let mut player = with_mouse(with_card.clone());
+    player.menu.quads(&with_card, size, 0.0);
+    let sheet = Sheet::new();
+    let canvas = Canvas::new(&sheet, LETTERS, size.0 as f64, size.1 as f64);
+    let place = layout(&canvas, &player.menu.placed(&with_card), &player.menu.view(&with_card));
+    let found: Vec<_> = place.rows.iter().map(|row| clicks(&mut player, pixel(&place, 200.0, row.top + 0.5 * row.height))).collect();
+    assert!(found == [vec![Answer::Chosen(1)], vec![], vec![], vec![]], "{found:?}");
+}

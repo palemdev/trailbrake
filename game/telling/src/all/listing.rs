@@ -23,6 +23,7 @@ pub struct Row {
     pub number: usize,
     /// The list says so, and the server can't. Its name can claim anything.
     pub is_official: bool,
+    pub players: u8,
     pub name: String,
     /// The track, the car, the time of day and how many are there.
     pub cells: [String; 4],
@@ -123,6 +124,7 @@ impl Listing {
             Row {
                 number: self.seen.iter().position(|address| *address == server.address).unwrap_or(0),
                 is_official: server.is_official,
+                players: server.players,
                 name: server.name.clone(),
                 cells: [
                     String::from(track.map_or(server.track.as_str(), |track| tracks.name(track))),

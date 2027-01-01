@@ -39,10 +39,11 @@ pub(super) fn page(game: &Game) -> Page {
     let mut items = vec![Item::heading("Official servers")];
     items.extend(rows.into_iter().filter(|row| row.is_official).map(|row| {
         let [track, car, time, drivers] = &row.cells;
+        let there = if row.players == 0 { String::from("empty") } else { format!("{} driving", row.players) };
         Item { why_not: row.why_not, ..Item::button(LISTED + row.number as Id, track) }
             .large()
-            .with_state(&format!("{car}, {time}   {drivers}"))
-            .with_help(&format!("{}. Everybody can join, and {drivers} places are taken.", row.name))
+            .with_state(&format!("{car}, {time}, {there}"))
+            .with_help(&format!("{}. Everybody drives the {car}, and {drivers} places are taken.", row.name))
     }));
     if items.len() == 1 {
         let why_not = servers.listing.remark().unwrap_or("No official server is running right now.");
@@ -51,7 +52,7 @@ pub(super) fn page(game: &Game) -> Page {
     }
     items.push(field(NAME, "Your name", &servers.name, MOST_NAME, "Driver").with_help("The others see it above your car."));
     items.push(Item::button(OTHERS, "Other servers").quiet().with_help("Those that players run, and how to join a friend by address."));
-    Page { subtitle: String::from("Everybody drives the server's car"), ..side("Multiplayer", items) }
+    Page { place: Place::Wide, ..side("Multiplayer", items) }
 }
 
 /// Those that others run.

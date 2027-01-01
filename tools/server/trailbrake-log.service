@@ -1,0 +1,10 @@
+# Deletes what Trailbrake's servers have logged 14 days ago. It begins a new file each day, also if nobody was there, since
+# a file goes only as a whole.
+[Unit]
+Description=Delete old logs of Trailbrake's servers
+
+[Service]
+Type=oneshot
+# So that this log can be reached also if no server runs.
+LogNamespace=trailbrake
+ExecStart=/usr/bin/journalctl --namespace=trailbrake --rotate --vacuum-time=13d

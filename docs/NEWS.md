@@ -2,6 +2,17 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
+## Official servers, one click away
+
+- **Three official servers run all the time:** open "Multiplayer" and choose one. The Falkenbruchring with the roadster by day, the Rabenkamm with the GT3 in the evening, and the Möwenkai with the touring car at night. You see how many people are on each.
+- **One person is enough:** the computer's drivers fill the grid, and practice and races take turns. You need no account.
+- **Servers of other players** are under "Other servers", where you also join by address.
+- **Do you run a server?** With `listed = yes` in `server.txt`, everybody finds it there if it can be reached from outside, and can then see its address. `hour` sets its time of day, such as 21.
+- While "Multiplayer" is open, the game asks trailbrake.gg for the list of servers. It says nothing about you. The official servers keep a log with your name, your internet address and how you drove, to find faults. It is deleted after 14 days.
+- Everybody needs the new version to play together, servers too. Your settings, best times and ghosts stay.
+
+I'd like to know: could you join at once, and did the race run smoothly?
+
 ## Now in beta
 
 - **From now on this is a beta:** three cars, three tracks, races against the computer and with others. We now care most about finding what is wrong, and less about adding new things. If you find something, tell us on Discord or open an issue on github.com/palemdev/trailbrake.

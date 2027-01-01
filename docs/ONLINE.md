@@ -1,6 +1,6 @@
 # Online: a list of servers, and accounts
 
-Status: a plan of 2027-01-01. It replaces a much larger one with a calendar, race passes and ratings, which the owner cut down that day. Step 1 is being built.
+Status: a plan of 2027-01-01. It replaces a much larger one with a calendar, race passes and ratings, which the owner cut down that day. Step 1 is in `main` since that day, and comes with the next release.
 
 ## What it is
 
@@ -68,8 +68,9 @@ So it is a little more than the e-mail address, and the page on privacy has to l
 ## Where it runs
 
 - **The same machine as the website,** as a user of its own, with limits for memory and processor, and behind the nginx that is there.
-- **The price of sharing:** whoever breaks into anything else on that machine as root could read the e-mail addresses, and a flood against one service can hit all of them. Nothing is kept there but what the table above says.
+- **The price of sharing:** whoever breaks into anything else on that machine as root could read the e-mail addresses, and a flood against one service can hit all of them. Nothing is kept there but what the table above says, and the servers' log, see below.
 - **The repository still names no server.** The game knows only the web address of the service. The rule in `AGENTS.md` and [M5-MULTIPLAYER.md](M5-MULTIPLAYER.md) that the owner's server is in no list has to change for the official ones.
+- **The servers' log** has players' names and internet addresses. `tools/server/first-time` keeps it apart from the machine's other logs, and has it deleted after 14 days, as the page on privacy says. `journalctl --namespace=trailbrake` shows it.
 - **Mail** goes out through a mail service, since mail that a new server sends by itself often ends in spam.
 
 ## Steps
@@ -85,6 +86,6 @@ So it is a little more than the e-mail address, and the page on privacy has to l
 - **With the release of step 1,** these public texts have to change, and not before:
   - `website/pages/index.html` says that on a server it is always afternoon. Then: "A server has its own."
   - `website/pages/privacy.md` names only the question at the start. To add: while "Multiplayer" is open, the game asks this website for the list of servers every 15 s. And whoever lists their server makes its address public.
-  - The text on itch.io in [ITCH.md](ITCH.md) says "At its start it only asks trailbrake.gg which versions are out". The list comes to that.
+  - The text on itch.io in [ITCH.md](ITCH.md) says "At its start it only asks trailbrake.gg which versions are out". The list comes to that. `README.txt` of the three downloads says so already, since it goes out with the game.
 - **Opening ports, DNS records and each deployment** need the owner's go-ahead for that very step.
 - **Race history begins on the day that it is built.** Nothing before that is kept.

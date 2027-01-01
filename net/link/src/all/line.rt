@@ -1,9 +1,10 @@
 //! A player's side.
 
-use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
+use std::net::{SocketAddr, SocketAddrV6, ToSocketAddrs, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use super::port::as_six;
 use super::Place;
 
 /// A name with more addresses than this is tried at the first ones.
@@ -36,6 +37,12 @@ impl Line {
             }
         }
         if ends.is_empty() { Err(format!("there is no way to {}", place.host)) } else { Ok(Line { ends }) }
+    }
+
+    /// The address for whoever needs only one: over IPv4 if there is one, since everybody can get there.
+    pub fn main(&self) -> Option<SocketAddrV6> {
+        let four = self.ends.iter().find(|(_, address)| address.is_ipv4());
+        four.or(self.ends.first()).map(|(_, address)| as_six(*address))
     }
 
     /// To one address, or to all. If it can't be sent, it is lost, as any packet may be.

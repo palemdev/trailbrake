@@ -4,8 +4,17 @@ use super::{done, ffi, value, Backend, Error};
 
 const CARD_BYTES: usize = 256;
 const PROCESSOR_BYTES: usize = 64;
-/// `TB_MAX_RELEASES`
-const RELEASES_BYTES: usize = 4096;
+/// `TB_MAX_SITE`
+const SITE_BYTES: usize = 32_768;
+
+/// A file on trailbrake.gg that the game may ask for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SiteFile {
+    /// Which versions of the game are out.
+    Releases,
+    /// Which servers one can join.
+    Servers,
+}
 
 /// `TbComputer`
 #[derive(Clone, Copy)]
@@ -61,18 +70,21 @@ impl Backend {
         done(ffi::tb_copy_text(text.as_bytes()))
     }
 
-    /// Asks trailbrake.gg which versions of the game are out, which `releases` then tells.
-    pub fn ask_releases(&mut self) -> Result<(), Error> {
-        done(ffi::tb_releases_ask())
+    /// Asks trailbrake.gg for a file, which `site_answer` then gives. Only one at a time.
+    pub fn ask_site(&mut self, file: SiteFile) -> Result<(), Error> {
+        done(ffi::tb_site_ask(match file {
+            SiteFile::Releases => 0,
+            SiteFile::Servers => 1,
+        }))
     }
 
     /// What trailbrake.gg has answered, in printable ASCII and lines, or `None` as long as that is on its way. An answer or
     /// an error ends it.
-    pub fn releases(&mut self) -> Result<Option<String>, Error> {
-        let mut bytes = [0; RELEASES_BYTES];
-        let length = value(ffi::tb_releases_read(&mut bytes))? as usize;
+    pub fn site_answer(&mut self) -> Result<Option<String>, Error> {
+        let mut bytes = [0; SITE_BYTES];
+        let length = value(ffi::tb_site_read(&mut bytes))? as usize;
         let mut text = String::new();
-        for i in 0..length.min(RELEASES_BYTES) {
+        for i in 0..length.min(SITE_BYTES) {
             text.push(if bytes[i] == b'\n' || (0x20..0x7f).contains(&bytes[i]) { bytes[i] as char } else { '?' });
         }
         Ok(if length == 0 { None } else { Some(text) })

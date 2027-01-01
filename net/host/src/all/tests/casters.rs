@@ -606,7 +606,7 @@ fn a_bad_server_does_a_caster_no_harm() {
         let mut game = guest::Guest::new(request, guest::World { garage: garage.clone(), track: track.clone() }, 5, 0);
         let packets = game.take_packets();
         let Some(ToServer::Hello { number, .. }) = ToServer::read(&packets[0].1) else { panic!("no hello") };
-        let proof = Proof { number, version: version.clone(), content, car: car.clone(), track: String::new(), name: String::new(), players: 0, most_players: 0, proof: 1 };
+        let proof = Proof { number, version: version.clone(), content, car: car.clone(), track: String::new(), name: String::new(), players: 0, most_players: 0, proof: 1, minute: 900 };
         game.hear(1000, 0, &ToPlayer::Proof(proof).write());
         // A place among the cars is no answer to a caster.
         game.hear(1000, 0, &ToPlayer::Accepted { number, connection: 9, place: Some(3), tick: 0 }.write());

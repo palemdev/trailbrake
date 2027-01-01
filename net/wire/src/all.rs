@@ -5,7 +5,8 @@
 //! unread. A tick, an epoch or a place that comes out of it can still be anything, so whoever uses it has to look.
 //!
 //! **The first bytes of `Hello` and `Proof` never change,** so that programs of different versions can tell each other
-//! theirs. All else may change with each version, since only equal ones play together.
+//! theirs. The rest of `Proof` only ever gets longer, since whoever keeps the list of servers reads those of older and
+//! newer ones. All else may change with each version, since only equal ones play together.
 //!
 //! Nothing here knows a socket or a clock.
 
@@ -13,6 +14,7 @@ mod board;
 mod car;
 mod content;
 mod input;
+mod list;
 mod packet;
 mod rules;
 mod text;
@@ -23,6 +25,7 @@ pub use board::{Board, Contact, Drive, Entry, Fate, Parts, Phase, Ruling, Stage,
 pub use car::{car_bytes, car_of, CarBytes, CAR_BYTES};
 pub use content::content_of;
 pub use input::{hands_off, rounded, Block, BLOCK};
+pub use list::{announcement, is_announcement, read_list, write_list, Listed, MINUTES, MOST_LIST};
 pub use packet::{Inputs, Kept, Margin, News, Other, Own, Play, Proof, Refusal, Role, ToPlayer, ToServer, Wish, BLOCKS};
 pub use rules::{Flag, Level, Outing, Rules};
 pub use text::clean_name;

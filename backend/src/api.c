@@ -480,14 +480,15 @@ int32_t tb_copy_text(const uint8_t *text, size_t text_len) {
 }
 
 // Any thread: `admit`. SDL starts a program without waiting for it, and what it runs is fixed.
-int32_t tb_releases_ask(void) {
+int32_t tb_site_ask(uint32_t file) {
     int32_t refused = admit();
     if (refused != TB_OK) return refused;
-    return tb_platform_ask();
+    if (file > TB_SITE_SERVERS) return TB_ERR_ARGUMENT;
+    return tb_platform_ask(file);
 }
 
 // Any thread: `admit`. Any arguments: at most `out_len` bytes are written, and none if that is 0. The pipe never blocks.
-int32_t tb_releases_read(uint8_t *out, size_t out_len) {
+int32_t tb_site_read(uint8_t *out, size_t out_len) {
     int32_t refused = admit();
     if (refused != TB_OK) return refused;
     if (out == NULL) return TB_ERR_ARGUMENT;

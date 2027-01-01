@@ -4,7 +4,7 @@ use super::{plain, side, Screen, Step};
 use crate::game::Game;
 use crate::online::Wish;
 use crate::servers::MOST_ADDRESS;
-use menu::{Answer, Id, Item, Kind, Page};
+use menu::{Answer, Id, Item, Kind, Page, Place};
 use wire::{MOST_CODE, MOST_NAME};
 
 const NAME: Id = 1;
@@ -14,6 +14,8 @@ const CODE: Id = 4;
 const BROADCAST: Id = 5;
 /// And from here on, one for each of the last servers.
 const LAST: Id = 100;
+/// And from here on, one for each server of the list.
+const LISTED: Id = 1000;
 
 pub(super) fn page(game: &Game) -> Page {
     let servers = &game.servers;
@@ -21,7 +23,16 @@ pub(super) fn page(game: &Game) -> Page {
         second: Some(String::from("Clear")),
         ..Item::new(id, label, Kind::Field { text: String::from(text), most, empty: String::from(empty), is_hidden: id == CODE })
     };
-    let mut items = vec![
+    let listing = &servers.listing;
+    let columns = ["Track", "Car", "Time", "Drivers"].map(String::from).to_vec();
+    let mut items = vec![Item::new(0, "Servers", Kind::Heading(columns))];
+    items.extend(listing.remark().map(Item::text));
+    items.extend(listing.rows(&game.options.garage, &game.options.tracks).into_iter().map(|row| Item {
+        why_not: row.why_not,
+        ..Item::new(LISTED + row.number as Id, &row.name, Kind::Row(row.cells.to_vec())).with_help(&row.help)
+    }));
+    items.extend([
+        Item::heading("By address"),
         field(ADDRESS, "Server", &servers.address, MOST_ADDRESS, "a name or an address")
             .with_help("Whoever runs the server knows it. A port other than the usual one comes after a colon."),
         field(NAME, "Your name", &servers.name, MOST_NAME, "Driver").with_help("The others see it above your car."),
@@ -31,7 +42,7 @@ pub(super) fn page(game: &Game) -> Page {
             .with_help("Some servers want one from whoever broadcasts. Whoever runs the server knows it."),
         Item { why_not: servers.why_not(), ..Item::button(BROADCAST, "Join as broadcaster") }
             .with_help("You have no car and take no driver's place, and see everybody's."),
-    ];
+    ]);
     if !servers.last().is_empty() {
         items.push(Item::heading("Where you were last"));
         items.extend(servers.last().iter().enumerate().map(|(i, address)| Item {
@@ -39,11 +50,14 @@ pub(super) fn page(game: &Game) -> Page {
             ..Item::button(LAST + i as Id, address)
         }));
     }
-    Page { subtitle: String::from("Everybody drives the server's car"), ..side("Multiplayer", items) }
+    Page { subtitle: String::from("Everybody drives the server's car"), place: Place::Wide, ..side("Multiplayer", items) }
 }
 
 pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
-    let last = |id: Id, game: &Game| id.checked_sub(LAST).and_then(|i| game.servers.last().get(i as usize)).cloned();
+    let last = |id: Id, game: &Game| match id.checked_sub(LISTED) {
+        Some(number) => game.servers.listing.address(number as usize).map(String::from),
+        None => id.checked_sub(LAST).and_then(|i| game.servers.last().get(i as usize)).cloned(),
+    };
     match answer {
         Answer::Typed(NAME, text) => {
             game.servers.name = text.clone();

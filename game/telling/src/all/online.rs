@@ -355,7 +355,7 @@ pub(super) mod tests {
             entry(2, Stage::Present, Some(90_000)),
             entry(5, Stage::Away, Some(80_000)),
         ];
-        Board { name: String::from("Home"), phase, ends, go_at: 0, laps: 1, has_contact: false, level: Level::Off, has_qualifying: false, casters: 0, players }
+        Board { name: String::from("Home"), phase, ends, go_at: 0, laps: 1, has_contact: false, level: Level::Off, has_qualifying: false, casters: 0, minute: 900, players }
     }
 
     fn now(board: Board) -> OnlineNow {

@@ -3,6 +3,7 @@
 pub mod captions;
 pub mod flags;
 pub mod graphics_test;
+pub mod listing;
 pub mod nearby;
 pub mod newest;
 pub mod notice;

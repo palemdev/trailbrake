@@ -139,6 +139,7 @@ fn board(random: &mut Random, count: usize) -> Board {
         level: [Level::Off, Level::Warnings, Level::Penalties][random.below(3) as usize],
         has_qualifying: random.is_heads(),
         casters: random.below(5) as u8,
+        minute: random.below(1440) as u16,
         players: (0..count).map(|place| entry(place as u8, random)).collect(),
     }
 }
@@ -233,6 +234,7 @@ fn to_player(random: &mut Random) -> ToPlayer {
             players: 3,
             most_players: 12,
             proof: random.next(),
+            minute: random.below(1440) as u16,
         }),
         1 => ToPlayer::Accepted {
             number: random.next(),

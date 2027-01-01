@@ -59,7 +59,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use store::Store;
 use tape::{Header, Place as Seating};
-use tb_backend::{Backend, Error, MouseMode, Stats};
+use tb_backend::{Backend, Error, MouseMode, SiteFile, Stats};
 use tb_types::{Aids, CarInfo, Command, Event, PadId, PadKind, Phase, RawInput, Snapshot, Source, TrackPoint, Weather, DT};
 use view::{Dash, Ghost, Tripod};
 use ::weekend::Weekend;
@@ -525,11 +525,13 @@ impl<'a> Game<'a> {
             self.newest = if result.is_ok() { Newest::Opened } else { Newest::NoBrowser };
         }
         match self.newest {
+            // The backend asks for one thing at a time.
+            Newest::NotAsked if self.servers.listing.is_awaited() => {}
             Newest::NotAsked if is_at_start && self.settings.present().is_on(Setting::NewVersions) => {
-                self.newest = if backend.ask_releases().is_ok() { Newest::Asked } else { Newest::No };
+                self.newest = if backend.ask_site(SiteFile::Releases).is_ok() { Newest::Asked } else { Newest::No };
             }
             Newest::Asked => {
-                let answer = backend.releases();
+                let answer = backend.site_answer();
                 if let Ok(None) = answer {
                     return;
                 }
@@ -539,6 +541,26 @@ impl<'a> Game<'a> {
                 self.newest = if is_out { Newest::Out } else { Newest::No };
             }
             _ => {}
+        }
+    }
+
+    /// Asks for the list of servers now and then while its page is open.
+    pub fn follow_list(&mut self, backend: &mut Backend, is_open: bool) {
+        let listing = &mut self.servers.listing;
+        if let (Some(file), true) = (&listing.file, is_open && listing.is_due()) {
+            let text = std::fs::read_to_string(file).ok();
+            listing.ask();
+            listing.hear(text.as_deref());
+        } else if listing.is_awaited() {
+            match backend.site_answer() {
+                Ok(None) => {}
+                answer => listing.hear(answer.ok().flatten().as_deref()),
+            }
+        } else if is_open && listing.is_due() && self.newest != Newest::Asked {
+            listing.ask();
+            if backend.ask_site(SiteFile::Servers).is_err() {
+                listing.hear(None);
+            }
         }
     }
 
@@ -2066,8 +2088,14 @@ impl<'a> Game<'a> {
         let frame_time = speed * frame_time;
         // Races are only in the dry. The next weather shows already, though the road is still that of the present one.
         self.painter.weather = if self.is_online { Weather::Dry } else { self.chosen_weather() };
-        // A server doesn't say which hour it is, and all are to see equally well there.
-        self.painter.hour = if self.is_online || self.is_first_drive() { view::AFTERNOON } else { self.options.hour.unwrap_or(self.settings.present().hour()) };
+        // On a server it is the same for all, so that they see equally well. Until it has said so, the light stays.
+        self.painter.hour = if self.is_online {
+            self.online.as_ref().and_then(|now| now.board.as_ref()).map_or(self.painter.hour, |board| board.minute as f64 / 60.0)
+        } else if self.is_first_drive() {
+            view::AFTERNOON
+        } else {
+            self.options.hour.unwrap_or(self.settings.present().hour())
+        };
         let (has_lines, has_stripes) = self.settings.present().air(self.is_online);
         self.painter.air = view::Air { has_lines, has_stripes };
         self.painter.paint(&seen, frame_time, frames_per_second, size)

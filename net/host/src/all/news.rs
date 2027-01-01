@@ -114,6 +114,7 @@ impl Host {
             level: self.settings.level,
             has_qualifying: self.has_qualifying(),
             casters: self.caster_count() as u8,
+            minute: self.settings.minute,
             players: self.players.iter().enumerate().filter_map(entry).collect(),
         }
     }

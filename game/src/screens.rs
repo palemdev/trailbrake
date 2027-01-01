@@ -422,6 +422,11 @@ impl Pages {
         self.stack.first().is_some_and(|screen| matches!(screen, Screen::Start(_)))
     }
 
+    /// Whether the list of servers is in sight.
+    pub fn has_list(&self) -> bool {
+        self.stack.top().is_some_and(|screen| matches!(screen, Screen::Multiplayer))
+    }
+
     /// Whether it is open with no other page above it, or with that of the first drive, which has a car and a track too.
     pub fn is_at_start(&self) -> bool {
         self.stack.top().is_some_and(|screen| matches!(screen, Screen::Start(_) | Screen::First(_)))

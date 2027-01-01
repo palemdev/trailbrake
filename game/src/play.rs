@@ -8,6 +8,7 @@ use crate::monitors;
 use crate::options::Options;
 use crate::painter::{graphics, Looks, Painted, Painter};
 use recording::{self, Label, Recording};
+use crate::listing::Listing;
 use crate::newest::Newest;
 use crate::online::{self, Wish};
 use crate::screens::{Pages, Shown};
@@ -115,7 +116,8 @@ fn driven(
     let NewCar { car, number, file, text, info, shapes } = car;
     // It asks which setup the last game had, and that answer comes while the track is loading.
     let setups = Setups::new(options.garage.stem(of_run), &text, &store)?;
-    let servers = Servers::new(&store);
+    let listing = Listing::new(options.servers.clone(), online::version(&options.cars));
+    let servers = Servers::new(&store, listing);
     let mut statistics = Statistics::new(Start::at(began.elapsed().as_secs_f64()));
     let mut headset = Headset::new(headset::is_wanted(settings.present(), options));
     let painter = Painter::new(backend, &info, shapes)?;
@@ -287,6 +289,8 @@ fn begin(game: &mut Game, pages: &mut Pages, waits: bool) -> Result<(), String> 
         let casts = options.broadcast.then(|| options.code.clone().unwrap_or_default());
         let is_asking = game.join(Wish { address, name, casts });
         pages.open_multiplayer(is_asking);
+    } else if options.servers.is_some() {
+        pages.open_multiplayer(false);
     } else if options.tests_graphics {
         pages.open_graphics_test();
     } else if waits {
@@ -562,6 +566,7 @@ impl Run<'_, '_> {
             self.game.is_reviewing = self.pages.has_review();
             self.game.gaze = self.pages.gaze();
             self.game.follow_newest(backend, self.pages.has_start_screen());
+            self.game.follow_list(backend, self.pages.has_list());
             self.game.follow(backend, &reading, &stats, frame_time, self.pages.has_start_screen())?;
             if self.game.has_qualified() {
                 if script.is_none() {

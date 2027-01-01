@@ -37,7 +37,9 @@ const MOST_OTHERS: usize = 300;
 const MOST_PER_CUSTOMER: usize = 8;
 /// Questions to strangers in a second. Anybody can write somebody else's address on an announcement, and each of these has
 /// 1200 bytes. Who is in the list already is asked anyway.
-const MOST_QUESTIONS: u32 = 500;
+const MOST_QUESTIONS: usize = 500;
+/// Of these to one customer, so that one computer can't use them all up.
+const MOST_TO_CUSTOMER: usize = MOST_PER_CUSTOMER;
 const MOST_AT_ONCE: usize = 1000;
 const NAP: Duration = Duration::from_millis(20);
 
@@ -69,8 +71,9 @@ struct List {
     wish: Wish,
     known: Vec<Known>,
     packets: Vec<(Address, Vec<u8>)>,
-    /// The second in which it last asked a stranger, and how many in that one.
-    strangers: (u64, u32),
+    /// The second in which it last asked a stranger, and whom it asked in that one.
+    second: u64,
+    strangers: Vec<[u8; 16]>,
 }
 
 impl List {
@@ -80,7 +83,7 @@ impl List {
             let place = place_of(name, link::USUAL_PORT)?;
             known.push(Known { address: here(place.port), official: Some(format!("{}:{}", place.host, place.port)), asked: None, heard: 0, shown: None });
         }
-        Ok(List { secret, wish, known, packets: Vec::new(), strangers: (0, 0) })
+        Ok(List { secret, wish, known, packets: Vec::new(), second: 0, strangers: Vec::new() })
     }
 
     fn ask(&mut self, now: u64, to: Address) {
@@ -92,12 +95,15 @@ impl List {
     fn hear_announcement(&mut self, now: u64, from: Address, bytes: &[u8]) {
         let is_new = !self.known.iter().any(|known| known.address == from);
         if is_new && is_announcement(bytes) && self.takes(&from) {
-            let second = now / SECOND;
-            if self.strangers.0 != second {
-                self.strangers = (second, 0);
+            if self.second != now / SECOND {
+                self.second = now / SECOND;
+                self.strangers.clear();
             }
-            if self.strangers.1 < MOST_QUESTIONS {
-                self.strangers.1 += 1;
+            let whose = customer(&from);
+            let is_within = self.strangers.len() < MOST_QUESTIONS
+                && self.strangers.iter().filter(|other| **other == whose).count() < MOST_TO_CUSTOMER;
+            if is_within {
+                self.strangers.push(whose);
                 self.ask(now, from);
             }
         }
@@ -356,12 +362,21 @@ mod tests {
     #[test]
     fn nobody_makes_it_flood_others() {
         let mut list = list();
-        for i in 0..2000u16 {
-            list.hear_announcement(SECOND, at(i as u8, 1000 + i), &announcement());
+        // One that never answers leaves room for others.
+        for port in 1..2000 {
+            list.hear_announcement(SECOND, at(1, port), &announcement());
         }
-        assert_eq!(list.packets.len(), MOST_QUESTIONS as usize);
+        assert_eq!(list.packets.len(), MOST_TO_CUSTOMER);
+        list.hear_announcement(SECOND, at(2, 5), &announcement());
+        assert_eq!(list.packets.len(), MOST_TO_CUSTOMER + 1);
+        for i in 0..2000u16 {
+            let mut from = at(i as u8, 5);
+            from.ip[14] = (i >> 8) as u8;
+            list.hear_announcement(SECOND, from, &announcement());
+        }
+        assert_eq!(list.packets.len(), MOST_QUESTIONS);
         list.hear_announcement(2 * SECOND, at(1, 5), &announcement());
-        assert_eq!(list.packets.len(), MOST_QUESTIONS as usize + 1);
+        assert_eq!(list.packets.len(), MOST_QUESTIONS + 1);
     }
 
     #[test]

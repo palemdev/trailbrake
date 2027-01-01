@@ -1,15 +1,15 @@
 #!/bin/bash
-# Puts this commit's server on the owner's machine, and takes it back if it doesn't answer. Every deployment needs the
-# owner's go-ahead, and so does everything else on that machine.
+# Puts this commit's server on the owner's machine, and takes it back if it, an official server or the list of servers
+# doesn't run. Every deployment needs the owner's go-ahead, and so does everything else on that machine.
 #
 #   tools/server/deploy --approved COMMIT   builds this commit, tests it there, switches over, and asks it from here
 #   tools/server/deploy --back              the version before again
-#   tools/server/deploy --state             only looks: which versions are there, and whether it answers
+#   tools/server/deploy --state             only looks: which versions are there, and whether all of it runs and answers
 #
 # TRAILBRAKE_SERVER_ADDRESS is the address that players use, such as server.example. TRAILBRAKE_SERVER_SSH is the command
 # that leads to the machine, such as "ssh -o BatchMode=yes trailbrake@server.example", as a user who may write
-# /opt/trailbrake-server and restart trailbrake.target, which is every server there and the list of them. tools/server/first-time makes that user. Neither has a default,
-# since this repository is public.
+# /opt/trailbrake-server and restart trailbrake.target, which is every server there and the list of them.
+# tools/server/first-time makes that user. Neither has a default, since this repository is public.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ADDRESS=${TRAILBRAKE_SERVER_ADDRESS:?"which address do players use? The comment in this script says more"}
@@ -51,7 +51,11 @@ list_runs() { # VERSION
     echo "deploy: the list has ${count:-0} of ${#OFFICIALS[@]} official servers with $1" >&2
     return 1
 }
-# The same from outside, which a closed port prevents. Going back to another version wouldn't open it.
+# All that belongs to this version. One from before there were official servers has none.
+all_runs() { # VERSION
+    runs "$1" && { there "[ ! -d $place/current/official ]" || list_runs "$1"; }
+}
+# The official ones from outside, which a closed port prevents. Going back to another version wouldn't open it.
 officials_answer() {
     local asker=${TRAILBRAKE_SERVER_ASKER:-target/macos/crates/trailbrake_server} official failed=
     [ -x "$asker" ] || asker=bazel-bin/server/server
@@ -68,9 +72,9 @@ switch_to() { # FOLDER_IN_RELEASES
 case "$#${1:-}" in
     1--state)
         there "cd $place; echo \"now: \$(readlink current)\"; echo \"before: \$(cat before 2> /dev/null)\"; ls releases
-            systemctl is-active trailbrake-server trailbrake-list 'trailbrake-official@*' | xargs echo running:; cat /run/trailbrake-list/servers.txt" || true
-        answers
-        officials_answer
+            for unit in trailbrake-server trailbrake-list trailbrake-official@{falkenbruch,rabenkamm,moewenkai}; do echo \"\$unit: \$(systemctl is-active \$unit)\"; done; cat /run/trailbrake-list/servers.txt" || true
+        answers && is_fine=1 || is_fine=
+        officials_answer && [ -n "$is_fine" ]
         exit
         ;;
     1--back)
@@ -79,7 +83,7 @@ case "$#${1:-}" in
         switch_to "$before"
         there "echo '${now#releases/}' > $place/before"
         version=$(there "cat $place/current/version")
-        runs "$version" || stop "$version is there again, but it doesn't answer"
+        all_runs "$version" || stop "$version is there again, but not all of it runs. Look with --state"
         echo "deploy: $version runs again"
         exit
         ;;
@@ -118,11 +122,11 @@ COPYFILE_DISABLE=1 tar --no-xattrs -C "$made" -czf - . | there "set -e; cd $plac
     rm -rf 'releases/$name'; mv 'releases/$name.new' 'releases/$name'" || stop "it isn't fit to run there, so nothing was changed"
 
 switch_to "$name" || stop "it couldn't be started. Look with --state"
-if ! runs "$version" || ! list_runs "$version"; then
+if ! all_runs "$version"; then
     [ -n "$now" ] || stop "$version doesn't run as it should at $ADDRESS, and there is no version before it"
     switch_to "$now"
     [ -n "$had_answer" ] || stop "$version doesn't run as it should at $ADDRESS, and the one before didn't answer. That one is back"
-    runs "$(there "cat $place/current/version")" || stop "$version doesn't run as it should, and the one before doesn't answer now"
+    all_runs "$(there "cat $place/current/version")" || stop "$version doesn't run as it should, and not all of the one before does now. Look with --state"
     stop "$version doesn't run as it should, so the one before runs again"
 fi
 [ -z "$now" ] || there "echo '$now' > $place/before"

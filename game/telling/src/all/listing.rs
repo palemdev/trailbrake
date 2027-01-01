@@ -11,8 +11,8 @@ use content::cars::Cars;
 use content::places::place_of;
 use content::tracks::Tracks;
 
-/// So many answers in a row may be missing until the list is too old to show.
-const PATIENCE: u32 = 4;
+/// If no newer list comes, one that is older isn't shown any more.
+const PATIENCE: Duration = Duration::from_secs(60);
 /// Between two looks while the page is open.
 const AGAIN: Duration = Duration::from_secs(15);
 
@@ -39,8 +39,8 @@ pub struct Listing {
     asked: Option<Instant>,
     /// The last answer was one.
     is_good: bool,
-    /// Since then.
-    missing: u32,
+    /// When the last good one came.
+    heard: Option<Instant>,
     servers: Vec<Listed>,
     /// The addresses of all that were in it so far.
     seen: Vec<String>,
@@ -48,7 +48,7 @@ pub struct Listing {
 
 impl Listing {
     pub fn new(file: Option<String>, version: String) -> Listing {
-        Listing { file, version, is_awaited: false, asked: None, is_good: false, missing: 0, servers: Vec::new(), seen: Vec::new() }
+        Listing { file, version, is_awaited: false, asked: None, is_good: false, heard: None, servers: Vec::new(), seen: Vec::new() }
     }
 
     /// Only a release asks the website. No server there has the version of another build, and a test asks no real network.
@@ -74,8 +74,10 @@ impl Listing {
         self.is_awaited = false;
         let servers = answer.and_then(read_list);
         self.is_good = servers.is_some();
-        self.missing = if self.is_good { 0 } else { self.missing + 1 };
-        if self.is_good || self.missing >= PATIENCE {
+        if self.is_good {
+            self.heard = Some(Instant::now());
+        }
+        if self.is_good || self.heard.is_none_or(|heard| heard.elapsed() >= PATIENCE) {
             self.servers = servers.unwrap_or_default();
         }
         for server in &self.servers {
@@ -163,10 +165,11 @@ mod tests {
         let numbers: Vec<usize> = rows(&listing).iter().map(|row| row.number).collect();
         assert!(numbers == [2, 1] && listing.address(2) == Some("c:1"));
         // One that is missing changes nothing, but they don't stay for ever.
-        for missing in 1..=PATIENCE {
-            listing.hear(None);
-            assert!(rows(&listing).len() == if missing < PATIENCE { 2 } else { 0 });
-        }
+        listing.hear(None);
+        assert!(rows(&listing).len() == 2);
+        listing.heard = Instant::now().checked_sub(PATIENCE);
+        listing.hear(None);
+        assert!(rows(&listing).is_empty());
         assert!(listing.remark().unwrap().contains("can't be reached"));
     }
 

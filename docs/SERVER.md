@@ -27,6 +27,8 @@ The server uses **UDP port 47800**, or another one from `server.txt`. An address
 - **If that doesn't work,** your connection may share its IPv4 address with others, as many do with mobile internet and some with cable. Then no port can be passed on. Over IPv6 it may still work: open the port for your PC in the router, and give out its IPv6 address, written like `[2001:db8::20]:47800`. Your players need IPv6 too. Otherwise a small rented machine helps.
 - **On a rented machine,** open the UDP port in its firewall, and in the provider's if there is one.
 
+**To be found by everybody,** write `listed = yes` in `server.txt`. Then the server is in the list under "Multiplayer" in the game, with its name, address, track, car, time of day and number of players, which anybody can read. Usually it is `no`, and then only those find it who know the address. It is there a moment after the start and for about a minute after the end. A server that nobody can reach from outside doesn't show up, and neither do more than 8 from one address. Who keeps another list, say for a league, gives its address with `list = my-list.example`.
+
 To see whether it can be reached, run this from another network:
 
     trailbrake-server --probe ADDRESS
@@ -58,6 +60,8 @@ Everybody drives freely at first. The race begins after `practice_minutes`, or a
 
 **And on the same track,** which `track` in `server.txt` names: `falkenbruch.track`, `rabenkamm.track` or `moewenkai.track`. The game changes to that by itself too, if it offers it. For a track of your own, its files go into the server's `content/tracks`, and everybody needs the same ones in the folder `tracks` among their own data.
 
+**And at the same time of day:** `hour` in `server.txt`, from 0 to 24, such as `18.5` for half past six in the evening. It is 15 without that line, and stays the same.
+
 **Races have rules,** as a race alone does. `rules = warnings` in `server.txt` is the usual setting, also if the line is missing. `rules = penalties` is stricter, and `rules = off` leaves them out. The table shows it to everybody.
 
 - Players see blue and yellow flags, "Wrong way", and a message if they gained time off the road. The server decides that, so everybody gets the same.
@@ -86,6 +90,8 @@ Somebody can broadcast the race, for a stream or for friends. They join with "Jo
     --content FOLDER   another folder than content beside the program
     --check            reads everything, tests this computer, and ends
     --probe ADDRESS    asks a running server for its version and its number of players, and ends
+    --keep-list FILE   keeps a list of servers in place of being one: others announce themselves at UDP port 47799, and the
+                       list goes into this file. `--help` has more
 
 ## The log
 

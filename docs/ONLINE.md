@@ -26,15 +26,18 @@ Status: a plan of 2027-01-01. It replaces a much larger one with a calendar, rac
 
 ## The list
 
-1. A server with `listed = yes` in `server.txt` tells our service every minute that it is there, from its own port.
-2. The service asks it back, as `--probe` does, and lists it only if it answers. Whoever stops answering drops out after a few minutes.
-3. The game fetches the finished list from our service, through the system's `curl`, as it does with `releases.txt`.
+1. A server with `listed = yes` in `server.txt` tells trailbrake.gg every minute that it is there.
+2. There, `trailbrake-server --keep-list` asks it back as a game does, from another port, and every 15 s from then on. Only who answers is in the list, so one behind a closed router isn't. Who stops drops out within a minute.
+3. It writes the list as `servers.txt`, and the website's nginx hands that out. The game fetches it while the page is open, through the system's `curl`, as it does with `releases.txt`.
 
-- **The game doesn't ask each server itself.** Otherwise opening the page would show the player's internet address to everybody who runs one.
+So this step needs no web service of our own, no encryption and no new name in the DNS. The code is in `server/src/list.rs`, `server/src/announce.rs`, `net/wire/src/all/list.rs` and `game/telling/src/all/listing.rs`.
+
+- **The game asks no server of the list itself.** Otherwise opening the page would show the player's internet address to everybody who runs one.
+- **Nobody can list somebody else's address,** or use the list to flood one: the question holds a number that only who hears it can send back, and it is no longer than the announcement.
 - **A server of another version** is in the list, but can't be joined, and the list says why.
-- **Official ones come first** and have a mark that no other server can give itself.
-- **Typing an address** works as before.
-- **If our service is down,** the page says so, and all servers can still be joined by address.
+- **Official ones come first,** and no other server can say that it is one. It can only choose its name.
+- **At most 300 others, and 8 from one address.** `--refuse IP` leaves one out.
+- **Typing an address** works as before, also if the list can't be reached.
 
 **To begin with, three official servers,** one for each track, such as Falkenbruchring with the roadster by day, Rabenkamm with the GT3 in the evening, and Möwenkai with the touring car at night. The computer's drivers fill the grid, so that one person is enough for a race. An empty server costs next to nothing, since no tick runs without players.
 

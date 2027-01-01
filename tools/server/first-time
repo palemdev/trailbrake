@@ -4,13 +4,17 @@
 #   first-time "PUBLIC SSH KEY"
 #
 # It makes the user `trailbrake`, who can log in only with that key, owns only /opt/trailbrake-server, and may restart
-# only that one service. It needs trailbrake-server.service beside it. Running it again does no harm. It opens no port:
-# that is `ufw allow 47800/udp`, and the owner decides about it.
+# only trailbrake.target: the owner's own server, the official ones and the list of servers. It needs the units beside it.
+# Running it again does no harm. It opens no port: that is `ufw allow 47799:47803/udp`, and the owner decides about it. The
+# list is at 47799, the owner's server at 47800, and the official ones are at 47801 to 47803.
 set -euo pipefail
-[ $# = 1 ] && [ "$(id -u)" = 0 ] || { sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[ $# = 1 ] && [ "$(id -u)" = 0 ] || { sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 [[ $1 =~ ^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa)\ [A-Za-z0-9+/=]+(\ [^\"]*)?$ ]] || { echo "first-time: that isn't a public key" >&2; exit 1; }
-unit=$(dirname "$(realpath "$0")")/trailbrake-server.service
-[ -e "$unit" ] || { echo "first-time: $unit is missing" >&2; exit 1; }
+here=$(dirname "$(realpath "$0")")
+units=(trailbrake.target trailbrake-server.service trailbrake-official@.service trailbrake-list.service)
+for unit in "${units[@]}"; do
+    [ -e "$here/$unit" ] || { echo "first-time: $here/$unit is missing" >&2; exit 1; }
+done
 place=/opt/trailbrake-server
 
 id trailbrake > /dev/null 2>&1 || useradd --system --create-home --home-dir /home/trailbrake --shell /bin/bash trailbrake
@@ -20,11 +24,11 @@ echo "restrict $1" > /home/trailbrake/.ssh/authorized_keys
 chown trailbrake: /home/trailbrake/.ssh/authorized_keys
 chmod 600 /home/trailbrake/.ssh/authorized_keys
 systemctl=$(command -v systemctl)
-echo "trailbrake ALL=(root) NOPASSWD: $systemctl restart trailbrake-server" > /etc/sudoers.d/trailbrake-server.new
+echo "trailbrake ALL=(root) NOPASSWD: $systemctl restart trailbrake.target" > /etc/sudoers.d/trailbrake-server.new
 chmod 440 /etc/sudoers.d/trailbrake-server.new
 visudo -cqf /etc/sudoers.d/trailbrake-server.new
 mv /etc/sudoers.d/trailbrake-server.new /etc/sudoers.d/trailbrake-server
-install -m 644 "$unit" /etc/systemd/system/trailbrake-server.service
+(cd "$here" && install -m 644 "${units[@]}" /etc/systemd/system/)
 systemctl daemon-reload
-systemctl enable trailbrake-server
+systemctl enable trailbrake.target trailbrake-server trailbrake-list trailbrake-official@{falkenbruch,rabenkamm,moewenkai}
 echo "first-time: ready for tools/server/deploy"

@@ -8,7 +8,7 @@
 #
 # TRAILBRAKE_SERVER_ADDRESS is the address that players use, such as server.example. TRAILBRAKE_SERVER_SSH is the command
 # that leads to the machine, such as "ssh -o BatchMode=yes trailbrake@server.example", as a user who may write
-# /opt/trailbrake-server and restart that one service. tools/server/first-time makes that user. Neither has a default,
+# /opt/trailbrake-server and restart trailbrake.target, which is every server there and the list of them. tools/server/first-time makes that user. Neither has a default,
 # since this repository is public.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -40,7 +40,7 @@ runs() { # VERSION
 }
 # One link names the version that runs, and is replaced in one step.
 switch_to() { # FOLDER_IN_RELEASES
-    there "set -e; cd $place; [ -x 'releases/$1/trailbrake-server' ]; ln -sfn 'releases/$1' next; mv -T next current; sudo -n systemctl restart trailbrake-server"
+    there "set -e; cd $place; [ -x 'releases/$1/trailbrake-server' ]; ln -sfn 'releases/$1' next; mv -T next current; sudo -n systemctl restart trailbrake.target"
 }
 
 case "$#${1:-}" in
@@ -76,12 +76,18 @@ now=${now#releases/}
 tools/server/build
 made=target/server/linux/TrailbrakeServer
 version=$(cat "$made/version")
+# Not part of what people download.
+rm -rf "$made/official"
+cp -r tools/server/official "$made/"
 
 echo "deploy: $version goes to $place/releases/$name"
 # server.txt is the owner's own once it is there: a new version doesn't replace it.
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$made" -czf - . | there "set -e; cd $place; rm -rf 'releases/$name.new'; mkdir -p 'releases/$name.new'
     tar -xzf - -C 'releases/$name.new'; [ -e server.txt ] || cp 'releases/$name.new/server.txt' .
     ln -sf ../../server.txt 'releases/$name.new/server.txt'
+    for official in releases/$name.new/official/*.txt; do
+        'releases/$name.new/trailbrake-server' --settings \"\$official\" --check || { rm -rf 'releases/$name.new'; exit 1; }
+    done
     'releases/$name.new/trailbrake-server' --check || { rm -rf 'releases/$name.new'; exit 1; }
     rm -rf 'releases/$name'; mv 'releases/$name.new' 'releases/$name'" || stop "it isn't fit to run there, so nothing was changed"
 

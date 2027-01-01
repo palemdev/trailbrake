@@ -22,6 +22,8 @@ use super::log::{say, Log};
 const SECOND: u64 = 1_000_000;
 /// Between two questions to a server.
 const AGAIN: u64 = 15 * SECOND;
+/// The same for an official one that doesn't answer, such as one that has just begun anew.
+const AGAIN_SOON: u64 = 2 * SECOND;
 /// Whoever hasn't answered for so long isn't there any more. Three answers may get lost.
 const PATIENCE: u64 = 50 * SECOND;
 /// The number in a question is good for this time, and up to twice as long.
@@ -125,7 +127,7 @@ impl List {
             }
         }
         self.known.retain(|known| known.official.is_some() || known.shown.is_some());
-        let is_due = |known: &&mut Known| known.asked.is_none_or(|asked| now - asked >= AGAIN);
+        let is_due = |known: &&mut Known| known.asked.is_none_or(|asked| now - asked >= if known.shown.is_some() { AGAIN } else { AGAIN_SOON });
         let mut due = Vec::new();
         for known in self.known.iter_mut().filter(is_due) {
             known.asked = Some(now);

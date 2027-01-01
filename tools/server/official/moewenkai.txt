@@ -1,0 +1,11 @@
+# An official server. tools/server/deploy puts this file on the machine each time, so change it here.
+[server]
+name = Official: Moewenkai
+port = 47803
+track = moewenkai.track
+car = touring
+hour = 23
+opponents = yes
+practice_minutes = 8
+race_laps = 5
+most_casters = 0

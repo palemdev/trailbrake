@@ -78,7 +78,10 @@ fn swinging(car: &Car, link: Base, strength: f64, believed: impl Fn(Tuning) -> T
         for friction in FRICTIONS {
             for speed in SPEEDS {
                 let base = Base { inertia, friction, ..link };
-                let end = release(car, base, believed(tuning_of(&base, strength)), speed, bend(car, speed), 8000);
+                let tuning = believed(tuning_of(&base, strength));
+                // The same bend, for a car's wheel that turns by less.
+                let share = tuning.half_range / HALF_RANGE;
+                let end = release(car, base, tuning, speed, bend(car, speed) * share, 8000);
                 swinging += end.swings as u32;
                 locked += (end.phase == Phase::Locked) as u32;
             }
@@ -112,11 +115,13 @@ pub fn hands_off(car: &Car, report: &mut Report) {
             check(&name, link, strength, 0, &|tuning| Tuning { road: wheel::ROAD_MOST, ..tuning });
         }
     }
-    // A minimum force makes the force steeper near the middle. With the strongest bumps, which the player may add to it.
+    // A minimum force makes the force steeper near the middle, and the less the car's wheel turns by, the steeper it is already.
+    // With the strongest bumps, which the player may add to it. 5% is the least strength that the page offers.
     for (delay, link) in [("3 + 3 ms", quick), ("5 + 5 ms", middling), ("10 + 10 ms", slow)] {
-        for strength in [0.4, 0.15] {
-            let name = format!("{delay}, {:.0}%, the most minimum force", 100.0 * strength);
-            check(&name, link, strength, 0, &|tuning| Tuning { least: wheel::LEAST_MOST, road: wheel::ROAD_MOST, ..tuning });
+        for (degrees, strength) in [(900.0_f64, 0.15), (540.0, 0.15), (270.0, 0.05)] {
+            let name = format!("{delay}, {:.0}%, {degrees:.0} degrees, the most minimum force", 100.0 * strength);
+            let half_range = (0.5 * degrees).to_radians();
+            check(&name, link, strength, 0, &|tuning| Tuning { half_range, least: wheel::LEAST_MOST, road: wheel::ROAD_MOST, ..tuning });
         }
     }
     // Older wheels tell their angle only every 4 to 16 ms.
@@ -172,14 +177,24 @@ pub fn turned_round(car: &Car, report: &mut Report) {
     // Until a slow device tells of it, the rim goes on gaining speed. 6.4 N m give the lightest one, of 0.03 kg m^2, 12
     // degrees/s in each ms.
     let slower = |reports: usize| 1400.0 + 12.0 * reports as f64;
-    for (strength, reports, limit) in [(0.4, 1, 1400.0), (0.2, 1, 1400.0), (1.0, 1, 1800.0), (0.4, 8, slower(8)), (0.4, 16, slower(16))] {
+    let most = wheel::LEAST_MOST;
+    let cases = [
+        (0.4, 1, 1400.0, 0.0),
+        (0.2, 1, 1400.0, 0.0),
+        (1.0, 1, 1800.0, 0.0),
+        (0.4, 8, slower(8), 0.0),
+        (0.4, 16, slower(16), 0.0),
+        (0.4, 1, 1400.0, most),
+        (0.2, 1, 1400.0, most),
+    ];
+    for (strength, reports, limit, least) in cases {
         let (mut fastest, mut furthest, mut stopped, mut all) = (0.0_f64, 0.0_f64, 0, 0);
         for delay in [3, 10] {
             for inertia in INERTIAS {
                 for friction in FRICTIONS {
                     for speed in [2.0, 10.0, 30.0, 60.0] {
                         let base = Base { inertia, friction, there: delay, back: delay, reports, is_reversed: true, ..USUAL };
-                        let end = release(car, base, tuning_of(&base, strength), speed, 5_f64.to_radians(), 4000);
+                        let end = release(car, base, Tuning { least, ..tuning_of(&base, strength) }, speed, 5_f64.to_radians(), 4000);
                         fastest = fastest.max(end.fastest);
                         furthest = furthest.max(end.furthest);
                         stopped += (end.phase == Phase::Locked || end.furthest < 10.0) as u32;
@@ -190,6 +205,7 @@ pub fn turned_round(car: &Car, report: &mut Report) {
         }
         let is_met = fastest < limit && (strength != 0.4 || stopped + 2 >= all);
         let detail = format!("{fastest:.0} degrees/s, below {limit:.0}; {stopped} of {all} locked or at rest, {furthest:.0} degrees");
-        report.holds(&format!("{:.0}%, a report every {reports} ms", 100.0 * strength), is_met, &detail);
+        let with = if least > 0.0 { ", the most minimum force" } else { "" };
+        report.holds(&format!("{:.0}%, a report every {reports} ms{with}", 100.0 * strength), is_met, &detail);
     }
 }

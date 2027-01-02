@@ -240,12 +240,11 @@ fn overview(desk: &Desk) -> (String, Vec<Item>) {
         "100% is as in the car. More makes only them stronger, up to the same limit. Less, if the wheel rattles or swings."
     };
     items.push(slider(ROAD, "Bumps and kerbs", 100.0 * tuning.road, 100.0, 100.0 * ROAD_MOST, 25.0, "%").with_help(help));
-    let help = if is_slow {
-        "For small wheels with gears or belts. Less, if the wheel swings. It does less the higher the strength, and nothing from 40% on."
-    } else {
-        "For small wheels with gears or belts. Less, if the wheel swings. It does less the higher the strength, and nothing from 80% on."
-    };
-    items.push(slider(LEAST, "Minimum force", 100.0 * tuning.least, 0.0, 100.0 * LEAST_MOST, 1.0, "%").with_help(help));
+    let help = format!(
+        "For small wheels with gears or belts. Less, if the wheel swings. It does less the higher the strength, and nothing from {:.0}% on.",
+        (100.0 * tuning.lifts_until()).ceil()
+    );
+    items.push(slider(LEAST, "Minimum force", 100.0 * tuning.least, 0.0, 100.0 * LEAST_MOST, 1.0, "%").with_help(&help));
     items.push(
         Item::new(RANGE, "The car's wheel turns by", Kind::Choice { options: turns(), at: nearest(tuning.half_range) })
             .with_help("Less makes the steering quicker and heavier. A usual car has 900 degrees."),

@@ -273,8 +273,9 @@ impl Filter {
         let goal = limits.grip * (feel.linear * size + (1.0 - feel.linear) * cube) + reserve * share * share;
         let goal = if place < 0.0 { -goal } else { goal };
         let turn_in = limits.grip / STICK_TURN_IN;
-        // The player's own speed is for turning in. A slide is caught as quickly as ever.
-        let outwards = if self.against { limits.counter_rate.max(turn_in) } else { turn_in * feel.speed };
+        // The player's own speed is for turning in. A slide is caught at least as quickly as ever, from its first sign on.
+        let speed = if limits.slide > 0.0 { feel.speed.max(1.0) } else { feel.speed };
+        let outwards = if self.against { limits.counter_rate.max(turn_in) } else { turn_in * speed };
         let goal = if self.against { goal * limits.swing } else { goal };
         self.steer(goal, outwards, QUICKEST, dt);
     }

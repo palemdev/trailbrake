@@ -62,6 +62,8 @@ pub struct Hands {
     /// 0 to 1.
     pub throttle: f64,
     pub brake: f64,
+    /// How far the brake is pressed, 0 to 1, before `Rig::soft_brake` makes less of it.
+    pub brake_way: f64,
 }
 
 /// Why nobody knows where they are.
@@ -159,10 +161,12 @@ impl RigReader {
 
         let (from, to) = (rim.right as f64, rim.left as f64);
         let share = clamp(divide_or(2.0 * turned as f64 - (from + to), to - from, 0.0), -1.0, 1.0);
+        let way = if self.knows_brake { brake.pressed(left) } else { 0.0 };
         Ok(Hands {
             angle: share * rim.half_turn,
             throttle: if self.knows_throttle { throttle.pressed(right) } else { 0.0 },
-            brake: if self.knows_brake { softened(brake.pressed(left), soft_brake) } else { 0.0 },
+            brake: softened(way, soft_brake),
+            brake_way: way,
         })
     }
 }

@@ -73,7 +73,7 @@ fn it_finds_the_rim_and_both_pedals() {
     assert!(rig.brake.at == at(8, 1) && rig.brake.rest == -32000 && rig.brake.end == 20000);
 
     let mut reader = RigReader::new(&rig).unwrap();
-    assert!(reader.read(&player.all).unwrap() == Hands { angle: -HALF_TURN, throttle: 0.0, brake: 0.0 });
+    assert!(reader.read(&player.all).unwrap() == Hands { angle: -HALF_TURN, throttle: 0.0, brake: 0.0, brake_way: 0.0 });
     player.all.0[2].axes[2] = -32700;
     assert!(reader.read(&player.all).unwrap().throttle == 1.0);
 }

@@ -183,6 +183,11 @@ fn a_minimum_force_lifts_only_what_is_weak() {
             let wanted = torque(steepest, 0.0, delay, side * 10.0);
             assert!((torque(0.2, 0.2, delay, side * 10.0) - wanted).abs() < 1e-9);
         }
+        // A wheel that turns by 540 degrees is as calm as one of 900 only at 36% of its strength.
+        let narrow = |strength: f64, least: f64| {
+            rim_at(Tuning { strength, least, base: 5.0, half_range: 0.6 * 7.853_981_633_974_483, ..TUNING }, 0.0).push(side * 10.0, 30.0).torque
+        };
+        assert!((narrow(0.1, 0.2) - narrow(0.8 * 0.36, 0.0)).abs() < 1e-9 && narrow(0.3, 0.2) == narrow(0.3, 0.0));
         assert!(torque(0.8, 0.2, 0.008, side * 800.0) == torque(0.8, 0.0, 0.008, side * 800.0));
         assert!(torque(1.0, 0.2, 0.008, side * 800.0) == torque(1.0, 0.0, 0.008, side * 800.0));
         // Of a strong base it is never more than 1.5 N m.

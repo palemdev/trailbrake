@@ -48,7 +48,9 @@ pub const LEAST_MOST: f64 = 0.2;
 const LEAST_TORQUE: f64 = 1.5;
 /// Near the middle, a minimum force makes the force grow as steeply as at this strength, and no steeper, or a rim that
 /// nobody holds would swing. Then it is 80% of the steepest that `simlab/wheel` finds calm, which is less on a slow device.
+/// This holds for a car's wheel that turns by `LEAST_RANGE` to each side, in rad, or further.
 const LEAST_STEEPEST: f64 = 0.8;
+const LEAST_RANGE: f64 = 7.853_981_633_974_483;
 
 /// The part of the car that turns the rack's force into torque.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -100,6 +102,15 @@ impl Tuning {
         }
     }
 
+    /// From this strength on, a minimum force adds nothing. If the car's wheel turns by half as much, the same force is twice
+    /// as strong at the rim, and there after half the way, so it is four times as steep.
+    pub fn lifts_until(&self) -> f64 {
+        let checked = self.checked();
+        let share = (checked.half_range / LEAST_RANGE).min(1.0);
+        let steepest = if checked.delay > SLOW { LEAST_STEEPEST * SLOW_STRENGTH } else { LEAST_STEEPEST };
+        steepest * share * share
+    }
+
     /// The most that may go out, in N m: what the strength leaves room for, and never more than the base can do.
     pub fn most(&self) -> f64 {
         let checked = self.checked();
@@ -132,6 +143,8 @@ pub struct Rim {
     tuning: Tuning,
     /// N m at the rim for each N at the rack.
     ratio: f64,
+    /// Of the tuning.
+    lifts_until: f64,
     angle: Option<f64>,
     rate: f64,
     /// How long the device has told the same angle, and how long it told the one before, in s.
@@ -147,7 +160,7 @@ impl Rim {
     pub fn new(tuning: &Tuning, steering: &Steering) -> Rim {
         let tuning = tuning.checked();
         let ratio = clamp_finite(steering.arm * steering.lock / tuning.half_range, 0.0, 0.1) * tuning.strength;
-        Rim { tuning, ratio, angle: None, rate: 0.0, same: 0.0, before: 0.0, slow: [0.0; 2], more: 0.0 }
+        Rim { tuning, ratio, lifts_until: tuning.lifts_until(), angle: None, rate: 0.0, same: 0.0, before: 0.0, slow: [0.0; 2], more: 0.0 }
     }
 
     /// The angle that the device has reported, `dt` s after the last one.
@@ -198,13 +211,12 @@ impl Rim {
 
     /// What a minimum force adds to the car's torque, in N m. It is there in full once the car's own is large enough, and goes
     /// through the middle as a line, since a step there would throw the rim from side to side. The stronger the force is set,
-    /// the longer that line, and at `LEAST_STEEPEST` nothing is added.
+    /// the longer that line, and from `Tuning::lifts_until` on nothing is added.
     fn lift(&self, by_car: f64) -> f64 {
-        let Tuning { least, base, strength, delay, .. } = self.tuning;
+        let Tuning { least, base, strength, .. } = self.tuning;
         let most = (least * base).min(LEAST_TORQUE);
-        let steepest = if delay > SLOW { LEAST_STEEPEST * SLOW_STRENGTH } else { LEAST_STEEPEST };
         // So many times as steep as the car's own torque, on top of it.
-        let more = divide_or(steepest, strength, 0.0) - 1.0;
+        let more = divide_or(self.lifts_until, strength, 0.0) - 1.0;
         if !(more > 0.0) || !(most > 0.0) {
             return 0.0;
         }

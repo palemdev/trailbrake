@@ -544,6 +544,16 @@ fn the_player_chooses_how_the_stick_steers() {
         run(&mut filter, raw, FAST, 0.2).steering
     };
     assert!(caught(&with(0.35, 0.5, -1.0), &stick(1.0)) == caught(&stick(-1.0), &stick(1.0)));
+    // Also if the tail comes out on a straight, with the front wheels not turned yet.
+    let straight = |speed: f64| {
+        let mut filter = fresh();
+        let mut last = ControlInput::NONE;
+        for _ in 0..100 {
+            last = filter.step(&with(0.35, speed, -1.0), &slide(0.0), TICK);
+        }
+        -last.steering
+    };
+    assert!(straight(1.0) > 0.0 && straight(0.5) == straight(1.0) && straight(1.5) > straight(1.0));
     // Whatever somebody writes into the file, or no number at all.
     assert!(angle(&with(9.0, 9.0, 0.5), 0.1) == angle(&with(0.7, 1.5, 0.5), 0.1));
     assert!(angle(&with(f64::NAN, f64::INFINITY, 0.5), 0.1) == angle(&stick(0.5), 0.1));

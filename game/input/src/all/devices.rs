@@ -430,7 +430,8 @@ impl Devices {
         self.used == Device::Wheel
     }
 
-    /// Where the pedals are, 0 to 1, as the car's thread reads them, also while another device drives.
+    /// Where the pedals are, 0 to 1, as the car's thread reads them, also while another device drives. The
+    /// brake is its way, so that a soft start doesn't make the wheel take over later.
     pub fn see_pedals(&mut self, throttle: f64, brake: f64) {
         let is_used = self.has_wheel();
         let Some(wheel) = &mut self.wheel else { return };

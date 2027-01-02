@@ -102,7 +102,7 @@ fn two_pedals_can_share_an_axis() {
         all.0[0] = WheelAxes { device: BASE.0, age: 0, axes: [0, value, 0, 0, 0, 0, 0, 0] };
         reader.read(&all).unwrap()
     };
-    assert!(read(0) == Hands { angle: read(0).angle, throttle: 0.0, brake: 0.0 });
+    assert!(read(0) == Hands { angle: read(0).angle, throttle: 0.0, brake: 0.0, brake_way: 0.0 });
     assert!(near(read(-32768).throttle, 1.0) && read(-32768).brake == 0.0);
     assert!(near(read(32767).brake, 1.0) && read(32767).throttle == 0.0);
 }
@@ -398,7 +398,7 @@ fn a_soft_brake_brakes_less_in_between() {
         let soft = Rig { soft_brake, ..rig() };
         let mut reader = reader(&soft);
         let hands = reader.read(&half).unwrap();
-        assert!(near(hands.brake, pressed) && hands.throttle == reader_of_usual(&half).throttle);
+        assert!(near(hands.brake, pressed) && near(hands.brake_way, 0.5) && hands.throttle == reader_of_usual(&half).throttle);
         assert!(reader.read(&axes(0, 0, 20000)).unwrap().brake == 1.0);
         assert!(reader.read(&axes(0, 0, -30000)).unwrap().brake == 0.0);
     }

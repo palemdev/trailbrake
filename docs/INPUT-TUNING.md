@@ -16,7 +16,7 @@ On a page of their own, "Gamepad", which a button under Settings, Controls opens
 | Triggers' dead zone | The same for throttle and brake. | 0 to 30% | 4% |
 | Soft start of the brake | More makes light braking finer. The whole trigger still brakes fully. | 0 to 100% | 0% |
 
-Steering speed changes only the way into a corner. Catching a slide and letting go stay as quick as now.
+Steering speed changes only the way into a corner. As soon as the tail slides, the wheels turn against it at least as quickly as now. Letting go, and steering straight from one bend into the next, stay as they are.
 
 ## Wheel: two settings
 
@@ -25,7 +25,7 @@ On the wheel's page, kept for each wheel as its other settings are.
 | Setting | What the player reads | Range | Default |
 |---|---|---|---|
 | Soft start of the brake | As above, for the pedal. | 0 to 100% | 0% |
-| Minimum force | For small wheels with gears or belts. Less, if the wheel swings. It does less the higher the strength, and nothing from 80% on. | 0 to 20% of the base, and never over 1.5 N m | 0% |
+| Minimum force | For small wheels with gears or belts. Less, if the wheel swings. It does less the higher the strength, and nothing from 80% on. (The page says the number for the wheel's own settings.) | 0 to 20% of the base, and never over 1.5 N m | 0% |
 
 Both soft starts are `(1 - s) x + s x²`: at 100%, half the way brakes by a quarter.
 
@@ -37,13 +37,19 @@ With the constants changed by hand in `game/input/lab` (gt3, roadster, touring) 
 - **Near the centre:** 20 to 70% spins no car in any manoeuvre. At 20% the checks of how the stick feels at 30 km/h fail, as one would expect from a finer stick: they are for the default. At 100%, half the stick already gives up to 0.90 of the best turn.
 - **Both at their upper or lower end,** with the finished settings: in the dry, no check fails in any of the three cars. In the rain, the roadster misses the lab's limits at two of the four corners. Most direct and quickest, a slide at 55 km/h is caught, but is over after 5.6 s instead of 5.5 (5.4 by default). Most direct and slowest, the rumble out of a corner comes 0.13 off what the front tyres do instead of 0.10. The limits are those of the defaults, and stay.
 - **With the defaults,** the lab prints the same bytes as before for all three cars.
-- **A minimum force of a fixed size makes some rims swing by themselves:** with 0.5 N m, 11 of 60 still swing after 8 s at 100% strength, and 8 of 60 on a slow base. Without one it is none.
+- **A minimum force of a fixed size makes some rims swing by themselves:** with 0.5 N m, 11 of 60 still swing after 8 s at 100% strength, and 8 of 60 on a slow base. Without one it is none. This is for a car's wheel that turns by 900 degrees.
 
 ## How the minimum force stays calm
 
-It makes the force near the middle steeper instead of adding a fixed amount, and no steeper than it is at 80% strength without this setting, or at 40% on a slow base. So it does less the higher the strength is set. **From 80% strength on it adds nothing, and on a slow base from 40% on.** It is for a small wheel at a low strength, where weak forces get lost.
+It makes the force near the middle steeper instead of adding a fixed amount, and no steeper than it is at 80% strength without this setting, or at 40% on a slow base. So it does less the higher the strength is set, and from there on it adds nothing. It is for a small wheel at a low strength, where weak forces get lost.
 
-It goes in before the limiter, which keeps the last word, and no limit has changed. `wheel_lab check` lets go of 60 rims with the most of it, at 15 and 40% strength and for three delays.
+**If the car's wheel turns by less than 900 degrees,** the same force is stronger at the rim and comes after a shorter way, so both numbers fall with the square of the range: at 540 degrees it adds nothing from 29% on, and at 270 from 8% on. A first version without this let up to 49 of 60 rims swing at 360 degrees. The review found it.
+
+It goes in before the limiter, which keeps the last word, and no limit has changed. Tried with 60 rims, three delays and all three cars, with and without the strongest bumps:
+
+- From 270 to 1440 degrees and from 5 to 40% strength, none swings. `wheel_lab check` keeps the worst of these.
+- At 3% strength, up to 5 of 60 do. The page has no strength between 0 and 5%.
+- With a motor that turns the sign round, the rim gets no quicker. At 40% strength, 48 of 48 are locked or at rest, as without it. At 20% it is 35 instead of 38, and the review found 17 instead of 34 at 8%. The setup has to find the direction, as before.
 
 ## Left out, and why
 

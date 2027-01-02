@@ -71,7 +71,7 @@ fn main() -> ExitCode {
             }
         }
     } else if !run(name, &car, &mut report) {
-        eprintln!("usage: lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|floored|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR] [dry|damp|rain]");
+        eprintln!("usage: lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|floored|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR] [dry|damp|rain] [usual|fine-slow|fine-quick|direct-slow|direct-quick]");
         return ExitCode::from(2);
     }
     if report.finish() { ExitCode::SUCCESS } else { ExitCode::FAILURE }

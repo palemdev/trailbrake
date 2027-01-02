@@ -1,0 +1,54 @@
+# More tuning for gamepads and wheels
+
+Status: 2027-01-02. A plan that waits for the owner's yes. Nothing of it is built.
+
+A player asked on Discord for more advanced tuning, and praised today's defaults. So **the defaults stay as they are, to the last bit,** and whoever never opens the new rows notices nothing. Touch controls stay out. No limit of a wheel's force is loosened.
+
+## Gamepad: five settings
+
+On a page of their own, "Gamepad", which a button under Settings, Controls opens, beside "Steering wheel". They hold for every gamepad.
+
+| Setting | What the player reads | Range | Default |
+|---|---|---|---|
+| Steering near the centre | How much the car steers for a small push of the stick. Less is finer, more is more direct. Full stick does the same either way. | 20 to 70% | 35% |
+| Steering speed | How quickly the front wheels follow the stick into a corner. Less is calmer. | 50 to 150% | 100% |
+| Stick's dead zone | The first part of the way, which does nothing. More, if the car steers by itself. | 0 to 30% | 12% |
+| Triggers' dead zone | The same for throttle and brake. | 0 to 30% | 4% |
+| Soft start of the brake | More makes light braking finer. The whole trigger still brakes fully. | 0 to 100% | 0% |
+
+Steering speed changes only the way into a corner. Catching a slide and letting go stay as quick as now.
+
+## Wheel: two settings
+
+On the wheel's page, kept for each wheel as its other settings are.
+
+| Setting | What the player reads | Range | Default |
+|---|---|---|---|
+| Soft start of the brake | As above, for the pedal. | 0 to 100% | 0% |
+| Minimum force | For small wheels with gears or belts, which swallow weak forces. Leave it at 0 with direct drive. | 0 to 20% of the base, and never over 1.5 N m | 0% |
+
+Both soft starts are `(1 - s) x + s x²`: at 100%, half the way brakes by a quarter.
+
+## Measured
+
+With the constants changed by hand in `game/input/lab` (gt3, roadster, touring) and `simlab/wheel`, and changed back.
+
+- **Steering speed:** all checks pass at 50 and 150%. At 200%, the rumble no longer fits what the front tyres do in two of three cars, so it ends at 150%.
+- **Near the centre:** 20 to 70% spins no car in any manoeuvre. At 20% the checks of how the stick feels at 30 km/h fail, as one would expect from a finer stick: they are for the default. At 100%, half the stick already gives up to 0.90 of the best turn.
+- **Both at their upper end** miss the same check of the rumble in two cars. To look into while building.
+- **A minimum force makes some rims swing by themselves.** With one of 0.5 N m, 11 of 60 rims still swing after 8 s at 100% strength, and 8 of 60 on a slow base. Without one it is none. At 40% strength, all pass with the roadster up to 1.5 N m, but not with the GT3. So it may only make the force near the middle steeper as far as the checks allow it: less the higher the strength, and less on a slow base. It goes in before the limiter, which keeps the last word, and the most that may go out stays the same. **If the checks can't be met without loosening one, it is left out, and the owner hears of it.**
+
+## Left out, and why
+
+- **Speed sensitivity:** full stick already turns the wheels further than the tyres can use at each speed. More would only scrub the tyres and make the stick coarser.
+- **Smoothing of the wheel's force:** it delays the force, and delay is what makes a rim swing. Damping is there for a calmer rim. It would also take away the bumps that another tester misses.
+- **A steering curve for the wheel:** the rim is tied to the road wheels, and "The car's wheel turns by" sets how quick it is.
+- **The far end of stick and triggers, a curve for the throttle, and profiles for each car:** nobody has asked, and each makes the list longer.
+
+## How it is built
+
+1. **Gamepad.** Five rows in `game/settings/src/all/table.rs` with a tab of their own, as for the monitors, and a page. `Devices` gets the dead zones and the soft start, the filter the other two. Tests: the defaults give the same bits as before, and both ends keep within range. The lab drives both ends too.
+2. **Wheel,** on top of the branch `road-feel-wheel`. Two optional fields in `steering-wheel.txt`, written only if they aren't 0, so that files from before stay valid and an older game still reads one that doesn't use them. `simlab/wheel` tries the most minimum force that each strength allows.
+3. **Test version "Tuning"** with both, a review by a fresh agent, and the owner's word.
+
+Recordings, best laps and servers are untouched: they hold what the car got, after all this.

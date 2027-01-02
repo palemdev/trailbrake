@@ -60,6 +60,13 @@ impl Values {
         self.choice(Setting::Monitors) == 1
     }
 
+    /// Where the player sits in the cockpit, on a monitor: how far forward and up from the car's driver in m, and the field of
+    /// view in degrees.
+    pub fn cockpit(&self) -> (f64, f64, f64) {
+        let metres = |setting| 0.01 * self.number(setting);
+        (metres(Setting::CockpitForward), metres(Setting::CockpitHeight), self.number(Setting::CockpitField))
+    }
+
     /// The time of day, from 0 to 24.
     pub fn hour(&self) -> f64 {
         hours::hour_of(self.choice(Setting::Hour))

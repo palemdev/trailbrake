@@ -179,6 +179,9 @@ fn the_view_from_the_cockpit_has_a_page() {
     let height = cockpit_items(&settings).into_iter().find(|item| item.label == "Seat, up and down").unwrap();
     assert!(change(&Answer::Moved(height.id, 5.0), &mut settings));
     assert!(settings.present().number(Setting::CockpitHeight) == 5.0 && settings.present().number(Setting::SeatHeight) == 0.0);
+    let forward = cockpit_items(&settings).into_iter().find(|item| item.label == "Seat, forward and back").unwrap();
+    assert!(change(&Answer::Moved(forward.id, -20.0), &mut settings));
+    assert!(settings.present().cockpit() == (-0.2, 0.05, 56.0));
 }
 
 #[test]

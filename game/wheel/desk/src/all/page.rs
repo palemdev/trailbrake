@@ -440,7 +440,7 @@ fn chosen(desk: &mut Desk, id: Id) -> Next {
     Next::Stay
 }
 
-/// A slider's new value, 0 to 1, 2 or 4.
+/// A slider's new value, 0 to 1, 2 or 3.
 fn set(desk: &mut Desk, id: Id, value: f64) {
     if !value.is_finite() {
         return;

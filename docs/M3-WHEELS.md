@@ -265,7 +265,7 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 
 - The setting makes what is quicker than about 5 Hz in the car's force up to three times as strong, and twice for a base that is slower than 12 ms. Nothing in the car changes, so best times stay. At 100% the force is the same to the last bit.
 - At 300%, 2.0 to 2.4 times as much shake reaches the rim, by `wheel_lab road`. The limiter has the last word as before.
-- What is quick also comes from the rim itself. `wheel_lab check` lets go of 60 rims at the most for three delays, and with none of the three cars does one swing. At 400%, one to five of them did in the GT3 and the touring car, and with a slow base one did from 250%: hence these limits. A lap with loose hands stays on the line.
+- What is quick also comes from the rim itself. `wheel_lab check` lets go of 60 rims at the most for four delays, and with none of the three cars does one swing. At 400%, one to five of them did in the GT3 and the touring car, and with a slow base one did from 250%: hence these limits. A lap with loose hands stays on the line.
 - Smooth kerbs stay smooth: entries and the apexes of slow corners have no ribs, by [M2-KERBS.md](M2-KERBS.md).
 
 **"Minimum force" and "Soft start of the brake",** since 2027-01-02, both 0 by default: see [INPUT-TUNING.md](INPUT-TUNING.md). `steering-wheel.txt` has them only if they aren't 0, since an older game refuses a file with a field that it doesn't know.

@@ -109,7 +109,9 @@ pub fn hands_off(car: &Car, report: &mut Report) {
         }
     }
     // The less the car's wheel turns by, the steeper the force. Asked for all of it, it gives what such a range takes.
-    for (delay, link, degrees) in [("5 + 5 ms", middling, 360.0_f64), ("5 + 5 ms", middling, 540.0), ("10 + 10 ms", slow, 540.0), ("3 + 3 ms", quick, 720.0)] {
+    // With 5 + 4 ms it is just quick enough for the whole strength, and the first to swing if that limit is too high.
+    let just = Base { there: 5, back: 4, ..USUAL };
+    for (delay, link, degrees) in [("5 + 5 ms", middling, 360.0_f64), ("5 + 4 ms", just, 540.0), ("10 + 10 ms", slow, 540.0), ("3 + 3 ms", quick, 720.0)] {
         let half_range = (0.5 * degrees).to_radians();
         check(&format!("{delay}, {degrees:.0} degrees, held to less"), link, 1.0, 0, &|tuning| Tuning { half_range, ..tuning });
     }

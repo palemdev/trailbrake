@@ -13,8 +13,8 @@ is_set "abs = off" "by the gamepad"
 is_set "volume = 90" "by the gamepad"
 is_set "near_the_centre = 30" "on the page of the gamepad"
 is_set "cockpit_gauges = screen" "without a choice"
-# With the keys: cold tyres, the quality, the scale and the unit of speed, the field of view on its page, and the fourth control, the throttle, on the
-# space bar. Then it drives by that, and 1 switches ABS on, since it was off.
+# With the keys: cold tyres, the quality, the scale and the unit of speed, the field of view on its page, and the fourth
+# control, the throttle, on the space bar. Then it drives by that, and 1 switches ABS on, since it was off.
 { taps $(rows drive settings 3300) 3600:key:40 3650:key:81 3700:key:81 3750:key:81 \
       3800:key:79 3850:key:78 \
       3900:key:81 3950:key:79 4000:key:81 4050:key:79 4100:key:81 4150:key:79 \

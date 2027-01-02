@@ -132,9 +132,9 @@ A new crate, `game/wheel`, of plain functions that know neither the backend nor 
 
 **Narrow ranges:** if the car's wheel turns by half as much, the same force is twice as strong at the rim, and there after half the way, so it is four times as steep. What counts for a calm rim is strength ÷ range². Until 2027-01-02, `wheel_lab check` tried the usual force only at 900°, and nobody noticed that at the start strength of 40% up to 21 of 60 rims swing at 540°, and about 31 at 360°. Then all three cars were tried with four delays, from 270 to 1440°, with and without the strongest bumps:
 
-- Up to 80% of how steep 100% is at 900°, none of 60 swings at any range. At 90% one does (GT3, 540°, 5 + 5 ms), at 100% up to 5, and at 125% up to 17. So 80% is the limit up to 720°, and from there it grows to 100% at 900°. From 900° on, nothing has changed.
+- Up to 80% of how steep 100% is at 900°, none of 60 swings at any range. At 90% one does (GT3, 540°, 5 + 5 ms, which counts as slow and now gets only half), at 100% up to 5, and at 125% up to 17. All of these are shares of the whole strength, also for the slow ones. Of those that count as quick, the slowest, with 5 + 4 ms, has 1 or 2 of 60 at 100% and none at 90%. So 80% is the limit up to 720°, and from there it grows to 100% at 900°. From 900° on, nothing has changed.
 - With that limit, asked for 40% and for 100%, none swings and none is locked by mistake at ten ranges from 180 to 900°.
-- At 540°, the force at the start strength is 72% of what it was, and still stronger than at 900°. At 360° it is 32%, and at 270° 18%.
+- At 540°, the force at the start strength is 72% of what it was, and still stronger than at 900°. At 360° it is 32%, and at 270° 18%. With a slow device, more than 12 ms there and back, it is half of that: 36% at 540°, which is 0.6 times the force at 900°, then 16% and 9%. At 720° it is 64% there, and with a quick one as before.
 - Only the car's force is held to it. The most that may go out still goes by the strength that the player chose, as before, or the ribs of kerbs would be cut off.
 
 **Strength** is a share of the real car's force. It starts at 40%, at most about 5 N m on the road, which is what that maker gives for performance cars. On a weaker base it starts at what the base can do. That is the first number to ask testers about.

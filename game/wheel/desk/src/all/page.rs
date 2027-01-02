@@ -3,7 +3,7 @@
 use super::{Desk, Job, Motor, Next, Present, Stage, Trouble, Waiting, PATIENCE};
 use input::{label, Again, Ask, Control, MenuControl, RigFinder, WheelButton};
 use menu::{wheel_button_name, Answer, Id, Item, Kind, Page, Place};
-use wheel::{Failure, SLOW};
+use wheel::{Failure, ROAD_MOST, SLOW};
 use wheel_seat::Fitting;
 
 /// How far the rim turns, or how far the car's does, from one end to the other, in degrees.
@@ -48,6 +48,7 @@ const THROTTLE_REST: Id = 14;
 const BRAKE_REST: Id = 15;
 const FORGET: Id = 16;
 const DONE: Id = 17;
+const ROAD: Id = 18;
 const BUTTONS: Id = 100;
 const MENU_BUTTONS: Id = 200;
 
@@ -232,6 +233,10 @@ fn overview(desk: &Desk) -> (String, Vec<Item>) {
             .with_help("More, if the wheel swings by itself on a straight. Less makes it livelier."),
     );
     items.push(
+        slider(ROAD, "Bumps and kerbs", 100.0 * tuning.road, 100.0, 100.0 * ROAD_MOST, 25.0, "%")
+            .with_help("100% is as in the car. More makes only them stronger, up to the same limit. Less, if the wheel rattles or swings."),
+    );
+    items.push(
         Item::new(RANGE, "The car's wheel turns by", Kind::Choice { options: turns(), at: nearest(tuning.half_range) })
             .with_help("Less makes the steering quicker and heavier. A usual car has 900 degrees."),
     );
@@ -358,7 +363,7 @@ pub(super) fn answer(desk: &mut Desk, answer: &Answer) -> Next {
         Answer::Moved(id, value) => set(desk, id, 0.01 * value),
         Answer::Second(id) => match id {
             STRENGTH => set(desk, id, super::FIRST_STRENGTH),
-            DAMPING => set(desk, id, 1.0),
+            DAMPING | ROAD => set(desk, id, 1.0),
             FULL_BRAKE => set(desk, id, 0.97),
             THROTTLE_REST | BRAKE_REST => set(desk, id, 0.03),
             _ => {
@@ -421,7 +426,7 @@ fn chosen(desk: &mut Desk, id: Id) -> Next {
     Next::Stay
 }
 
-/// A slider's new value, 0 to 1 or 2.
+/// A slider's new value, 0 to 1, 2 or 4.
 fn set(desk: &mut Desk, id: Id, value: f64) {
     if !value.is_finite() {
         return;
@@ -429,6 +434,7 @@ fn set(desk: &mut Desk, id: Id, value: f64) {
     change(desk, |fitting| match id {
         STRENGTH => fitting.tuning.strength = math::clamp(value, 0.0, 1.0),
         DAMPING => fitting.tuning.damping = math::clamp(value, 0.0, 2.0),
+        ROAD => fitting.tuning.road = math::clamp(value, 1.0, ROAD_MOST),
         FULL_BRAKE => fitting.rig.brake.to = math::clamp(value, 0.4, 1.0),
         THROTTLE_REST => fitting.rig.throttle.from = math::clamp(value, 0.0, 0.2),
         BRAKE_REST => fitting.rig.brake.from = math::clamp(value, 0.0, 0.2),

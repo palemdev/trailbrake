@@ -19,7 +19,7 @@ fn fitting() -> Fitting {
             throttle: pedal(1),
             brake: pedal(2),
         },
-        tuning: Tuning { half_range: HALF_TURN, strength: 0.4, damping: 1.0, base: 8.0, inertia: 0.3, delay: 0.1 },
+        tuning: Tuning { half_range: HALF_TURN, strength: 0.4, damping: 1.0, road: 1.0, base: 8.0, inertia: 0.3, delay: 0.1 },
         motor: Some(Found { is_reversed: false, inertia: 0.05, delay: 0.008, friction: 0.1 }),
     }
 }
@@ -275,7 +275,7 @@ fn no_number_breaks_it() {
     for a in odd {
         for b in odd {
             let mut wrong = fitting();
-            wrong.tuning = Tuning { half_range: a, strength: b, damping: a, base: b, inertia: a, delay: b };
+            wrong.tuning = Tuning { half_range: a, strength: b, damping: a, road: 1.0, base: b, inertia: a, delay: b };
             wrong.motor = Some(Found { is_reversed: true, inertia: a, delay: b, friction: a });
             let mut drive = Drive::new(&wrong);
             for _ in 0..700 {

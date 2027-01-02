@@ -8,6 +8,7 @@ use math::clamp;
 use sim::{Car, Observer};
 use tb_types::{Aids, Lap, SurfaceKind, DT};
 use track::{Centre, Track};
+use wheel::{Tuning, ROAD_MOST};
 use wheel_limit::Phase;
 
 /// Of the driver. They know what they hold, as arms do, and pull towards where the driver wants the rim.
@@ -29,14 +30,15 @@ pub struct Driven {
     pub locked: bool,
 }
 
-pub fn drive(car: &Car, track: &Track, plan: &Plan, limits: &Limits, through: Option<(Base, f64, Arms)>) -> Driven {
+/// `through` is the base, its strength, how strong bumps and kerbs are, and who holds the rim.
+pub fn drive(car: &Car, track: &Track, plan: &Plan, limits: &Limits, through: Option<(Base, f64, f64, Arms)>) -> Driven {
     let mut state = sim::standing(car, track, track.info().start, track.info().start_facing);
     let mut observer = Observer::new(car);
     let mut snapshot = observer.begin(car, track, &state);
     let mut driver = Driver::new(limits, &sim::info(car), Hands::QUICK, DT);
     let mut timer = timing::Timer::new(track.info());
-    let mut wheel = through.map(|(base, strength, arms)| {
-        (Wheel::new(base, tuning_of(&base, strength), steering_of(car)), arms)
+    let mut wheel = through.map(|(base, strength, road, arms)| {
+        (Wheel::new(base, Tuning { road, ..tuning_of(&base, strength) }, steering_of(car)), arms)
     });
     let mut driven = Driven { time: None, off_ticks: 0, worst: 0.0, locked: false };
     let (mut before, mut laps) = (0, 0);
@@ -90,14 +92,15 @@ pub fn laps(car: &Car, car_text: &str, report: &mut Report) {
     let slow = Base { there: 10, back: 10, every: 4, ..USUAL };
     let weak = Base { most: 4.0, inertia: 0.03, friction: 0.3, there: 8, back: 5, every: 2, ..USUAL };
     let ways = [
-        ("firm arms, 40%", USUAL, 0.4, FIRM),
-        ("firm arms, 100%", USUAL, 1.0, FIRM),
-        ("loose arms, 40%", USUAL, 0.4, LOOSE),
-        ("a slow device", slow, 1.0, FIRM),
-        ("a weak one with a belt", weak, 1.0, FIRM),
+        ("firm arms, 40%", USUAL, 0.4, 1.0, FIRM),
+        ("firm arms, 100%", USUAL, 1.0, 1.0, FIRM),
+        ("loose arms, 40%", USUAL, 0.4, 1.0, LOOSE),
+        ("the same with the strongest bumps", USUAL, 0.4, ROAD_MOST, LOOSE),
+        ("a slow device", slow, 1.0, 1.0, FIRM),
+        ("a weak one with a belt", weak, 1.0, 1.0, FIRM),
     ];
-    for (name, base, strength, arms) in ways {
-        let driven = drive(car, &track, &plan, &limits, Some((base, strength, arms)));
+    for (name, base, strength, road, arms) in ways {
+        let driven = drive(car, &track, &plan, &limits, Some((base, strength, road, arms)));
         let time = driven.time.unwrap_or(f64::NAN);
         let is_met = (time - best).abs() <= 0.5 && driven.off_ticks == 0;
         let locked = if driven.locked { "; LOCKED on the way" } else { "" };

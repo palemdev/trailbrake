@@ -167,6 +167,8 @@ fn one_drives_with_others_and_sees_them() {
     assert_eq!(party.connection(0), Connection::Online);
     let online = party.seats[1].shared.online.clone().unwrap();
     assert_eq!(online.own().unwrap().name, "Ben");
+    // There and back, and the clocks tick in ms.
+    assert!(online.ping.is_some_and(|ping| (39..=43).contains(&ping)), "{:?}", online.ping);
     assert_eq!(party.others(1).len(), 1);
     party.seats[0].raw.throttle = 1.0;
     party.run(3000);

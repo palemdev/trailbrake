@@ -174,7 +174,11 @@ By the owner, on 2026-12-28:
 
 **Out:** colours, other typefaces, several layouts to choose from, a layout for each car, parts from other people, the size of the pages, and the graphics for viewers.
 
-## 7. What to know before
+## 7. Since then
+
+**The ping on a server** is the eighth part, asked for on Discord and decided by the owner on 2027-01-02. It is off at first. Its usual place is above the map, beside the frame rate, and it moves and grows as the others do. Driving alone and broadcasting show none. [M5-MULTIPLAYER.md](M5-MULTIPLAYER.md) says under "Time" how it is measured.
+
+## 8. What to know before
 
 - **The room in `game/src` came with race weekends,** so part 1 is on top of `main` without `practice-goals`. That branch still changes `game/hud/src/all/practice.rs`, which step 4 needs. `tools/check_packages.py` refuses more than 10,000 lines in `game/src`, and with part 1 it has about 9,510.
 - **The page of part 2 goes into `game/pages`** for the same reason. Only what opens it is in `game/src`.

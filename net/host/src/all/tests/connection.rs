@@ -30,6 +30,44 @@ fn one_joins_and_leaves() {
     assert!(!net.has_note(|note| matches!(note, Note::Stalled { .. })));
 }
 
+/// The way there and back, and not the time that the server keeps a block until its next news, or that the clock runs ahead.
+#[test]
+fn the_ping_is_the_way_there_and_back() {
+    let far = Weather { delay: 120_000, jitter: 10_000, lost: 30, twice: 30, late: 30 };
+    for (weather, least, most) in [(Weather { delay: 0, ..CALM }, 0, 4), (CALM, 19, 24), (Weather { delay: 75_000, ..CALM }, 149, 154), (far, 240, 264)] {
+        let mut net = Net::new(settings());
+        net.join("Anna", weather);
+        assert!(net.guest(0).ping().is_none());
+        net.run(4 * SECOND);
+        // Somebody near doesn't get that of somebody far.
+        net.join("Berta", CALM);
+        net.run(4 * SECOND);
+        let pings = [0, 1].map(|seat| net.guest(seat).ping().unwrap());
+        assert!((least..=most).contains(&pings[0]) && (19..=24).contains(&pings[1]), "{pings:?}");
+    }
+    // It follows the way, and none is shown while nothing comes.
+    let mut net = Net::new(settings());
+    net.join("Anna", CALM);
+    net.run(3 * SECOND);
+    net.seats[0].weather.delay = 60_000;
+    net.run(4 * SECOND);
+    assert!(net.guest(0).ping().is_some_and(|ping| (119..=124).contains(&ping)));
+    // The server is still heard, but hears nothing.
+    net.seats[0].is_mute = true;
+    net.run(3 * SECOND);
+    assert!(net.is_online(0) && net.guest(0).ping().is_none());
+    net.seats[0].is_mute = false;
+    net.run(SECOND);
+    assert!(net.guest(0).ping().is_some());
+    net.seats[0].is_cut = true;
+    net.run(3 * SECOND);
+    assert!(net.guest(0).ping().is_none());
+    // Nobody tells a caster.
+    let caster = net.cast("Tilda", CALM, "");
+    net.run(SECOND);
+    assert!(net.is_online(caster) && net.guest(caster).ping().is_none());
+}
+
 #[test]
 fn nobody_answers() {
     let mut net = Net::new(settings());

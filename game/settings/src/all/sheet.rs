@@ -247,6 +247,7 @@ fn is_only_in_game(setting: Setting) -> bool {
             | Setting::Monitors
             | Setting::Headset
             | Setting::Players
+            | Setting::Ping
             | Setting::Attempts
             | Setting::WheelForce
             | Setting::Radar

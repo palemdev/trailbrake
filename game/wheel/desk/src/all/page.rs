@@ -234,14 +234,18 @@ fn overview(desk: &Desk) -> (String, Vec<Item>) {
         slider(DAMPING, "Damping", 100.0 * tuning.damping, 0.0, 200.0, 10.0, "%")
             .with_help("More, if the wheel swings by itself on a straight. Less makes it livelier."),
     );
-    items.push(
-        slider(ROAD, "Bumps and kerbs", 100.0 * tuning.road, 100.0, 100.0 * ROAD_MOST, 25.0, "%")
-            .with_help("100% is as in the car. More makes only them stronger, up to the same limit. Less, if the wheel rattles or swings."),
-    );
-    items.push(
-        slider(LEAST, "Minimum force", 100.0 * tuning.least, 0.0, 100.0 * LEAST_MOST, 1.0, "%")
-            .with_help("For small wheels with gears or belts, which swallow weak forces. Less, if the wheel swings. Leave it at 0 with direct drive. It does less the higher the strength, and nothing from 80% on."),
-    );
+    let help = if is_slow {
+        "100% is as in the car. This base is slow, and more than 200% would swing, so it is held to that."
+    } else {
+        "100% is as in the car. More makes only them stronger, up to the same limit. Less, if the wheel rattles or swings."
+    };
+    items.push(slider(ROAD, "Bumps and kerbs", 100.0 * tuning.road, 100.0, 100.0 * ROAD_MOST, 25.0, "%").with_help(help));
+    let help = if is_slow {
+        "For small wheels with gears or belts. Less, if the wheel swings. It does less the higher the strength, and nothing from 40% on."
+    } else {
+        "For small wheels with gears or belts. Less, if the wheel swings. It does less the higher the strength, and nothing from 80% on."
+    };
+    items.push(slider(LEAST, "Minimum force", 100.0 * tuning.least, 0.0, 100.0 * LEAST_MOST, 1.0, "%").with_help(help));
     items.push(
         Item::new(RANGE, "The car's wheel turns by", Kind::Choice { options: turns(), at: nearest(tuning.half_range) })
             .with_help("Less makes the steering quicker and heavier. A usual car has 900 degrees."),

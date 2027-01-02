@@ -97,6 +97,38 @@ fn the_force_rises_slowly_to_its_limit() {
     assert!(status.at_limit > 100 && status.pushed > status.at_limit && status.locks == 0);
 }
 
+/// Only what has just come is stronger, also after a turn that came late, and it fades while the force stays.
+#[test]
+fn a_bump_is_as_strong_as_the_player_wants() {
+    let felt = |road: f64, late: u64| {
+        let mut wanted = fitting();
+        wanted.tuning.road = road;
+        let mut drive = Drive::new(&wanted);
+        let mut turn = |rack_force: f64, ms: u64| {
+            drive.now += ms * MS;
+            let _ = drive.seat.turn(&mut drive.desk, &Feel { rack_force, speed: 30.0 }, true, drive.now);
+            drive.desk.level
+        };
+        for _ in 0..1000 {
+            turn(300.0, 1);
+        }
+        let before = turn(300.0, 1);
+        turn(360.0, late);
+        let bump = turn(360.0, 1) - before;
+        for _ in 0..1000 {
+            turn(360.0, 1);
+        }
+        (before, bump, turn(360.0, 1))
+    };
+    for late in [1, 5] {
+        let (before, bump, after) = felt(1.0, late);
+        let (same, more, end) = felt(3.0, late);
+        assert!(before > 0.0 && bump > 0.0 && after > before);
+        assert!((same - before).abs() < 2e-3 && (end - after).abs() < 2e-3, "{before} {same}, {after} {end}");
+        assert!(more > 2.0 * bump && more < 3.1 * bump, "{bump} {more}");
+    }
+}
+
 #[test]
 fn a_motor_that_turns_the_other_way_gets_the_other_sign() {
     let mut turned = fitting();

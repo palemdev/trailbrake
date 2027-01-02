@@ -110,6 +110,8 @@ fn what_nobody_knows_makes_it_weaker() {
     assert!(level(5.0, 8.0, true) == -level(5.0, 8.0, false));
     assert!(Tuning { strength: f64::NAN, ..TUNING }.most() == 0.0);
     assert!(Tuning { delay: 0.02, ..TUNING }.most() == 8.0 && TUNING.most() == 16.0);
+    let strongest = Tuning { road: 9.0, ..TUNING };
+    assert!(strongest.checked().road == 3.0 && Tuning { delay: 0.02, ..strongest }.checked().road == 2.0);
     assert!(Tuning { base: 2.5, ..TUNING }.most() == 2.5);
 }
 
@@ -148,16 +150,16 @@ fn only_what_is_quick_gets_stronger() {
         most
     };
     let wave = |rate: f64| move |time: f64| 100.0 * (std::f64::consts::TAU * rate * time).sin();
-    let share = |rate: f64| felt(4.0, &wave(rate)) / felt(1.0, &wave(rate));
-    assert!(share(40.0) > 3.5 && share(40.0) < 4.1, "{}", share(40.0));
+    let share = |rate: f64| felt(3.0, &wave(rate)) / felt(1.0, &wave(rate));
+    assert!(share(40.0) > 2.6 && share(40.0) < 3.1, "{}", share(40.0));
     assert!(share(0.5) < 1.1, "{}", share(0.5));
-    assert!((felt(4.0, &|_| 1000.0) - felt(1.0, &|_| 1000.0)).abs() < 1e-6);
+    assert!((felt(3.0, &|_| 1000.0) - felt(1.0, &|_| 1000.0)).abs() < 1e-6);
     // As it comes, not a bit of the force is another, and a wrong number counts as that.
     let mut rim = rim_at(Tuning { road: f64::NAN, ..TUNING }, 0.0);
     rim.roll(1402.0, 1e-3);
     assert!(rim.push(1402.0, 30.0) == rim_at(TUNING, 0.0).push(1402.0, 30.0));
     for wrong in [f64::NAN, f64::INFINITY, -1e300] {
-        let mut rim = rim_at(Tuning { road: 4.0, ..TUNING }, 0.0);
+        let mut rim = rim_at(Tuning { road: 3.0, ..TUNING }, 0.0);
         rim.roll(wrong, 1e-3);
         rim.roll(0.0, wrong);
         assert!(rim.push(0.0, 30.0).torque.is_finite());

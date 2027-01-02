@@ -263,9 +263,9 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 
 **"Bumps and kerbs",** since 2027-01-02: the player with the Simagic Alpha Mini found the road "quite flat". On the Falkenbruchring, the bumps of the road shake the rim on a straight by 0.05 to 0.12 N m at full strength, and by 40% of that at the start strength.
 
-- The setting makes what is quicker than about 5 Hz in the car's force up to four times as strong. Nothing in the car changes, so best times stay. At 100% the force is the same to the last bit.
-- At 400%, 2.6 to 3.2 times as much shake reaches the rim, by `wheel_lab road`. The limiter has the last word as before.
-- What is quick also comes from the rim itself. `wheel_lab check` lets go of 60 rims at 400% for three delays, and none of them swings. A lap with loose hands stays on the line.
+- The setting makes what is quicker than about 5 Hz in the car's force up to three times as strong, and twice for a base that is slower than 12 ms. Nothing in the car changes, so best times stay. At 100% the force is the same to the last bit.
+- At 300%, 2.0 to 2.4 times as much shake reaches the rim, by `wheel_lab road`. The limiter has the last word as before.
+- What is quick also comes from the rim itself. `wheel_lab check` lets go of 60 rims at the most for three delays, and with none of the three cars does one swing. At 400%, one to five of them did in the GT3 and the touring car, and with a slow base one did from 250%: hence these limits. A lap with loose hands stays on the line.
 - Smooth kerbs stay smooth: entries and the apexes of slow corners have no ribs, by [M2-KERBS.md](M2-KERBS.md).
 
 **"Minimum force" and "Soft start of the brake",** since 2027-01-02, both 0 by default: see [INPUT-TUNING.md](INPUT-TUNING.md). `steering-wheel.txt` has them only if they aren't 0, since an older game refuses a file with a field that it doesn't know.

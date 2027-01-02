@@ -20,6 +20,7 @@ pub const STRONGEST_BASE: f64 = 40.0;
 /// More delay than this there and back in s, and the full force makes the rim swing.
 pub const SLOW: f64 = 0.012;
 const SLOW_STRENGTH: f64 = 0.5;
+const SLOW_ROAD: f64 = 2.0;
 
 /// Up to this speed in m/s the car's own force is too weak to hold the rim, so it is damped like a parked car's.
 const PARKED: f64 = 3.0;
@@ -38,8 +39,9 @@ const LONGEST_REPORT: f64 = 0.05;
 
 /// Most of what the road does to the rack is quicker than this in Hz, and most of what the driver does is slower.
 const ROAD_FROM: f64 = 5.0;
-/// The most that `Tuning::road` may be.
-pub const ROAD_MOST: f64 = 4.0;
+/// The most that `Tuning::road` may be. At 4, a rim that nobody holds swings by itself in the GT3, and with a slow base from
+/// 2.5, by `wheel_lab check`.
+pub const ROAD_MOST: f64 = 3.0;
 
 /// The most that `Tuning::least` may be, and the most in N m that it ever gives.
 pub const LEAST_MOST: f64 = 0.2;
@@ -85,11 +87,12 @@ impl Tuning {
         let delay = or(self.delay, 0.002, 0.1, 0.1);
         let base = or(self.base, 0.5, STRONGEST_BASE, STRONGEST_BASE);
         let strength = or(self.strength, 0.0, 1.0, 0.0);
+        let road = or(self.road, 1.0, ROAD_MOST, 1.0);
         Tuning {
             half_range: or(self.half_range, 1.0, 20.0, 7.854),
             strength: if delay > SLOW { strength.min(SLOW_STRENGTH) } else { strength },
             damping: or(self.damping, 0.0, 2.0, 1.0),
-            road: or(self.road, 1.0, ROAD_MOST, 1.0),
+            road: if delay > SLOW { road.min(SLOW_ROAD) } else { road },
             least: or(self.least, 0.0, LEAST_MOST, 0.0),
             base,
             inertia: or(self.inertia, 0.01, 0.3, 0.03),

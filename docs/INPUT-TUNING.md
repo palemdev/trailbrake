@@ -10,8 +10,8 @@ On a page of their own, "Gamepad", which a button under Settings, Controls opens
 
 | Setting | What the player reads | Range | Default |
 |---|---|---|---|
-| Steering near the centre | How much the car steers for a small push of the stick. Less is finer, more is more direct. Full stick does the same either way. | 20 to 70% | 35% |
-| Steering speed | How quickly the front wheels follow the stick into a corner. Less is calmer. | 50 to 150% | 100% |
+| Steering near the centre | For small pushes of the stick. Less is finer, more is more direct. Full stick stays the same. | 20 to 70% | 35% |
+| Steering speed | On the way into a corner. Less is calmer. Catching a slide is always as quick. | 50 to 150% | 100% |
 | Stick's dead zone | The first part of the way, which does nothing. More, if the car steers by itself. | 0 to 30% | 12% |
 | Triggers' dead zone | The same for throttle and brake. | 0 to 30% | 4% |
 | Soft start of the brake | More makes light braking finer. The whole trigger still brakes fully. | 0 to 100% | 0% |
@@ -25,7 +25,7 @@ On the wheel's page, kept for each wheel as its other settings are.
 | Setting | What the player reads | Range | Default |
 |---|---|---|---|
 | Soft start of the brake | As above, for the pedal. | 0 to 100% | 0% |
-| Minimum force | For small wheels with gears or belts, which swallow weak forces. Leave it at 0 with direct drive. | 0 to 20% of the base, and never over 1.5 N m | 0% |
+| Minimum force | For small wheels with gears or belts. Less, if the wheel swings. It does less the higher the strength, and nothing from 80% on. | 0 to 20% of the base, and never over 1.5 N m | 0% |
 
 Both soft starts are `(1 - s) x + s x²`: at 100%, half the way brakes by a quarter.
 

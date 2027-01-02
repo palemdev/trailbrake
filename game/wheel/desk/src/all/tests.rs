@@ -448,6 +448,13 @@ fn what_the_player_chooses_holds_and_stays_within_its_limits() {
     let range = player.id_of("The car's wheel turns by");
     player.desk.answer(&Answer::Picked(range, 2));
     assert!((fitting_of(&player.desk).tuning.half_range.to_degrees() - 270.0).abs() < 1e-9);
+    // The numbers are those for the delay that the test has found.
+    let says = |player: &Player, name: &str, words: &str| {
+        player.desk.page().items.iter().any(|item| item.label == name && item.help.contains(words))
+    };
+    assert!(says(&player, "Strength", "540 degrees, more than 28%") && says(&player, "Minimum force", "from 29% on"));
+    player.desk.answer(&Answer::Picked(range, 6));
+    assert!(says(&player, "Strength", "100% is as heavy") && says(&player, "Minimum force", "from 80% on"));
     for name in ["Strength", "Damping", "Bumps and kerbs", "Minimum force", "Soft start of the brake", "Full brake at"] {
         let id = player.id_of(name);
         player.desk.answer(&Answer::Second(id));

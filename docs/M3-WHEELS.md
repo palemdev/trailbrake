@@ -128,6 +128,14 @@ A new crate, `game/wheel`, of plain functions that know neither the backend nor 
 | Stop | If the base turns further than the car, a firm spring at the car's lock |
 | Fast rim | Every push fades from 900 to 1200 °/s, whichever way it points. Up to 1300, a rim at 40% still got to 1425. |
 | Slow device | With more than 12 ms there and back, strength is held to 50%, since 100% swings there |
+| Narrow range | If the car's wheel turns by less than 900°, strength is held to what such a range takes: 51% at 720°, 28% at 540°, 12% at 360° and 7% at 270°, and half of that for a slow device. The page says the number. |
+
+**Narrow ranges:** if the car's wheel turns by half as much, the same force is twice as strong at the rim, and there after half the way, so it is four times as steep. What counts for a calm rim is strength ÷ range². Until 2027-01-02, `wheel_lab check` tried the usual force only at 900°, and nobody noticed that at the start strength of 40% up to 21 of 60 rims swing at 540°, and about 31 at 360°. Then all three cars were tried with four delays, from 270 to 1440°, with and without the strongest bumps:
+
+- Up to 80% of how steep 100% is at 900°, none of 60 swings at any range. At 90% one does (GT3, 540°, 5 + 5 ms), at 100% up to 5, and at 125% up to 17. So 80% is the limit up to 720°, and from there it grows to 100% at 900°. From 900° on, nothing has changed.
+- With that limit, asked for 40% and for 100%, none swings and none is locked by mistake at ten ranges from 180 to 900°.
+- At 540°, the force at the start strength is 72% of what it was, and still stronger than at 900°. At 360° it is 32%, and at 270° 18%.
+- Only the car's force is held to it. The most that may go out still goes by the strength that the player chose, as before, or the ribs of kerbs would be cut off.
 
 **Strength** is a share of the real car's force. It starts at 40%, at most about 5 N m on the road, which is what that maker gives for performance cars. On a weaker base it starts at what the base can do. That is the first number to ask testers about.
 
@@ -236,6 +244,7 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 |---|---|
 | Still swinging after 8 s, up to 5 + 5 ms | None at 100% and 50%, 2 at 25% |
 | The same at 10 + 10 ms, with strength held to 50% | None |
+| At 360, 540 and 720°, asked for 100% | None |
 | Standing | Doesn't move by itself, and comes to rest within 0.5 s of a push |
 | Inertia or delay measured wrong by half | At most 3 of 60 swing |
 | Wrong direction, at the start strength | Never above 1400 °/s, and for a device that reports only every 8 or 16 ms, 12 °/s more for each ms, and locked or at rest in at least 46 of 48 cases |

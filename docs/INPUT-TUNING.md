@@ -48,7 +48,7 @@ It makes the force near the middle steeper instead of adding a fixed amount, and
 It goes in before the limiter, which keeps the last word, and no limit has changed. Tried with 60 rims, three delays and all three cars, with and without the strongest bumps:
 
 - Wherever it adds something, from 5% strength on, none swings, from 270 to 1440 degrees. `wheel_lab check` keeps three of these ranges.
-- **At narrow ranges and higher strengths, rims swing without it too.** That is older than this setting, and not solved here: at the start strength of 40%, with normal bumps, 2 to 10 of 60 at 540 degrees and a delay of 5 + 5 ms, 15 to 21 at 10 + 10 ms, and about 31 at 360 degrees and 3 + 3 ms. `wheel_lab check` tries the usual force only at 900 degrees.
+- **At narrow ranges and higher strengths, rims swung without it too.** That was older than this setting: at the start strength of 40%, with normal bumps, 2 to 10 of 60 at 540 degrees and a delay of 5 + 5 ms, 15 to 21 at 10 + 10 ms, and about 31 at 360 degrees and 3 + 3 ms. Since 2027-01-02 the strength itself is held to what a range takes, see "Narrow ranges" in [M3-WHEELS.md](M3-WHEELS.md).
 - At 3% strength, up to 5 of 60 do. The page has no strength between 0 and 5%.
 - With a motor that turns the sign round, the rim gets no quicker. At 40% strength, 48 of 48 are locked or at rest, as without it. At 20% it is 35 instead of 38, and the review found 17 instead of 34 at 8%. More of them are locked than without it, but fewer stay at rest, since the force now overcomes their friction. The setup has to find the direction, as before.
 

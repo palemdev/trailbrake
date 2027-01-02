@@ -108,6 +108,11 @@ pub fn hands_off(car: &Car, report: &mut Report) {
             check(&format!("{delay}, {:.0}%", 100.0 * strength), link, strength, most, &right);
         }
     }
+    // The less the car's wheel turns by, the steeper the force. Asked for all of it, it gives what such a range takes.
+    for (delay, link, degrees) in [("5 + 5 ms", middling, 360.0_f64), ("5 + 5 ms", middling, 540.0), ("10 + 10 ms", slow, 540.0), ("3 + 3 ms", quick, 720.0)] {
+        let half_range = (0.5 * degrees).to_radians();
+        check(&format!("{delay}, {degrees:.0} degrees, held to less"), link, 1.0, 0, &|tuning| Tuning { half_range, ..tuning });
+    }
     // What is quick in the force also comes from the rim itself, and then it could push itself on.
     // With 4 + 4 ms, the base is just quick enough for the most. The slower ones are held to less.
     let barely = Base { there: 4, back: 4, ..USUAL };

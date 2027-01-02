@@ -19,8 +19,36 @@ fn the_force_is_that_of_a_real_car() {
     let half = rim_at(Tuning { strength: 0.5, ..TUNING }, 0.0);
     assert!((half.push(1402.0, 30.0).torque - 5.98).abs() < 0.01);
     // A quicker steering is a heavier one.
-    let quick = rim_at(Tuning { half_range: 0.5 * 7.854, ..TUNING }, 0.0);
-    assert!((quick.push(1402.0, 30.0).torque - 23.93).abs() < 0.01);
+    let weak = Tuning { strength: 0.1, ..TUNING };
+    let quick = rim_at(Tuning { half_range: 0.5 * 7.854, ..weak }, 0.0);
+    assert!((quick.push(1402.0, 30.0).torque - 2.393).abs() < 0.001);
+}
+
+/// With less way from the middle to the lock, a rim that nobody holds swings at a strength that is calm at 900 degrees.
+#[test]
+fn a_narrow_range_takes_less_strength() {
+    let whole = 7.853_981_633_974_483;
+    let at = |degrees: f64, strength: f64, delay: f64| Tuning { half_range: whole * degrees / 900.0, strength, delay, ..TUNING };
+    let torque = |tuning: Tuning| rim_at(tuning, 0.0).push(100.0, 30.0).torque;
+    // 900 degrees and more take all of it, and a slow device half.
+    for degrees in [900.0, 1440.0] {
+        assert!(at(degrees, 1.0, 0.008).strongest() == 1.0 && at(degrees, 1.0, 0.02).strongest() == 0.5);
+    }
+    // 80% of how steep 100% is there.
+    for (degrees, most) in [(720.0, 0.512), (540.0, 0.288), (360.0, 0.128), (270.0, 0.072)] {
+        for (delay, share) in [(0.008, 1.0), (0.02, 0.5)] {
+            let most = most * share;
+            assert!((at(degrees, 1.0, delay).strongest() - most).abs() < 1e-9);
+            assert!((torque(at(degrees, 1.0, delay)) - torque(at(degrees, most, delay))).abs() < 1e-9);
+            assert!(torque(at(degrees, 0.5 * most, delay)) < 0.51 * torque(at(degrees, most, delay)));
+        }
+    }
+    // More range never takes less.
+    for i in 200..1000 {
+        assert!(at(i as f64, 1.0, 0.008).strongest() <= at(i as f64 + 1.0, 1.0, 0.008).strongest());
+    }
+    // What may go out at most stays as the player set it, so that kerbs aren't cut off.
+    assert!(at(360.0, 0.4, 0.008).most() == at(900.0, 0.4, 0.008).most());
 }
 
 #[test]

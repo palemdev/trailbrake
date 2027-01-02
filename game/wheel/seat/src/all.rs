@@ -50,7 +50,7 @@ pub struct Fitting {
 
 impl Fitting {
     /// With what the test of the motor has found.
-    fn tuned(&self) -> Tuning {
+    pub fn tuned(&self) -> Tuning {
         let tuning = match self.motor {
             Some(found) => Tuning { inertia: found.inertia, delay: found.delay, ..self.tuning },
             None => Tuning { strength: 0.0, ..self.tuning },

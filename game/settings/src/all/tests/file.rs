@@ -166,6 +166,7 @@ fn the_names_and_defaults_are_these() {
     let standard = "[driving]\ncar = roadster\nlivery = orange\ntrack = falkenbruch\ntime_of_day = afternoon\nweather = dry\nhas_driven = off\nfirst_drive = not_yet\nabs = on\ntraction_control = on\nautomatic_shifting = on\nnew_tyres = warm\nai_agent = off\nnew_versions = on\n\n\
         [display]\nfullscreen = on\nquality = automatic\nscale = automatic\nspeed_unit = km/h\ncamera = cockpit\nmonitors = one\nheadset = off\nracing_line = off\nair = off\nair_stripes = off\nghost = on\nsize = 100\ntimes = on\ngap = on\nmap = on\nspeed = on\ntyre_gauge = on\nplayers = on\nattempts = on\nradar = on\nmirror = on\nframe_rate = on\nwheel_force = on\ncockpit_gauges = screen\n\n\
         [monitors]\nwidth = 60\nframe = 10\ndistance = 65\nangle = 45\nview = 100\n\n\
+        [cockpit]\nfield_of_view = 56\nseat_height = 0\nseat_forward = 0\n\n\
         [vr]\nseat_height = 0\nseat_forward = 0\ndisplay_size = 100\ndisplay_distance = 100\ndisplay_height = 0\nbumps = calm\n\n\
         [sound]\nvolume = 100\nengine = 100\ntyres = 100\n\n\
         [controls]\nrumble = 100\nmouse_speed = 100\n\n\

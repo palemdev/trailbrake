@@ -1364,6 +1364,7 @@ impl<'a> Game<'a> {
         self.painter.has_mirror = now.is_on(Setting::Mirror);
         self.painter.monitors = monitors::of(&now, self.options);
         self.painter.fit = headset::fit_of(&now);
+        self.painter.seat = monitors::seat_of(&now, self.options);
         self.painter.has_gauges = now.choice(Setting::Gauges) == 0;
         self.rumble.set_strength(now.share(Setting::Rumble));
         devices.set_mouse_speed(now.share(Setting::MouseSpeed));

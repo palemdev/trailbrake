@@ -8,6 +8,7 @@ mod arrange;
 mod attempts;
 mod briefing;
 mod coached;
+mod cockpit;
 mod display;
 mod end_race;
 mod first;
@@ -77,6 +78,8 @@ pub enum Screen {
     Wheel,
     /// The measures of three.
     Monitors,
+    /// The view from the cockpit on a monitor.
+    Cockpit,
     /// The seat and the display in VR.
     Headset,
     /// What lies over the picture.
@@ -216,6 +219,7 @@ impl Screen {
             Screen::GraphicsTest => graphics_test::page(game),
             Screen::Wheel => game.wheel.desk.page(),
             Screen::Monitors => monitors::page(game),
+            Screen::Cockpit => cockpit::page(game),
             Screen::Headset => headset::page(game),
             Screen::Display => display::page(game),
             Screen::Arrange(arrange) => arrange::page(arrange, game),
@@ -254,6 +258,7 @@ impl Screen {
             Screen::GraphicsTest => graphics_test::answer(answer, game),
             Screen::Wheel => wheel::answer(answer, game),
             Screen::Monitors => monitors::answer(answer, game),
+            Screen::Cockpit => cockpit::answer(answer, game),
             Screen::Headset => headset::answer(answer, game),
             Screen::Display => display::answer(answer, game),
             Screen::Arrange(arrange) => arrange::answer(arrange, answer, game),
@@ -467,9 +472,9 @@ impl Pages {
         }
     }
 
-    /// Whether the player sets up three monitors or a headset, and has to see what a driver sees.
+    /// Whether the player sets up their seat, three monitors or a headset, and has to see what a driver sees.
     pub fn shows_seat(&self) -> bool {
-        self.stack.top().is_some_and(|screen| matches!(screen, Screen::Monitors | Screen::Headset))
+        self.stack.top().is_some_and(|screen| matches!(screen, Screen::Cockpit | Screen::Monitors | Screen::Headset))
     }
 
     /// Whether the player chooses where the display is, or what it has.
@@ -792,6 +797,7 @@ impl Pages {
                         | Screen::Graphics
                         | Screen::GraphicsTest
                         | Screen::Wheel
+                        | Screen::Cockpit
                         | Screen::Monitors
                         | Screen::Headset
                         | Screen::Display

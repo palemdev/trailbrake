@@ -13,7 +13,7 @@ done
 # With the keys to the measures, the first a step up, and from there to the car. That page shows the cockpit, whatever the
 # camera is, so the step changes the world in the middle picture. The camera behind the car has its own lens there.
 { printf '%s\n' "${mouse[@]}"
-  taps 4300:key:78 4400:key:81 4460:key:81 4520:key:81 4580:key:81 4640:key:81 4700:key:81 4800:key:40 6200:key:79 7600:key:19
+  taps 4300:key:78 4400:key:81 4460:key:81 4520:key:81 4580:key:81 4640:key:81 4700:key:81 4760:key:81 4850:key:40 6200:key:79 7600:key:19
   echo "10400 quit 0 0"; } > "$out/monitors.hands"
 shape=()
 handed monitors --data "$player" --recordings "$out/recordings"

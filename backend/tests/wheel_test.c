@@ -35,6 +35,8 @@ SDL_Window *SDL_CreateWindow(const char *title, int w, int h, SDL_WindowFlags fl
 static _Atomic int motor_level = 0;     // of the effect that runs
 static _Atomic int opens = 0, closes = 0;
 static _Atomic int updates = 0;
+static _Atomic int runs = 0;
+static _Atomic uint64_t ran_ns = 0;     // when the effect was last started
 static _Atomic int hang_ms = 0;         // the next update takes so long
 static _Atomic int slow_ms = 0;         // every update does
 static _Atomic bool refuses_open = false, refuses_updates = false, has_constant = true;
@@ -79,6 +81,8 @@ SDL_HapticEffectID SDL_CreateHapticEffect(SDL_Haptic *haptic, const SDL_HapticEf
 bool SDL_RunHapticEffect(SDL_Haptic *haptic, SDL_HapticEffectID effect, Uint32 iterations) {
     (void)haptic;
     check_thread();
+    atomic_store(&ran_ns, SDL_GetTicksNS());
+    atomic_fetch_add(&runs, 1);
     return effect == 0 && iterations == 1;
 }
 
@@ -297,6 +301,33 @@ static void force(void) {
     CHECK(atomic_load(&motor_level) == 32767);
     CHECK(tb_shutdown() == TB_OK);
     CHECK(atomic_load(&motor_level) == 0 && atomic_load(&closes) == 2);
+}
+
+// Some bases let an effect go a while after its start, however endless it is meant to be.
+static void lasting(void) {
+    begin();
+    const uint32_t wheel = attach_wheel();
+    CHECK(tb_wheel_use(wheel, 1.0f) == TB_OK);
+    await_force(TB_FORCE_READY);
+    for (int case_ = 0; case_ < 2; case_++) {
+        // A strong force is started again at the latest moment, and a weak one earlier.
+        const float level = case_ == 0 ? 0.5f : 0.01f;
+        const uint64_t wanted = (case_ == 0 ? TB_RESTART_MS : TB_RESTART_MS / 2) * SDL_NS_PER_MS;
+        swap_for(TB_RESTART_MS + 50, level, wheel);
+        const int before = atomic_load(&runs);
+        uint64_t oldest = 0;
+        for (int i = 0; i < 4 * TB_RESTART_MS; i++) {
+            swap_for(1, level, wheel);
+            oldest = SDL_max(oldest, SDL_GetTicksNS() - atomic_load(&ran_ns));
+            CHECK(atomic_load(&motor_level) != 0);
+        }
+        // Not earlier, and with room for a busy machine.
+        const int more = atomic_load(&runs) - before;
+        CHECK(oldest >= wanted - 10 * SDL_NS_PER_MS && oldest < wanted + 90 * SDL_NS_PER_MS);
+        CHECK(more >= 3 && more <= (case_ == 0 ? 6 : 12));
+    }
+    CHECK(atomic_load(&opens) == 1);
+    CHECK(tb_shutdown() == TB_OK);
 }
 
 static void unplugged(void) {
@@ -525,7 +556,7 @@ static void race(void) {
 }
 
 static const struct { const char *name; void (*run)(void); } CASES[] = {
-    { "nobody", nobody }, { "axes", axes }, { "force", force }, { "unplugged", unplugged }, { "crowd", crowd },
+    { "nobody", nobody }, { "axes", axes }, { "force", force }, { "lasting", lasting }, { "unplugged", unplugged }, { "crowd", crowd },
     { "swapped", swapped }, { "locked", locked },
     { "refused", refused }, { "hangs", hangs }, { "slow", slow }, { "pace", pace }, { "race", race },
 };

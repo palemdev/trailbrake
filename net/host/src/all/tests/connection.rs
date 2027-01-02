@@ -52,6 +52,13 @@ fn the_ping_is_the_way_there_and_back() {
     net.seats[0].weather.delay = 60_000;
     net.run(4 * SECOND);
     assert!(net.guest(0).ping().is_some_and(|ping| (119..=124).contains(&ping)));
+    // The server is still heard, but hears nothing.
+    net.seats[0].is_mute = true;
+    net.run(3 * SECOND);
+    assert!(net.is_online(0) && net.guest(0).ping().is_none());
+    net.seats[0].is_mute = false;
+    net.run(SECOND);
+    assert!(net.guest(0).ping().is_some());
     net.seats[0].is_cut = true;
     net.run(3 * SECOND);
     assert!(net.guest(0).ping().is_none());

@@ -15,6 +15,8 @@ const HOLDS: usize = 32;
 const FIRST: usize = 8;
 /// A good server keeps no block for longer than this until it tells of it, in ticks.
 const MOST_KEPT: i128 = 1000;
+/// For so long an answer holds without another time, in microseconds. The server may still be heard, and hear nothing itself.
+const GETS_OLD: u64 = 2_000_000;
 
 pub(super) struct Ping {
     /// The first tick of each block, and when it was sent, in microseconds.
@@ -22,13 +24,15 @@ pub(super) struct Ping {
     /// In microseconds, the oldest first.
     trips: Vec<u64>,
     count: usize,
+    /// When the last of them came.
+    heard_at: u64,
     /// In ms.
     answer: Option<u32>,
 }
 
 impl Ping {
     pub(super) fn new() -> Ping {
-        Ping { sent: [None; BLOCKS], trips: Vec::with_capacity(REMEMBERS), count: 0, answer: None }
+        Ping { sent: [None; BLOCKS], trips: Vec::with_capacity(REMEMBERS), count: 0, heard_at: 0, answer: None }
     }
 
     /// The block that begins with this tick goes out.
@@ -49,6 +53,7 @@ impl Ping {
         }
         self.trips.push(now.saturating_sub(at).saturating_sub(1000 * kept as u64));
         self.count += 1;
+        self.heard_at = now;
         if self.count <= FIRST || self.count % HOLDS == 0 {
             // The one in the middle, so that a single late packet changes nothing.
             let mut sorted = self.trips.clone();
@@ -57,7 +62,7 @@ impl Ping {
         }
     }
 
-    pub(super) fn answer(&self) -> Option<u32> {
-        self.answer
+    pub(super) fn answer(&self, now: u64) -> Option<u32> {
+        self.answer.filter(|_| now.saturating_sub(self.heard_at) < GETS_OLD)
     }
 }

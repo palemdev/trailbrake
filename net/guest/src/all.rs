@@ -268,10 +268,10 @@ impl Guest {
         self.counts
     }
 
-    /// How long a packet takes to the server and back, in ms. `None` until that is known, while nothing comes from the server,
-    /// and for casters, who send nothing that the server would tell of.
+    /// How long a packet takes to the server and back, in ms. `None` until that is known, while nothing gets through in either
+    /// direction, and for casters, who send nothing that the server would tell of.
     pub fn ping(&self) -> Option<u32> {
-        self.ping.answer().filter(|_| self.stage == Stage::Online)
+        self.ping.answer(self.now).filter(|_| self.stage == Stage::Online)
     }
 
     /// The own car. It is from before, or any car at all, if `has_car` says that there is none now.

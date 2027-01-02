@@ -10,7 +10,7 @@ const LEAST_SCALE: u32 = 50;
 const SCALE_STEP: u32 = 10;
 
 /// A part of the display that the player can move.
-pub const PLACES: usize = 7;
+pub const PLACES: usize = 8;
 
 /// Where they have put it: how far across and down in the free room, and how large, all in percent. `None` is its usual
 /// place.
@@ -69,6 +69,13 @@ impl Values {
 
     pub fn has_three_monitors(&self) -> bool {
         self.choice(Setting::Monitors) == 1
+    }
+
+    /// Where the player sits in the cockpit, on a monitor: how far forward and up from the car's driver in m, and the field of
+    /// view in degrees.
+    pub fn cockpit(&self) -> (f64, f64, f64) {
+        let metres = |setting| 0.01 * self.number(setting);
+        (metres(Setting::CockpitForward), metres(Setting::CockpitHeight), self.number(Setting::CockpitField))
     }
 
     /// The time of day, from 0 to 24.

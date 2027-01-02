@@ -52,6 +52,8 @@ pub enum Setting {
     TyreGauge,
     /// Who is on the server.
     Players,
+    /// The way to the server and back.
+    Ping,
     Attempts,
     Radar,
     Mirror,
@@ -68,6 +70,11 @@ pub enum Setting {
     MonitorAngle,
     /// In percent, where 100 is as real.
     MonitorView,
+    /// From the cockpit on a monitor: the angle from the picture's bottom to its top, in degrees.
+    CockpitField,
+    /// Up from where the driver sits, in cm. Whoever wears a headset has `SeatHeight` instead.
+    CockpitHeight,
+    CockpitForward,
     /// Of whoever wears a headset: up from where the driver sits, in cm.
     SeatHeight,
     SeatForward,
@@ -101,7 +108,7 @@ pub enum Setting {
 /// How far the first drive is: the two in the middle are the parts that one can go on with.
 const FIRST_DRIVE: [&str; 4] = ["not_yet", "lap", "corner", "done"];
 
-pub(super) const COUNT: usize = 63;
+pub(super) const COUNT: usize = 67;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -137,6 +144,7 @@ impl Setting {
         Setting::Speed,
         Setting::TyreGauge,
         Setting::Players,
+        Setting::Ping,
         Setting::Attempts,
         Setting::Radar,
         Setting::Mirror,
@@ -148,6 +156,9 @@ impl Setting {
         Setting::MonitorDistance,
         Setting::MonitorAngle,
         Setting::MonitorView,
+        Setting::CockpitField,
+        Setting::CockpitHeight,
+        Setting::CockpitForward,
         Setting::SeatHeight,
         Setting::SeatForward,
         Setting::PaneSize,
@@ -446,6 +457,14 @@ impl Setting {
                 range: Range::Switch,
                 default: 1.0,
             },
+            Setting::Ping => Row {
+                tab: Tab::Screen,
+                name: "ping",
+                label: "Ping on a server",
+                help: "Above the map: how long a message takes to the server and back. Less is better.",
+                range: Range::Switch,
+                default: 0.0,
+            },
             Setting::Attempts => Row {
                 tab: Tab::Screen,
                 name: "attempts",
@@ -533,6 +552,31 @@ impl Setting {
                 help: "At 100%, all is as large as it really is. Less shows more, but lines bend at the frames.",
                 range: Range::Percent { least: 50.0, most: 100.0, step: 5.0 },
                 default: 100.0,
+            },
+            Setting::CockpitField => Row {
+                tab: Tab::Cockpit,
+                name: "field_of_view",
+                label: "Field of view in degrees",
+                help: "From bottom to top, and less in a very wide window. It widens a little with speed. Not with three monitors.",
+                range: Range::Measure { least: 30.0, most: 90.0, step: 1.0, unit: "" },
+                default: 56.0,
+            },
+            Setting::CockpitHeight => Row {
+                tab: Tab::Cockpit,
+                name: "seat_height",
+                label: "Seat, up and down",
+                help: "Higher or lower than the driver of this car sits.",
+                // From 8 cm, the GT3's roof shows from outside if the seat is far forward.
+                range: Range::Measure { least: -15.0, most: 5.0, step: 1.0, unit: "cm" },
+                default: 0.0,
+            },
+            Setting::CockpitForward => Row {
+                tab: Tab::Cockpit,
+                name: "seat_forward",
+                label: "Seat, forward and back",
+                help: "Below 0 is further back, away from the steering wheel.",
+                range: Range::Measure { least: -20.0, most: 20.0, step: 1.0, unit: "cm" },
+                default: 0.0,
             },
             Setting::SeatHeight => Row {
                 tab: Tab::Headset,
@@ -719,6 +763,8 @@ pub(super) enum Tab {
     Screen,
     /// Has a page of its own, which `sheet::MONITORS` opens.
     Monitors,
+    /// The same, which `sheet::COCKPIT` opens.
+    Cockpit,
     /// The same, which `sheet::HEADSET` opens.
     Headset,
     Sound,
@@ -740,6 +786,7 @@ impl Tab {
             Tab::Display => "Display",
             Tab::Screen => "On the screen",
             Tab::Monitors => "Monitors",
+            Tab::Cockpit => "Cockpit",
             Tab::Headset => "VR",
             Tab::Sound => "Sound",
             Tab::Controls => "Controls",
@@ -755,6 +802,7 @@ impl Tab {
             // Those that were there before have moved to another page, but not in the file.
             Tab::Display | Tab::Screen => "display",
             Tab::Monitors => "monitors",
+            Tab::Cockpit => "cockpit",
             Tab::Headset => "vr",
             Tab::Sound => "sound",
             Tab::Controls => "controls",

@@ -1,7 +1,7 @@
 //! Where each part is that the driver can move, and how large. One that was never moved goes by the rules of the design.
 
 use super::gauges::{self, frame, AMBER, CORNER, INK, MARGIN, PANEL, PANEL_HEIGHT, PANEL_WIDTH};
-use super::{laps, map, mirror, practice, race_view, radar, table, Hud};
+use super::{laps, map, mirror, ping, practice, race_view, radar, table, Hud};
 use canvas::{Align, Area, Canvas, Grid};
 use math::{clamp, divide_or};
 use tb_types::{Quad, Snapshot};
@@ -16,13 +16,14 @@ pub enum Part {
     Table,
     Times,
     Map,
+    Ping,
 }
 
-pub const PARTS: usize = 7;
+pub const PARTS: usize = 8;
 
 impl Part {
     /// In the order for people.
-    pub const ALL: [Part; PARTS] = [Part::Times, Part::Table, Part::Map, Part::Tyres, Part::Speed, Part::Radar, Part::Mirror];
+    pub const ALL: [Part; PARTS] = [Part::Times, Part::Table, Part::Map, Part::Tyres, Part::Speed, Part::Radar, Part::Mirror, Part::Ping];
 
     /// Its place in `ALL`.
     pub fn index(self) -> usize {
@@ -34,6 +35,7 @@ impl Part {
             Part::Speed => 4,
             Part::Radar => 5,
             Part::Mirror => 6,
+            Part::Ping => 7,
         }
     }
 
@@ -46,6 +48,7 @@ impl Part {
             Part::Speed => "Speed, gear and pedals",
             Part::Radar => "Radar",
             Part::Mirror => "Mirror",
+            Part::Ping => "Ping",
         }
     }
 }
@@ -188,6 +191,7 @@ impl Hud {
             Part::Tyres | Part::Speed => (PANEL_WIDTH, PANEL_HEIGHT),
             Part::Radar => (2.0 * radar::RADIUS, 2.0 * radar::RADIUS),
             Part::Mirror => (mirror::WIDTH, mirror::WIDTH / mirror::SHAPE),
+            Part::Ping => (ping::WIDTH, ping::HEIGHT),
         }
     }
 
@@ -203,6 +207,8 @@ impl Hud {
             Part::Times => (left, scale * MARGIN),
             Part::Table => (left, scale * table::TOP),
             Part::Map => (window.w - scale * (MARGIN + width), scale * map::TOP),
+            // Above the map's left edge, beside the frame rate.
+            Part::Ping => (window.w - scale * (MARGIN + map::WIDTH), scale * MARGIN),
             Part::Tyres => (left, lowest),
             Part::Speed => (window.w - scale * (MARGIN + PANEL_WIDTH), lowest),
             // It is smaller below a mirror.
@@ -305,6 +311,7 @@ impl Hud {
             Part::Tyres => self.has_gauges && self.parts.has_tyres,
             Part::Speed => self.has_gauges && self.parts.has_speed,
             Part::Radar => self.radar.is_some(),
+            Part::Ping => self.parts.has_ping && self.ping.is_some(),
             Part::Mirror => self.mirror_in(window, scale).is_some(),
         }
     }

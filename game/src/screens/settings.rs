@@ -3,7 +3,7 @@
 use super::first::First;
 use super::{plain, Screen, Step};
 use crate::game::Game;
-use ::settings::{leave_out_photo, Sheet, FIRST_DRIVE, GRAPHICS_TEST, HEADSET, MONITORS, PAD, SCREEN, WHEEL};
+use ::settings::{leave_out_photo, Sheet, COCKPIT, FIRST_DRIVE, GRAPHICS_TEST, HEADSET, MONITORS, PAD, SCREEN, WHEEL};
 use menu::{Answer, Page};
 
 pub(super) fn page(sheet: &Sheet, game: &Game) -> Page {
@@ -26,6 +26,9 @@ pub(super) fn answer(sheet: &mut Sheet, answer: &Answer, game: &mut Game) -> Ste
     }
     if *answer == Answer::Chosen(MONITORS) {
         return Step::Open(Screen::Monitors);
+    }
+    if *answer == Answer::Chosen(COCKPIT) {
+        return Step::Open(Screen::Cockpit);
     }
     if *answer == Answer::Chosen(HEADSET) {
         return Step::Open(Screen::Headset);

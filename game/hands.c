@@ -11,7 +11,7 @@
 // for one. `small` minimises the window or brings it back, which no
 // desktop without a panel can do. `until` waits for a file FILE.goNUMBER, and what follows is as much later.
 //
-// It also writes down when the pointer is shown, hidden or captured, since no picture has it.
+// It also writes down that it waits, and when the pointer is shown, hidden or captured, since no picture has it.
 #define _GNU_SOURCE
 #include <SDL3/SDL.h>
 #include <dlfcn.h>
@@ -160,7 +160,12 @@ void SDL_PumpEvents(void) {
     const Uint64 now = SDL_GetTicks();
     while (next < count && acts[next].at <= (int)(now - began)) {
         if (strcmp(acts[next].what, "until") == 0) {
-            if (!may_go_on(acts[next].a)) break;
+            if (!may_go_on(acts[next].a)) {
+                static int told = -1;
+                if (told != next) fprintf(stderr, "hands: waiting for go%d\n", acts[next].a);
+                told = next;
+                break;
+            }
             began = now - (Uint64)acts[next++].at;
             continue;
         }

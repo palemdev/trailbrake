@@ -15,7 +15,8 @@ export SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy
 export SDL_JOYSTICK_HIDAPI=0 SDL_JOYSTICK_MFI=0 SDL_JOYSTICK_IOKIT=0
 
 sources=(src/api.c src/platform.c src/wheel.c src/audio.c tests/platform_stub.c tests/wheel_test.c)
-flags=(-std=c17 -Iinclude -g -O2 -Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -pthread)
+# A short time between two starts of the force, which Linux has no need of.
+flags=(-DTB_RESTART_MS=200 -std=c17 -Iinclude -g -O2 -Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -pthread)
 
 run() { # BUILD, CASE or nothing
     local more=()

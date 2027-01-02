@@ -1,5 +1,5 @@
-use super::super::sheet::{HEADSET, MONITORS, PAD, SCREEN};
-use super::super::{change, headset_items, leave_out_photo, monitor_items, pad_items, race_items, screen_items, Names, Setting, Settings, Sheet};
+use super::super::sheet::{COCKPIT, HEADSET, MONITORS, PAD, SCREEN};
+use super::super::{change, cockpit_items, headset_items, leave_out_photo, monitor_items, pad_items, race_items, screen_items, Names, Setting, Settings, Sheet};
 use super::standard;
 use input::{Control, Controls};
 use menu::{Answer, Kind, Page};
@@ -93,9 +93,16 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
             }
         }
     }
-    // Those of a race have a page of their own, and so have the measures of three monitors, the headset, the display and the
-    // gamepad.
-    let pages = [race_items(&settings), pad_items(&settings), monitor_items(&settings), headset_items(&settings), screen_items(&settings, false)];
+    // Those of a race have a page of their own, and so have the measures of three monitors, the cockpit, the headset, the
+    // display and the gamepad.
+    let pages = [
+        race_items(&settings),
+        pad_items(&settings),
+        monitor_items(&settings),
+        cockpit_items(&settings),
+        headset_items(&settings),
+        screen_items(&settings, false),
+    ];
     for item in pages.into_iter().flatten() {
         let before = settings.clone();
         let answer = match &item.kind {
@@ -160,7 +167,7 @@ fn the_demo_has_only_what_works_on_a_page() {
         }
         counts.push(page(&whole, &settings).items.len() - own.len());
     }
-    assert!(counts == [2, 4, 0, 6]);
+    assert!(counts == [2, 5, 0, 6]);
     // The page of the display goes by the same.
     let labels: Vec<String> = screen_items(&settings, true).into_iter().map(|item| item.label).collect();
     assert!(labels == ["Size", "Times and places", "Gap to the ghost", "Map", "Speed, gear and pedals", "Tyres and load", "Frame rate"]);
@@ -184,6 +191,23 @@ fn a_gamepad_is_as_usual_until_somebody_changes_it() {
     }
     let stick = tb_types::StickFeel { linear: 0.5, speed: 1.5 };
     assert!(settings.present().pad_tuning() == input::PadTuning { stick_from: 0.2, trigger_from: 0.1, soft_brake: 0.3, stick });
+}
+
+#[test]
+fn the_view_from_the_cockpit_has_a_page() {
+    let mut settings = standard();
+    let mut sheet = Sheet::new();
+    sheet.answer(&Answer::Tab(1), &mut settings, false);
+    assert!(page(&sheet, &settings).items.iter().any(|item| item.id == COCKPIT));
+    // The caller opens that page.
+    assert!(!sheet.answer(&Answer::Chosen(COCKPIT), &mut settings, false));
+    // The seats on a monitor and in a headset have the same names, but are two.
+    let height = cockpit_items(&settings).into_iter().find(|item| item.label == "Seat, up and down").unwrap();
+    assert!(change(&Answer::Moved(height.id, 5.0), &mut settings));
+    assert!(settings.present().number(Setting::CockpitHeight) == 5.0 && settings.present().number(Setting::SeatHeight) == 0.0);
+    let forward = cockpit_items(&settings).into_iter().find(|item| item.label == "Seat, forward and back").unwrap();
+    assert!(change(&Answer::Moved(forward.id, -20.0), &mut settings));
+    assert!(settings.present().cockpit() == (-0.2, 0.05, 56.0));
 }
 
 #[test]

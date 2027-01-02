@@ -1364,6 +1364,7 @@ impl<'a> Game<'a> {
         self.painter.has_mirror = now.is_on(Setting::Mirror);
         self.painter.monitors = monitors::of(&now, self.options);
         self.painter.fit = headset::fit_of(&now);
+        self.painter.seat = monitors::seat_of(&now, self.options);
         self.painter.has_gauges = now.choice(Setting::Gauges) == 0;
         self.rumble.set_strength(now.share(Setting::Rumble));
         devices.set_mouse_speed(now.share(Setting::MouseSpeed));
@@ -2095,6 +2096,7 @@ impl<'a> Game<'a> {
         // Its display is what a new player needs, and a page about the display shows the player's own.
         let is_quiet = self.is_first_drive() && !self.painter.is_behind_page;
         self.painter.parts = if is_quiet { QUIET } else { parts_of(self.settings.present()) };
+        self.painter.ping = self.online.as_ref().filter(|_| self.is_online).and_then(|now| now.ping);
         self.painter.style.has_frame_rate = !is_quiet && self.settings.present().is_on(Setting::FrameRate);
         // The camera's springs belong to the time in the picture.
         let speed = shown.as_ref().filter(|_| self.has_guest).map_or(1.0, |shown| shown.speed);
@@ -2249,7 +2251,7 @@ pub fn new_tyres(values: &Values) -> NewTyres {
 }
 
 /// On the first drive.
-const QUIET: Parts = Parts { has_times: false, has_gap: true, has_map: false, has_speed: true, has_tyres: false, has_table: false };
+const QUIET: Parts = Parts { has_times: false, has_gap: true, has_map: false, has_speed: true, has_tyres: false, has_table: false, has_ping: false };
 
 fn parts_of(values: &Values) -> Parts {
     Parts {
@@ -2259,6 +2261,7 @@ fn parts_of(values: &Values) -> Parts {
         has_speed: values.is_on(Setting::Speed),
         has_tyres: values.is_on(Setting::TyreGauge),
         has_table: values.is_on(Setting::Players),
+        has_ping: values.is_on(Setting::Ping),
     }
 }
 

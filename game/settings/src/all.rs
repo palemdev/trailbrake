@@ -23,7 +23,7 @@ pub use cars::{name_of_car, Car, CARS};
 pub use keeper::{Keeper, Opened};
 pub use liveries::LIVERIES;
 pub use names::Names;
-pub use sheet::{change, headset_items, hour_item, leave_out_photo, weather_item, monitor_items, pad_items, race_items, screen_items, Sheet, FIRST_DRIVE, GRAPHICS_TEST, HEADSET, MONITORS, PAD, SCREEN, WHEEL};
+pub use sheet::{change, cockpit_items, headset_items, hour_item, leave_out_photo, weather_item, monitor_items, pad_items, race_items, screen_items, Sheet, COCKPIT, FIRST_DRIVE, GRAPHICS_TEST, HEADSET, MONITORS, PAD, SCREEN, WHEEL};
 pub use table::Setting;
 pub use tracks::{name_of_track, Track, TRACKS};
 pub use values::{PlaceOfPart, Settings, Values, PLACES};

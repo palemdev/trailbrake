@@ -66,6 +66,7 @@ The picture's height follows from the window. The page says what the measures as
 
 - **As real means less height.** At 65 cm, a monitor of 27 inches is 29° high, but the cockpit now shows 56°. So one sees no steering wheel, and all looks larger and slower. That is how sims do it, and it is what makes distances and speed feel right.
 - **"View" widens it, at a price.** At 60% it shows 47° and the dashboard, as if one sat closer. The pictures still join at the frames, but from the real seat, lines bend there, and more so with a larger angle. That is so with every picture that isn't as real.
+- **With one monitor,** since 2027-01-02, the player sets the cockpit's field of view from 30 to 90° high under Settings, Display, "View from the cockpit", and moves the seat. The seat counts with three monitors too. A tester had asked for both.
 - **The measures count in the cockpit and on the bonnet.** There the view no longer widens with speed. Every other camera keeps its own angle for the middle monitor, and the sides follow from it.
 - **No picture looks further round than 120°.** At the first settings the sides end at 74°, and with large monitors close by at about 100°. Only a small "View" or odd measures lead beyond 120°. Then the game turns the sides in less, and the page says so. The eyes also count as no nearer than 0.4 times the width, and the page says that too.
 - **Display, mirror, radar, pages, notices and the graphics for viewers** are on the middle monitor, at the size that they have on one. When a page dims the world, it dims the sides too.

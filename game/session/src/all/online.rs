@@ -68,6 +68,8 @@ pub struct OnlineNow {
     pub is_caster: bool,
     /// `None` until the server has sent it.
     pub board: Option<Arc<Board>>,
+    /// How long a packet takes to the server and back, in ms. `None` while nobody knows, and for whoever broadcasts.
+    pub ping: Option<u32>,
     /// The server's present tick, which `Board::ends` goes by.
     pub tick: u64,
     /// Whose car the picture follows, if that isn't the player's own.
@@ -376,7 +378,8 @@ impl Online {
         }
         let standings = self.guest.as_ref().map_or(Vec::new(), |guest| guest.standings().to_vec());
         let board = self.board.clone();
-        self.told = Some(Arc::new(OnlineNow { connection, place, is_caster: self.is_caster, board, tick, followed: self.followed, standings }));
+        let ping = self.guest.as_ref().and_then(|guest| guest.ping());
+        self.told = Some(Arc::new(OnlineNow { connection, place, is_caster: self.is_caster, board, ping, tick, followed: self.followed, standings }));
         self.is_told = false;
     }
 }

@@ -26,8 +26,10 @@ pub const SCREEN: Id = 205;
 /// The same for the first drive.
 pub const FIRST_DRIVE: Id = 206;
 
+/// The same for the page with the view from the cockpit, which has `cockpit_items`.
+pub const COCKPIT: Id = 207;
 /// The same for the gamepad's page, which has `pad_items`.
-pub const PAD: Id = 207;
+pub const PAD: Id = 208;
 
 /// How long a new key may take, in seconds.
 const PATIENCE: f64 = 5.0;
@@ -194,7 +196,7 @@ impl Sheet {
                     self.waiting = Some(Waiting { control, cell, left: PATIENCE });
                 }
             }
-            Answer::Chosen(WHEEL | MONITORS | HEADSET | GRAPHICS_TEST | SCREEN | FIRST_DRIVE | PAD) | Answer::Back | Answer::Go | Answer::Asked(_) => return false,
+            Answer::Chosen(WHEEL | MONITORS | HEADSET | GRAPHICS_TEST | SCREEN | FIRST_DRIVE | COCKPIT | PAD) | Answer::Back | Answer::Go | Answer::Asked(_) => return false,
             _ => {}
         }
         true
@@ -240,7 +242,7 @@ impl Sheet {
 
 /// What the demo has no use for.
 fn leave_out(items: &mut Vec<Item>) {
-    items.retain(|item| setting_of(item.id).is_none_or(|setting| !is_only_in_game(setting)));
+    items.retain(|item| item.id != COCKPIT && setting_of(item.id).is_none_or(|setting| !is_only_in_game(setting)));
 }
 
 fn is_only_in_game(setting: Setting) -> bool {
@@ -252,6 +254,7 @@ fn is_only_in_game(setting: Setting) -> bool {
             | Setting::Monitors
             | Setting::Headset
             | Setting::Players
+            | Setting::Ping
             | Setting::Attempts
             | Setting::WheelForce
             | Setting::Radar
@@ -316,6 +319,13 @@ pub fn screen_items(settings: &Settings, is_demo: bool) -> Vec<Item> {
     items
 }
 
+/// The view from the cockpit on a monitor, in the same way.
+pub fn cockpit_items(settings: &Settings) -> Vec<Item> {
+    let mut items = Vec::new();
+    add_settings(&mut items, Tab::Cockpit, settings);
+    items
+}
+
 /// The seat and the display of whoever wears a headset, in the same way.
 pub fn headset_items(settings: &Settings) -> Vec<Item> {
     let mut items = Vec::new();
@@ -328,6 +338,10 @@ fn add_settings(items: &mut Vec<Item>, tab: Tab, settings: &Settings) {
         let setting = Setting::ALL[i];
         if setting.row().tab == tab {
             items.push(item(SETTINGS + i as Id, setting, settings));
+            if setting == Setting::Camera {
+                let help = "The field of view, and where you sit. Not for a headset.";
+                items.push(Item::button(COCKPIT, "View from the cockpit").with_help(help));
+            }
             if setting == Setting::Monitors && settings.present().has_three_monitors() {
                 let help = "Their size, distance and angle, so that the picture runs on from one to the next.";
                 items.push(Item::button(MONITORS, "Measures of the monitors").with_help(help));

@@ -261,11 +261,11 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 
 **Known limits:** SDL holds a lock while it *opens* a device's force. A base that hangs just then would stop the main thread too, which can happen in the setup or at the start, but not while driving.
 
-**Bases that let the force go,** since 2027-01-02: a player with a Simagic Alpha Mini reported that the force fades after a few seconds. The likely cause, not yet confirmed on that wheel:
+**Bases that let the force go,** since 2027-01-02: a player with a Simagic Alpha Mini reported that the force fades after a few seconds. With a test version that does what is below, they drove a whole session without "changes or gaps". The likely cause:
 
 - SDL 3.4 counts an effect's length in us with 32 bits. On Windows and the Mac, an endless one becomes one of 4,294,966,296 us. By [another game's report](https://github.com/OverkillLabs3/driveclub-recomp/issues/239) with the same base, its driver keeps only 16 bits of that in ms, and lets go after about 35 s. Starting the effect again helped there.
 - So the motor starts the effect again after 5 s, as soon as the force is weak, and after 10 s at the latest. Linux has a true endless effect and doesn't need it.
-- The case `lasting` in `backend/tests/wheel_test.c` checks the times. Whether one feels the new start on a real base is open.
+- The case `lasting` in `backend/tests/wheel_test.c` checks the times.
 
 **What the stand-in for Linux needs,** since it took a few attempts: two `--device-cgroup-rule`, but not `privileged`; device files by `mknod`; and, without udev, `SDL_JOYSTICK_DISABLE_UDEV=1` and `SDL_JOYSTICK_DEVICE`. SDL takes a device for a joystick only if it also has a Y axis and a trigger or a further axis.
 

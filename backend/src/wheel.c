@@ -170,9 +170,9 @@ static bool force_send(Force *force, int level) {
     return sent;
 }
 
+#if TB_RESTART_MS > 0
 // Starts the effect again before the base lets it go. It keeps its level.
 static void force_keep(Force *force) {
-    if (RESTART_NS == 0) return;
     const uint64_t began = SDL_GetTicksNS(), since = began - force->started_ns;
     if (since < CALM_NS || (since < RESTART_NS && abs(force->sent) > CALM_LEVEL)) return;
     // If it fails, the next try has as much time as after a start, so that a base that refuses isn't asked all the time.
@@ -182,6 +182,7 @@ static void force_keep(Force *force) {
     }
     note(&longest_send_ns, SDL_GetTicksNS() - began);
 }
+#endif
 
 static void force_open(Force *force, SDL_Joystick *joystick) {
     atomic_store(&force_state, TB_FORCE_OPENING);
@@ -277,7 +278,9 @@ static int SDLCALL run_motor(void *unused) {
                 force_close(&force, TB_FORCE_REFUSED);
             }
         }
+#if TB_RESTART_MS > 0
         if (force.haptic != NULL) force_keep(&force);
+#endif
         atomic_store_explicit(&motor_ns, SDL_GetTicksNS(), memory_order_relaxed);
         keep_pace(&due, &last);
     }

@@ -315,6 +315,7 @@ static void lasting(void) {
         const uint64_t wanted = (case_ == 0 ? TB_RESTART_MS : TB_RESTART_MS / 2) * SDL_NS_PER_MS;
         swap_for(TB_RESTART_MS + 50, level, wheel);
         const int before = atomic_load(&runs);
+        const uint64_t began = SDL_GetTicksNS();
         uint64_t oldest = 0;
         for (int i = 0; i < 4 * TB_RESTART_MS; i++) {
             swap_for(1, level, wheel);
@@ -324,7 +325,8 @@ static void lasting(void) {
         // Not earlier, and with room for a busy machine.
         const int more = atomic_load(&runs) - before;
         CHECK(oldest >= wanted - 10 * SDL_NS_PER_MS && oldest < wanted + 90 * SDL_NS_PER_MS);
-        CHECK(more >= 3 && more <= (case_ == 0 ? 6 : 12));
+        const int most = (int)((SDL_GetTicksNS() - began) / wanted) + 1;
+        CHECK(more >= 3 && more <= most);
     }
     CHECK(atomic_load(&opens) == 1);
     CHECK(tb_shutdown() == TB_OK);

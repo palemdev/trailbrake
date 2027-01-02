@@ -634,7 +634,7 @@ impl Setting {
                 tab: Tab::Pad,
                 name: "steering_speed",
                 label: "Steering speed",
-                help: "On the way into a corner. Less is calmer. Catching a slide is always as quick.",
+                help: "On the way into a corner. Less is calmer. Catching a slide is never slower.",
                 range: Range::Percent { least: 50.0, most: 150.0, step: 5.0 },
                 default: 100.0,
             },

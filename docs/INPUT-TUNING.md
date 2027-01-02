@@ -11,7 +11,7 @@ On a page of their own, "Gamepad", which a button under Settings, Controls opens
 | Setting | What the player reads | Range | Default |
 |---|---|---|---|
 | Steering near the centre | For small pushes of the stick. Less is finer, more is more direct. Full stick stays the same. | 20 to 70% | 35% |
-| Steering speed | On the way into a corner. Less is calmer. Catching a slide is always as quick. | 50 to 150% | 100% |
+| Steering speed | On the way into a corner. Less is calmer. Catching a slide is never slower. | 50 to 150% | 100% |
 | Stick's dead zone | The first part of the way, which does nothing. More, if the car steers by itself. | 0 to 30% | 12% |
 | Triggers' dead zone | The same for throttle and brake. | 0 to 30% | 4% |
 | Soft start of the brake | More makes light braking finer. The whole trigger still brakes fully. | 0 to 100% | 0% |
@@ -47,9 +47,10 @@ It makes the force near the middle steeper instead of adding a fixed amount, and
 
 It goes in before the limiter, which keeps the last word, and no limit has changed. Tried with 60 rims, three delays and all three cars, with and without the strongest bumps:
 
-- From 270 to 1440 degrees and from 5 to 40% strength, none swings. `wheel_lab check` keeps the worst of these.
+- Wherever it adds something, from 5% strength on, none swings, from 270 to 1440 degrees. `wheel_lab check` keeps three of these ranges.
+- **At narrow ranges and higher strengths, rims swing without it too.** That is older than this setting, and not solved here: at the start strength of 40%, with normal bumps, 2 to 10 of 60 at 540 degrees and a delay of 5 + 5 ms, 15 to 21 at 10 + 10 ms, and about 31 at 360 degrees and 3 + 3 ms. `wheel_lab check` tries the usual force only at 900 degrees.
 - At 3% strength, up to 5 of 60 do. The page has no strength between 0 and 5%.
-- With a motor that turns the sign round, the rim gets no quicker. At 40% strength, 48 of 48 are locked or at rest, as without it. At 20% it is 35 instead of 38, and the review found 17 instead of 34 at 8%. The setup has to find the direction, as before.
+- With a motor that turns the sign round, the rim gets no quicker. At 40% strength, 48 of 48 are locked or at rest, as without it. At 20% it is 35 instead of 38, and the review found 17 instead of 34 at 8%. More of them are locked than without it, but fewer stay at rest, since the force now overcomes their friction. The setup has to find the direction, as before.
 
 ## Left out, and why
 

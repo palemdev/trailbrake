@@ -28,6 +28,8 @@ pub const FIRST_DRIVE: Id = 206;
 
 /// The same for the page with the view from the cockpit, which has `cockpit_items`.
 pub const COCKPIT: Id = 207;
+/// The same for the gamepad's page, which has `pad_items`.
+pub const PAD: Id = 208;
 
 /// How long a new key may take, in seconds.
 const PATIENCE: f64 = 5.0;
@@ -128,6 +130,8 @@ impl Sheet {
             let help = "Sets up a wheel with pedals.";
             items.push(Item::button(WHEEL, "Steering wheel").with_help(help));
         }
+        let help = "How the stick and the triggers feel: dead zones, steering and brake.";
+        items.push(Item::button(PAD, "Gamepad").with_help(help));
         let columns = vec![String::from("Key"), String::from("Second key"), String::from("Gamepad")];
         items.push(Item::new(0, "", Kind::Heading(columns)));
         let help = self.help(names);
@@ -192,7 +196,7 @@ impl Sheet {
                     self.waiting = Some(Waiting { control, cell, left: PATIENCE });
                 }
             }
-            Answer::Chosen(WHEEL | MONITORS | HEADSET | GRAPHICS_TEST | SCREEN | FIRST_DRIVE | COCKPIT) | Answer::Back | Answer::Go | Answer::Asked(_) => return false,
+            Answer::Chosen(WHEEL | MONITORS | HEADSET | GRAPHICS_TEST | SCREEN | FIRST_DRIVE | COCKPIT | PAD) | Answer::Back | Answer::Go | Answer::Asked(_) => return false,
             _ => {}
         }
         true
@@ -295,6 +299,13 @@ pub fn weather_item(id: Id, settings: &Settings, at: usize) -> Item {
 pub fn monitor_items(settings: &Settings) -> Vec<Item> {
     let mut items = Vec::new();
     add_settings(&mut items, Tab::Monitors, settings);
+    items
+}
+
+/// How a gamepad steers and brakes, in the same way.
+pub fn pad_items(settings: &Settings) -> Vec<Item> {
+    let mut items = Vec::new();
+    add_settings(&mut items, Tab::Pad, settings);
     items
 }
 

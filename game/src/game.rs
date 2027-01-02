@@ -1368,6 +1368,7 @@ impl<'a> Game<'a> {
         self.painter.has_gauges = now.choice(Setting::Gauges) == 0;
         self.rumble.set_strength(now.share(Setting::Rumble));
         devices.set_mouse_speed(now.share(Setting::MouseSpeed));
+        devices.set_pad_tuning(&now.pad_tuning());
         devices.set_controls(*now.controls());
         if let Some(sound) = &mut self.sound {
             sound.set_volumes(volumes(&now));

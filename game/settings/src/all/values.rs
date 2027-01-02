@@ -2,8 +2,8 @@
 
 use super::{hours, weathers};
 use super::table::{Setting, COUNT};
-use input::Controls;
-use tb_types::{Graphics, Quality, Weather};
+use input::{Controls, PadTuning};
+use tb_types::{Graphics, Quality, StickFeel, Weather};
 
 /// The choices of `Setting::Scale` after the first one, in percent.
 const LEAST_SCALE: u32 = 50;
@@ -54,6 +54,17 @@ impl Values {
     /// Of what is set in percent, with 1 for 100%.
     pub fn share(&self, setting: Setting) -> f64 {
         0.01 * self.number(setting)
+    }
+
+    /// Divided and not multiplied, so that the standard is `PadTuning::USUAL` to the last bit.
+    pub fn pad_tuning(&self) -> PadTuning {
+        let share = |setting: Setting| self.number(setting) / 100.0;
+        PadTuning {
+            stick_from: share(Setting::StickDead),
+            trigger_from: share(Setting::TriggerDead),
+            soft_brake: share(Setting::PadBrake),
+            stick: StickFeel { linear: share(Setting::StickCentre), speed: share(Setting::StickSpeed) },
+        }
     }
 
     pub fn has_three_monitors(&self) -> bool {

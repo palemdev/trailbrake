@@ -2,10 +2,30 @@
 
 use math::{clamp, vec3, Vec3, FORWARD, UP, ZERO};
 use std::sync::atomic::{AtomicU32, Ordering};
-use tb_types::{Ground, Road, Segment, Surface, SurfaceKind, Under, Weather};
+use tb_types::{Ground, Road, Segment, StickFeel, Surface, SurfaceKind, Under, Weather};
 
 /// The weather of all drives, as its place in `Weather::ALL`.
 pub static WEATHER: AtomicU32 = AtomicU32::new(0);
+
+/// How the player has set the stick for all drives, as its place in `STICKS`.
+pub static STICK: AtomicU32 = AtomicU32::new(0);
+
+/// As usual, and the four corners of what one can choose in the settings.
+pub const STICKS: [(&str, StickFeel); 5] = [
+    ("usual", StickFeel::USUAL),
+    ("fine-slow", StickFeel { linear: 0.2, speed: 0.5 }),
+    ("fine-quick", StickFeel { linear: 0.2, speed: 1.5 }),
+    ("direct-slow", StickFeel { linear: 0.7, speed: 0.5 }),
+    ("direct-quick", StickFeel { linear: 0.7, speed: 1.5 }),
+];
+
+pub fn stick() -> StickFeel {
+    STICKS[STICK.load(Ordering::Relaxed) as usize].1
+}
+
+pub fn is_usual_stick() -> bool {
+    STICK.load(Ordering::Relaxed) == 0
+}
 
 pub fn weather() -> Weather {
     Weather::ALL[WEATHER.load(Ordering::Relaxed) as usize]

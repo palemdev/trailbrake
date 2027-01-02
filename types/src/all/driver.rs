@@ -16,6 +16,21 @@ pub struct RawInput {
     pub aids: Aids,
     /// Whether the forward gears change by themselves. A shift by hand still counts.
     pub is_automatic: bool,
+    /// Counts only with a gamepad.
+    pub stick: StickFeel,
+}
+
+/// How the player wants the stick of a gamepad to steer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StickFeel {
+    /// The share of its curve that is a straight line. The rest is flat around the centre.
+    pub linear: f64,
+    /// How quickly the car turns in, where 1 is usual.
+    pub speed: f64,
+}
+
+impl StickFeel {
+    pub const USUAL: StickFeel = StickFeel { linear: 0.35, speed: 1.0 };
 }
 
 /// Which of the car's aids the driver has switched on. They only ever take away from what the pedals ask for.
@@ -55,6 +70,7 @@ impl RawInput {
         source: Source::Keyboard,
         aids: Aids::NONE,
         is_automatic: false,
+        stick: StickFeel::USUAL,
     };
 }
 

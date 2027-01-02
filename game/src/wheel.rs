@@ -222,7 +222,7 @@ impl Wheel {
         self.reader = Some(now.reader);
         self.is_locked = now.status.phase == Limit::Locked;
         if now.status.lost.is_none() {
-            devices.see_pedals(now.hands.throttle, now.hands.brake);
+            devices.see_pedals(now.hands.throttle, now.hands.brake_way);
         }
         let hangs = matches!(now.status.lost, Some(Lost::Hangs(_))) && devices.has_wheel();
         if hangs {
@@ -282,6 +282,7 @@ impl Wheel {
             line("rim", format!("{:?}", rig.rim));
             line("throttle", format!("{:?}", rig.throttle));
             line("brake", format!("{:?}", rig.brake));
+            line("soft start of the brake", format!("{:?}", rig.soft_brake));
             line("tuning", format!("{tuning:?}"));
             line("motor", format!("{motor:?}"));
         }

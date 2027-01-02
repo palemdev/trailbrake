@@ -136,12 +136,19 @@ impl Kept {
             writer.number(section, "from", pedal.from);
             writer.number(section, "to", pedal.to);
         }
+        // The same as for "road" below.
+        if rig.soft_brake != 0.0 {
+            writer.number("brake", "soft", rig.soft_brake);
+        }
         writer.number("force", "half_range", tuning.half_range);
         writer.number("force", "strength", tuning.strength);
         writer.number("force", "damping", tuning.damping);
         // Only if the player has changed it: a version of the game that doesn't know it would refuse the file.
         if tuning.road != 1.0 {
             writer.number("force", "road", tuning.road);
+        }
+        if tuning.least != 0.0 {
+            writer.number("force", "least", tuning.least);
         }
         writer.number("force", "base", tuning.base);
         if let Some(found) = motor {
@@ -301,6 +308,7 @@ fn take(reader: &mut Reader<'_>) -> Kept {
         },
         throttle: pedal(reader, "throttle", count),
         brake: pedal(reader, "brake", count),
+        soft_brake: reader.number_or("brake", "soft", 0.0, 0.0, 1.0),
     };
     if !rig.is_valid() {
         reader.refuse(0, String::from("the axes don't fit together"));
@@ -320,6 +328,7 @@ fn take(reader: &mut Reader<'_>) -> Kept {
         strength: within(reader, "force", "strength", 0.0, 1.0),
         damping: within(reader, "force", "damping", 0.0, 2.0),
         road: reader.number_or("force", "road", 1.0, 1.0, wheel::ROAD_MOST),
+        least: reader.number_or("force", "least", 0.0, 0.0, wheel::LEAST_MOST),
         base: within(reader, "force", "base", 0.5, wheel::STRONGEST_BASE),
         // They count only with a motor, and then they are the motor's.
         inertia: motor.map_or(0.03, |found| found.inertia),

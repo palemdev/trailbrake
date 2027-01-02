@@ -25,6 +25,7 @@ fn rig() -> Rig {
         rim: RimAxis { at: at(BASE, 0), left: -32768, right: 32767, half_turn: HALF_TURN },
         throttle: pedal(at(PEDALS, 2), 32767, -32768),
         brake: pedal(at(PEDALS, 1), -30000, 20000),
+        soft_brake: 0.0,
     }
 }
 
@@ -101,7 +102,7 @@ fn two_pedals_can_share_an_axis() {
         all.0[0] = WheelAxes { device: BASE.0, age: 0, axes: [0, value, 0, 0, 0, 0, 0, 0] };
         reader.read(&all).unwrap()
     };
-    assert!(read(0) == Hands { angle: read(0).angle, throttle: 0.0, brake: 0.0 });
+    assert!(read(0) == Hands { angle: read(0).angle, throttle: 0.0, brake: 0.0, brake_way: 0.0 });
     assert!(near(read(-32768).throttle, 1.0) && read(-32768).brake == 0.0);
     assert!(near(read(32767).brake, 1.0) && read(32767).throttle == 0.0);
 }
@@ -387,4 +388,25 @@ fn a_button_has_a_job_on_the_road_and_one_in_the_menus() {
     assert!(buttons.menu_control(on(127)).is_none() && buttons.menu_control(on(144)).is_none());
     buttons.set_menu(MenuControl::TabAfter, Some(on(129)));
     assert!(buttons.menu_control(on(129)) == Some(MenuControl::TabAfter));
+}
+
+/// Both ends stay where they are, and the throttle is no part of it.
+#[test]
+fn a_soft_brake_brakes_less_in_between() {
+    let half = axes(0, 0, -5000);
+    for (soft_brake, pressed) in [(0.0, 0.5), (0.4, 0.4), (1.0, 0.25)] {
+        let soft = Rig { soft_brake, ..rig() };
+        let mut reader = reader(&soft);
+        let hands = reader.read(&half).unwrap();
+        assert!(near(hands.brake, pressed) && near(hands.brake_way, 0.5) && hands.throttle == reader_of_usual(&half).throttle);
+        assert!(reader.read(&axes(0, 0, 20000)).unwrap().brake == 1.0);
+        assert!(reader.read(&axes(0, 0, -30000)).unwrap().brake == 0.0);
+    }
+    for soft_brake in [-0.1, 1.1, f64::NAN] {
+        assert!(!Rig { soft_brake, ..rig() }.is_valid());
+    }
+}
+
+fn reader_of_usual(axes: &AllWheelAxes) -> Hands {
+    reader(&rig()).read(axes).unwrap()
 }

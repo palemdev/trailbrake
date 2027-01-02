@@ -128,6 +128,14 @@ A new crate, `game/wheel`, of plain functions that know neither the backend nor 
 | Stop | If the base turns further than the car, a firm spring at the car's lock |
 | Fast rim | Every push fades from 900 to 1200 °/s, whichever way it points. Up to 1300, a rim at 40% still got to 1425. |
 | Slow device | With more than 12 ms there and back, strength is held to 50%, since 100% swings there |
+| Narrow range | If the car's wheel turns by less than 900°, strength is held to what such a range takes: 51% at 720°, 28% at 540°, 12% at 360° and 7% at 270°, and half of that for a slow device. The page says the number. |
+
+**Narrow ranges:** if the car's wheel turns by half as much, the same force is twice as strong at the rim, and there after half the way, so it is four times as steep. What counts for a calm rim is strength ÷ range². Until 2027-01-02, `wheel_lab check` tried the usual force only at 900°, and nobody noticed that at the start strength of 40% up to 21 of 60 rims swing at 540°, and about 31 at 360°. Then all three cars were tried with four delays, from 270 to 1440°, with and without the strongest bumps:
+
+- Up to 80% of how steep 100% is at 900°, none of 60 swings at any range. At 90% one does (GT3, 540°, 5 + 5 ms, which counts as slow and now gets only half), at 100% up to 5, and at 125% up to 17. All of these are shares of the whole strength, also for the slow ones. Of those that count as quick, the slowest, with 5 + 4 ms, has 1 or 2 of 60 at 100% and none at 90%. So 80% is the limit up to 720°, and from there it grows to 100% at 900°. From 900° on, nothing has changed.
+- With that limit, asked for 40% and for 100%, none swings and none is locked by mistake at ten ranges from 180 to 900°.
+- At 540°, the force at the start strength is 72% of what it was, and still stronger than at 900°. At 360° it is 32%, and at 270° 18%. With a slow device, more than 12 ms there and back, it is half of that: 36% at 540°, which is 0.6 times the force at 900°, then 16% and 9%. At 720° it is 64% there, and with a quick one as before.
+- Only the car's force is held to it. The most that may go out still goes by the strength that the player chose, as before, or the ribs of kerbs would be cut off.
 
 **Strength** is a share of the real car's force. It starts at 40%, at most about 5 N m on the road, which is what that maker gives for performance cars. On a weaker base it starts at what the base can do. That is the first number to ask testers about.
 
@@ -236,6 +244,7 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 |---|---|
 | Still swinging after 8 s, up to 5 + 5 ms | None at 100% and 50%, 2 at 25% |
 | The same at 10 + 10 ms, with strength held to 50% | None |
+| At 360, 540 and 720°, asked for 100% | None |
 | Standing | Doesn't move by itself, and comes to rest within 0.5 s of a push |
 | Inertia or delay measured wrong by half | At most 3 of 60 swing |
 | Wrong direction, at the start strength | Never above 1400 °/s, and for a device that reports only every 8 or 16 ms, 12 °/s more for each ms, and locked or at rest in at least 46 of 48 cases |
@@ -273,6 +282,8 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 - At 300%, 2.0 to 2.4 times as much shake reaches the rim, by `wheel_lab road`. The limiter has the last word as before.
 - What is quick also comes from the rim itself. `wheel_lab check` lets go of 60 rims at the most for four delays, and with none of the three cars does one swing. At 400%, one to five of them did in the GT3 and the touring car, and with a slow base one did from 250%: hence these limits. A lap with loose hands stays on the line.
 - Smooth kerbs stay smooth: entries and the apexes of slow corners have no ribs, by [M2-KERBS.md](M2-KERBS.md).
+
+**"Minimum force" and "Soft start of the brake",** since 2027-01-02, both 0 by default: see [INPUT-TUNING.md](INPUT-TUNING.md). `steering-wheel.txt` has them only if they aren't 0, since an older game refuses a file with a field that it doesn't know.
 
 **What the stand-in for Linux needs,** since it took a few attempts: two `--device-cgroup-rule`, but not `privileged`; device files by `mknod`; and, without udev, `SDL_JOYSTICK_DISABLE_UDEV=1` and `SDL_JOYSTICK_DEVICE`. SDL takes a device for a joystick only if it also has a Y axis and a trigger or a further axis.
 

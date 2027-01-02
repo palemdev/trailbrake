@@ -1,7 +1,10 @@
 //! Drives the car through the steering filter with a scripted thumb and scripted fingers, and prints what the car
 //! does. The filter's constants were chosen with it.
 //!
-//!     lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|floored|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR] [dry|damp|rain]
+//!     lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|floored|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR] [dry|damp|rain] [STICK]
+//!
+//! STICK is a corner of what the player can choose for the stick, as `road::STICKS` names them, and usual without one. Checks
+//! of where a place of the stick ends up are only for the usual one, since another is meant to feel otherwise.
 //!
 //! In place of `trail`, `all` drives a racing car at three speeds, for `trail` would look for its spin at 17.
 //!
@@ -46,6 +49,11 @@ fn main() -> ExitCode {
         eprintln!("rain tyres are held warm and new, or @live");
         return ExitCode::from(2);
     }
+    let Some(stick) = road::STICKS.iter().position(|(name, _)| words.get(4).is_none_or(|word| word == name)) else {
+        eprintln!("there is no such stick: {}", words[4]);
+        return ExitCode::from(2);
+    };
+    road::STICK.store(stick as u32, Ordering::Relaxed);
     let car = match load(path) {
         Ok(car) => car.for_weather(road::weather()),
         Err(message) => {
@@ -63,7 +71,7 @@ fn main() -> ExitCode {
             }
         }
     } else if !run(name, &car, &mut report) {
-        eprintln!("usage: lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|floored|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR] [dry|damp|rain]");
+        eprintln!("usage: lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|floored|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR] [dry|damp|rain] [usual|fine-slow|fine-quick|direct-slow|direct-quick]");
         return ExitCode::from(2);
     }
     if report.finish() { ExitCode::SUCCESS } else { ExitCode::FAILURE }

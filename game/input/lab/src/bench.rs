@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use tb_types::{ControlInput, RawInput, Snapshot, Source, DT};
 
 use crate::report::FAULTS;
-use crate::road::{weather, TestRoad};
+use crate::road::{stick, weather, TestRoad};
 
 pub const KMH: f64 = 1.0 / 3.6;
 
@@ -115,7 +115,7 @@ impl<'a> Bench<'a> {
             filter: Filter::new(&info),
             shifter: Shifter::new(&info),
             rumbler: Rumbler::new(&info),
-            raw: RawInput { source, ..RawInput::NONE },
+            raw: RawInput { source, stick: stick(), ..RawInput::NONE },
             control: ControlInput::NONE,
             observer,
             latest,

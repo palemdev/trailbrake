@@ -72,7 +72,7 @@ pub(super) struct Cockpit<L> {
     heard_at: u64,
 }
 
-const LET_GO: Hands = Hands { angle: 0.0, throttle: 0.0, brake: 0.0 };
+const LET_GO: Hands = Hands { angle: 0.0, throttle: 0.0, brake: 0.0, brake_way: 0.0 };
 
 impl<L: Line> Cockpit<L> {
     pub(super) fn new(line: L, car: &CarNow, now: u64) -> Cockpit<L> {

@@ -17,8 +17,9 @@ fn fitting() -> Fitting {
             rim: RimAxis { at: at(3, 0), left: -32768, right: 32767, half_turn: 7.853981633974483 },
             throttle: pedal(2, 32767, -32768),
             brake: pedal(1, -32000, 20000),
+            soft_brake: 0.0,
         },
-        tuning: Tuning { half_range: 4.71, strength: 0.4, damping: 1.0, road: 1.0, base: 9.0, inertia: found.inertia, delay: found.delay },
+        tuning: Tuning { half_range: 4.71, strength: 0.4, damping: 1.0, road: 1.0, least: 0.0, base: 9.0, inertia: found.inertia, delay: found.delay },
         motor: Some(found),
     }
 }
@@ -153,13 +154,18 @@ fn what_is_not_there_can_not_be_kept() {
     assert!(Kept::of(&bad, &buttons(), &present()).is_none());
 }
 
-/// A version of the game without the setting refuses a file that has it, so only whoever uses it gets it.
+/// A version of the game without one of these settings refuses a file that has it, so only whoever uses it gets it.
 #[test]
-fn stronger_bumps_are_in_the_file_only_if_somebody_wants_them() {
-    assert!(!text().contains("road ="));
+fn what_an_older_game_does_not_know_is_in_the_file_only_if_somebody_wants_it() {
+    assert!(!["road =", "least =", "soft ="].iter().any(|name| text().contains(name)));
     let mut more = fitting();
     more.tuning.road = 2.5;
+    more.tuning.least = 0.125;
+    more.rig.soft_brake = 0.5;
     let bytes = Kept::of(&more, &buttons(), &present()).unwrap().write();
     assert!(Kept::read(bytes.clone()).unwrap().on(&present()) == Some((more, buttons())));
-    assert!(refuses(String::from_utf8(bytes).unwrap().replace("road = 2.5", "road = 9")));
+    let text = String::from_utf8(bytes).unwrap();
+    for (right, wrong) in [("road = 2.5", "road = 9"), ("least = 0.125", "least = 0.21"), ("soft = 0.5", "soft = -1")] {
+        assert!(text.contains(right) && refuses(text.replace(right, wrong)));
+    }
 }

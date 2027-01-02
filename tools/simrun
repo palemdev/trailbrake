@@ -488,10 +488,13 @@ def self_test():
 
                 # Live garbage-content ticket ahead must conservatively block backfill until it leaves.
                 live_bad = home_bf / "queue" / "00000000000000000002-999998"
-                live_bad_f = try_lock(live_bad, create=True)
+                # Locked before it gets its name, as in Ticket: job A reaps what it finds there unlocked.
+                hidden_bad = live_bad.with_name("." + live_bad.name)
+                live_bad_f = try_lock(hidden_bad, create=True)
                 assert live_bad_f is not None
                 live_bad_f.write("not-a-valid-header")
                 live_bad_f.flush()
+                hidden_bad.rename(live_bad)
                 try:
                     t_probe = Ticket("2t probe", home=home_bf)
                     try:

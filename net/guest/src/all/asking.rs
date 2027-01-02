@@ -3,6 +3,7 @@
 use wire::{Refusal, ToPlayer, ToServer};
 
 use super::clock::{Clock, AHEAD, EARLY};
+use super::ping::Ping;
 use super::{Guest, Stage, To, Why};
 use wire::Parts;
 
@@ -133,6 +134,7 @@ impl Guest {
         self.joined_at = tick;
         // The first news say where a caster's clock belongs.
         self.start_clock(if place.is_some() { tick + way / 1000 + LEAD } else { tick });
+        self.ping = Ping::new();
         self.epoch = 0;
         (self.news, self.exact, self.latest) = (None, None, None);
         (self.board_version, self.parts) = (0, Parts::new());

@@ -125,6 +125,7 @@ impl Arrange {
                 Part::Speed => Setting::Speed,
                 Part::Radar => Setting::Radar,
                 Part::Mirror => Setting::Mirror,
+                Part::Ping => Setting::Ping,
             })
         };
         if !is_on(&self.chosen) {
@@ -246,6 +247,7 @@ fn short(part: Part) -> &'static str {
         Part::Speed => "speed",
         Part::Radar => "radar",
         Part::Mirror => "mirror",
+        Part::Ping => "ping",
     }
 }
 

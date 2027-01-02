@@ -196,6 +196,7 @@ fn full() -> Hud {
     hud.set_race(racing(-61_234.0, false));
     hud.set_notice(Some(String::from(LONG)));
     hud.set_table(Some(crowd(12)));
+    hud.set_ping(Some(u32::MAX));
     hud.set_force(Some(Force { share: -0.5, is_at_limit: true }));
     hud
 }
@@ -564,6 +565,37 @@ fn each_tyre_has_its_own_numbers() {
         assert!(read == digits, "{read} for {digits}");
         assert!(count_at(&shown, bar, foot - height, 3.0, height) == 1);
     }
+}
+
+/// It stands above the map, also as wide as it gets, and only for who is on a server.
+#[test]
+fn the_ping_is_the_one_of_the_server() {
+    let sheet = Sheet::new();
+    let digits = |ping: Option<u32>| {
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_ping(ping);
+        let mut found: Vec<(f32, char)> = Vec::new();
+        for quad in hud.quads(&driving(), Phase::Running, 60.0, FULL_HD) {
+            let is_there = quad.x >= 1670.0 && quad.x + quad.w <= 1786.0 && quad.y < 48.0;
+            for digit in b'0'..=b'9' {
+                let has = |size: &Size| size.cell(digit).is_some_and(|cell| shows(&sheet, &quad, cell));
+                if is_there && sheet.sizes.iter().any(has) {
+                    found.push((quad.x, digit as char));
+                }
+            }
+        }
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found.into_iter().map(|(_, digit)| digit).collect::<String>()
+    };
+    assert!(digits(None).is_empty());
+    for (ping, text) in [(0, "0"), (47, "47"), (238, "238"), (u32::MAX, "9999")] {
+        assert!(digits(Some(ping)) == text, "{ping}");
+    }
+    // The widest frame rate has room beside it.
+    let mut hud = Hud::new(&car(), WHITE);
+    hud.set_ping(Some(9999));
+    let shown = hud.quads(&driving(), Phase::Running, 9999.0, FULL_HD);
+    assert!(!has_something_in(&shown, [1786.5, 24.0, 1792.0, 48.0]) && has_something_in(&shown, [1830.0, 24.0, 1896.0, 48.0]));
 }
 
 #[test]
@@ -2126,7 +2158,7 @@ fn beginning(stage: PracticeStage, title: &str, text: &str) -> Hud {
     practice.quiet = Some(Quiet { label: String::from("Köhlerkehre, try 3 of 5"), title: String::from(title), text: String::from(text) });
     // The part has no list of names without its map.
     hud.set_practice(Some(practice));
-    hud.set_parts(Parts { has_times: false, has_gap: true, has_map: false, has_speed: true, has_tyres: false, has_table: false });
+    hud.set_parts(Parts { has_times: false, has_gap: true, has_map: false, has_speed: true, has_tyres: false, has_table: false, has_ping: false });
     hud
 }
 
@@ -2233,7 +2265,8 @@ fn a_part_that_is_off_leaves_its_place_empty() {
     let speed = [1524.0, 868.0, 1896.0, 1056.0];
     let tyres = [24.0, 868.0, 396.0, 1056.0];
     let table = [24.0, 330.0, 324.0, 642.0];
-    let areas = [times, gap, map, speed, tyres, table];
+    let ping = [1670.0, 24.0, 1786.0, 48.0];
+    let areas = [times, gap, map, speed, tyres, table, ping];
     let all = Parts::ALL;
     let without = [
         Parts { has_times: false, ..all },
@@ -2242,6 +2275,7 @@ fn a_part_that_is_off_leaves_its_place_empty() {
         Parts { has_speed: false, ..all },
         Parts { has_tyres: false, ..all },
         Parts { has_table: false, ..all },
+        Parts { has_ping: false, ..all },
     ];
     for is_race in [false, true] {
         let mut hud = if is_race { in_a_race(Lights::None) } else { full() };
@@ -2262,7 +2296,7 @@ fn a_part_that_is_off_leaves_its_place_empty() {
     }
 }
 
-const NO_PARTS: Parts = Parts { has_times: false, has_gap: false, has_map: false, has_speed: false, has_tyres: false, has_table: false };
+const NO_PARTS: Parts = Parts { has_times: false, has_gap: false, has_map: false, has_speed: false, has_tyres: false, has_table: false, has_ping: false };
 
 /// Flags, notices, the starting lights and a stalled engine stay, and so do an exercise's times.
 #[test]
@@ -2328,7 +2362,7 @@ fn the_display_has_the_size_that_is_set() {
     assert!(large.notice(FULL_HD, None).1 == usual.notice(FULL_HD, None).1);
 }
 
-/// All seven at one spot.
+/// All of them at one spot.
 fn all_at(across: f64, down: f64, size: f64) -> Layout {
     Layout { spots: [Some(Spot { across, down, size }); PARTS] }
 }
@@ -2389,6 +2423,7 @@ fn each_part_is_where_it_was_put() {
             (Part::Speed, Parts { has_speed: true, ..NO_PARTS }),
             (Part::Tyres, Parts { has_tyres: true, ..NO_PARTS }),
             (Part::Table, Parts { has_table: true, ..NO_PARTS }),
+            (Part::Ping, Parts { has_ping: true, ..NO_PARTS }),
             (Part::Radar, NO_PARTS),
             (Part::Mirror, NO_PARTS),
         ] {

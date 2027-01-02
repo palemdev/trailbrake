@@ -21,6 +21,7 @@
 
 mod asking;
 mod clock;
+mod ping;
 mod scene;
 mod show;
 
@@ -35,6 +36,7 @@ use wire::{Values, Wish, BLOCK, BLOCKS, MOST_PLAYERS};
 
 use asking::Asking;
 use clock::Clock;
+use ping::Ping;
 use scene::Scene;
 use show::Shown;
 
@@ -134,6 +136,7 @@ pub struct Guest {
     address: usize,
 
     clock: Clock,
+    ping: Ping,
     /// How many ticks the game has driven.
     tick: u64,
     epoch: u32,
@@ -191,6 +194,7 @@ impl Guest {
             joined_at: 0,
             address: 0,
             clock: Clock::new(clock::EARLY),
+            ping: Ping::new(),
             tick: 0,
             epoch: 0,
             inputs: vec![ControlInput::NONE; ROOM],
@@ -262,6 +266,12 @@ impl Guest {
 
     pub fn counts(&self) -> Counts {
         self.counts
+    }
+
+    /// How long a packet takes to the server and back, in ms. `None` until that is known, while nothing comes from the server,
+    /// and for casters, who send nothing that the server would tell of.
+    pub fn ping(&self) -> Option<u32> {
+        self.ping.answer().filter(|_| self.stage == Stage::Online)
     }
 
     /// The own car. It is from before, or any car at all, if `has_car` says that there is none now.
@@ -415,7 +425,11 @@ impl Guest {
         match self.stage {
             Stage::Offline(_) => return 0,
             Stage::Asking => self.ask(),
-            Stage::Online if silent >= if self.is_at_rest() { LOST_AT_REST } else { LOST } => self.stage = Stage::Lost,
+            Stage::Online if silent >= if self.is_at_rest() { LOST_AT_REST } else { LOST } => {
+                self.stage = Stage::Lost;
+                // It may be another way when packets come again.
+                self.ping = Ping::new();
+            }
             Stage::Lost if silent >= ASKS_ANEW => self.ask_anew(),
             _ => {}
         }
@@ -493,6 +507,7 @@ impl Guest {
     fn play(&mut self) {
         let first = self.tick - BLOCK as u64;
         self.clock.sent(first);
+        self.ping.sent(first, self.now);
         let mut blocks = [None; BLOCKS];
         for (age, block) in blocks.iter_mut().enumerate() {
             if let Some(begin) = first.checked_sub((age * BLOCK) as u64) {
@@ -614,6 +629,7 @@ impl Guest {
         }
         if let Some(margin) = news.margin {
             self.clock.heard(margin.ticks, margin.first);
+            self.ping.heard(margin, news.tick, self.now);
         }
         // What is due and hasn't been driven yet is no reason: the computer may just have stood still.
         let now = self.tick + self.clock.due();

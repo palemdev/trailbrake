@@ -10,7 +10,7 @@ const LEAST_SCALE: u32 = 50;
 const SCALE_STEP: u32 = 10;
 
 /// A part of the display that the player can move.
-pub const PLACES: usize = 7;
+pub const PLACES: usize = 8;
 
 /// Where they have put it: how far across and down in the free room, and how large, all in percent. `None` is its usual
 /// place.

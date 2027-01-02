@@ -108,7 +108,7 @@ pub struct Wheel {
 /// What a setup finds out if it measures well.
 pub fn tuning_of(base: &Base, strength: f64) -> Tuning {
     let delay = (base.there + base.back + base.every + base.reports - 1) as f64 * DT + LAG;
-    Tuning { half_range: HALF_RANGE, strength, damping: 1.0, base: base.most, inertia: base.inertia, delay }
+    Tuning { half_range: HALF_RANGE, strength, damping: 1.0, road: 1.0, base: base.most, inertia: base.inertia, delay }
 }
 
 impl Wheel {
@@ -148,6 +148,7 @@ impl Wheel {
     /// A tick with this force in the car's rack in N, at this speed in m/s, and this torque by the hands in N m.
     pub fn step(&mut self, rack_force: f64, speed: f64, hands: f64) {
         self.rim.see(self.read(), DT);
+        self.rim.roll(rack_force, DT);
         let push = self.rim.push(rack_force, speed);
         let [wanted, telling] = [push.torque, push.force].map(|torque| (torque * 1e3) as i32);
         let given = self.limiter.next(wanted, telling, self.rim.rate().to_degrees() as i32, true);

@@ -234,6 +234,7 @@ impl Seat {
             self.asked = Some(now);
             since = 1;
         }
+        self.rim.roll(feel.rack_force, since as f64 * 1e-3);
         let push = self.rim.push(feel.rack_force, feel.speed);
         let (wanted, telling) = (milli(push.torque), milli(push.force));
         let rate = clamp_finite(self.rim.rate().to_degrees(), -1e6, 1e6) as i32;

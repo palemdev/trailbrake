@@ -257,7 +257,7 @@ pub fn road(name: &str, place: &str) {
     }
     println!("{name} at {place}; straight of {longest} m from {from}");
     println!("road   |  lap s | rim N m at 100%, above 5 Hz: straight corner brakes | jump/ms  most | air ms off ms | us/step");
-    let shares = [("at 200%", &own, 2.0), ("at 300%", &own, 3.0), ("at 400%", &own, 4.0)];
+    let shares = [("at 200%", &own, 2.0), ("at 300%", &own, 3.0)];
     for (word, track, share) in roads.iter().map(|(word, track)| (*word, *track, 1.0)).chain(shares) {
         let felt = lap(&car, track, &plan, &limits, share);
         let rms = |part: usize| (felt.sums[part] / felt.counts[part].max(1.0)).sqrt();

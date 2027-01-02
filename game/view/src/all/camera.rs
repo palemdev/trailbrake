@@ -64,14 +64,33 @@ pub(super) fn chase<R: Road>(body: &Body, follow: &Follow, feel: &Feel, site: &S
 /// How much of the road's banking the chase camera leans by.
 const BANK_SHARE: f64 = 0.5;
 
-/// From the driver's eyes, or from above the bonnet if `is_outside`. It is fixed to the body, so it rolls and pitches
+/// How the player has set up the view from the cockpit on a monitor.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Seat {
+    /// How far it is from the driver's, forward and up, in m.
+    pub forward: f64,
+    pub up: f64,
+    /// The angle from the picture's bottom to its top at rest, in degrees.
+    pub field: f64,
+}
+
+impl Seat {
+    pub const STANDARD: Seat = Seat { forward: 0.0, up: 0.0, field: 56.0 };
+}
+
+/// From the driver's eyes.
+pub(super) fn cockpit<R: Road>(places: &Places, body: &Body, feel: &Feel, site: &Site<R>, seat: &Seat) -> Eye {
+    onboard(places.eye + feel.head + vec3(seat.forward, 0.0, seat.up), 0.085, seat.field, body, site)
+}
+
+/// From above the bonnet.
+pub(super) fn bonnet<R: Road>(places: &Places, body: &Body, site: &Site<R>) -> Eye {
+    onboard(places.bonnet_camera, 0.075, 58.0, body, site)
+}
+
+/// From this place in the car, looking `down` by so much for each m ahead. It is fixed to the body, so it rolls and pitches
 /// with it.
-pub(super) fn onboard<R: Road>(places: &Places, body: &Body, feel: &Feel, site: &Site<R>, is_outside: bool) -> Eye {
-    let (place, down, field) = if is_outside {
-        (places.bonnet_camera, 0.075, 58.0)
-    } else {
-        (places.eye + feel.head, 0.085, 56.0)
-    };
+fn onboard<R: Road>(place: Vec3, down: f64, field: f64, body: &Body, site: &Site<R>) -> Eye {
     let turn = body.orientation;
     let position = body.position + turn.rotate(place);
     Eye::new(

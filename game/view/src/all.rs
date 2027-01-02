@@ -59,6 +59,7 @@ pub use car::{generated, lit, plain, usual, CarShapes, Livery, Part, Places, FRO
 pub use dash::{Display, Sign};
 pub use dashes::Dash;
 pub use light::Pools;
+pub use camera::Seat;
 pub use headset::{screen_of, Fit, Head, Sway, PANE};
 pub use others::Other;
 pub use tread::with_tread;
@@ -250,6 +251,7 @@ pub struct Viewer {
     feel: Option<Feel>,
     calm: Option<Calm>,
     fit: Fit,
+    seat: Seat,
     footing: Option<Footing>,
     /// The epoch that it is of, and where the car was on the road.
     near: Option<(u64, Segment)>,
@@ -299,6 +301,7 @@ impl Viewer {
             feel: None,
             calm: None,
             fit: Fit::STANDARD,
+            seat: Seat::STANDARD,
             footing: None,
             near: None,
             day: day::at(day::AFTERNOON, Weather::Dry),
@@ -408,6 +411,11 @@ impl Viewer {
     /// The seat and the pane of whoever wears a headset, from now on.
     pub fn set_fit(&mut self, fit: Fit) {
         self.fit = fit;
+    }
+
+    /// Where whoever looks at a monitor sits in the cockpit, from now on. A headset goes by its `Fit`.
+    pub fn set_seat(&mut self, seat: Seat) {
+        self.seat = seat;
     }
 
     /// Where in the picture the rear-view mirror is from now on: x, y, width and height, in pixels from the top left. It
@@ -569,8 +577,8 @@ impl Viewer {
             (Some(tripod), _, _) => camera::standing(tripod, &pose.body, &site),
             (None, Some(shot), _) => shot::eye(shot, &pose.body, other, &follow, &site),
             (None, None, Angle::Chase) => camera::chase(&pose.body, &follow, &feel, &site),
-            (None, None, Angle::Cockpit) => camera::onboard(&self.shapes.places, &pose.body, &feel, &site, false),
-            (None, None, Angle::Bonnet) => camera::onboard(&self.shapes.places, &pose.body, &feel, &site, true),
+            (None, None, Angle::Cockpit) => camera::cockpit(&self.shapes.places, &pose.body, &feel, &site, &self.seat),
+            (None, None, Angle::Bonnet) => camera::bonnet(&self.shapes.places, &pose.body, &site),
             (None, None, Angle::Top) => camera::top(&pose.body, &follow, &site),
         };
         self.eye = Some(eye.position);

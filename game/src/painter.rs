@@ -12,7 +12,7 @@ use tb_types::{Aids, CarInfo, Finish, Graphics, Headset, Images, LapTimes, Mater
 use crate::files::{NewLooks, NewPhoto, NewTrack};
 use scenery::{post_for, ImageFile, Piece, Post, Tree, TreeShape};
 use track::Track;
-use view::{Angle, Dash, Fit, Ghost, Head, Kind, Middle, Monitors, Other, Picture, Placed, Puddle, Shot, Sign, Viewer, Woods, World};
+use view::{Angle, Dash, Fit, Ghost, Head, Kind, Middle, Monitors, Other, Picture, Placed, Puddle, Seat, Shot, Sign, Viewer, Woods, World};
 
 use crate::angles::ANGLES;
 use crate::bodywork::{Body, CarShapes};
@@ -119,6 +119,8 @@ pub struct Painter {
     /// Whoever wears a headset. The picture then has the size of `view::PANE`, whatever the window has.
     pub head: Option<Head>,
     pub fit: Fit,
+    /// The same of whoever looks at a monitor.
+    pub seat: Seat,
     /// The time of day, from 0 to 24.
     pub hour: f64,
     /// It shows at once, also while the road is still that of another one.
@@ -203,6 +205,7 @@ impl Painter {
             monitors: None,
             head: None,
             fit: Fit::STANDARD,
+            seat: Seat::STANDARD,
             hour: view::AFTERNOON,
             weather: Weather::Dry,
             puddles: (Weather::Dry, Vec::new()),
@@ -453,6 +456,7 @@ impl Painter {
         look.viewer.set_monitors(self.monitors);
         look.viewer.set_head(self.head);
         look.viewer.set_fit(self.fit);
+        look.viewer.set_seat(self.seat);
         look.viewer.set_sky(self.hour, self.weather);
         look.viewer.set_puddles(self.puddles.1.clone());
         look.viewer.set_pools(self.pools);

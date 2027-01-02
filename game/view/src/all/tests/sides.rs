@@ -286,3 +286,31 @@ fn one_monitor_has_no_sides() {
     assert!(after.sides.is_empty() && after.camera.view_projection == before.camera.view_projection);
     assert!(after.draws.len() == before.draws.len() && after.draws.iter().all(|draw| draw.flags < 256));
 }
+
+/// On one monitor, the seat moves the eyes in the cockpit alone, and the field is as wide as the player wants it.
+#[test]
+fn the_player_sets_up_the_seat() {
+    let shown = |seat: Seat, angle: Angle, monitors: Option<Monitors>| {
+        let mut viewer = stage().0;
+        viewer.set_seat(seat);
+        viewer.set_monitors(monitors);
+        while viewer.angle() != angle {
+            viewer.next_angle();
+        }
+        let picture = look(&mut viewer, &at_rest(), FRAME);
+        let m = picture.camera.view_projection;
+        // The length of the row for what is above is the lens.
+        let upward = (m[1] as f64).hypot(m[5] as f64).hypot(m[9] as f64);
+        (viewer.eye().unwrap(), 2.0 * (1.0 / upward).atan().to_degrees())
+    };
+    let moved = Seat { forward: -0.2, up: 0.1, field: 40.0 };
+    let (usual, field) = shown(Seat::STANDARD, Angle::Cockpit, None);
+    let (eye, narrow) = shown(moved, Angle::Cockpit, None);
+    assert!((field - 56.0).abs() < 0.01 && (narrow - 40.0).abs() < 0.01, "{field} {narrow}");
+    assert!((eye - usual - vec3(-0.2, 0.0, 0.1)).length() < 1e-6, "{eye:?} {usual:?}");
+    assert!(shown(moved, Angle::Bonnet, None) == shown(Seat::STANDARD, Angle::Bonnet, None));
+    // Measured monitors have a lens of their own, but the driver sits where they want there too.
+    let (usual, field) = shown(Seat::STANDARD, Angle::Cockpit, Some(DESK));
+    let (eye, same) = shown(moved, Angle::Cockpit, Some(DESK));
+    assert!(field == same && (eye - usual - vec3(-0.2, 0.0, 0.1)).length() < 1e-6);
+}

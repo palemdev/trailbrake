@@ -18,7 +18,7 @@ fn fitting() -> Fitting {
             throttle: pedal(2, 32767, -32768),
             brake: pedal(1, -32000, 20000),
         },
-        tuning: Tuning { half_range: 4.71, strength: 0.4, damping: 1.0, base: 9.0, inertia: found.inertia, delay: found.delay },
+        tuning: Tuning { half_range: 4.71, strength: 0.4, damping: 1.0, road: 1.0, base: 9.0, inertia: found.inertia, delay: found.delay },
         motor: Some(found),
     }
 }
@@ -151,4 +151,15 @@ fn what_is_not_there_can_not_be_kept() {
     let mut bad = fitting();
     bad.rig.rim.right = bad.rig.rim.left;
     assert!(Kept::of(&bad, &buttons(), &present()).is_none());
+}
+
+/// A version of the game without the setting refuses a file that has it, so only whoever uses it gets it.
+#[test]
+fn stronger_bumps_are_in_the_file_only_if_somebody_wants_them() {
+    assert!(!text().contains("road ="));
+    let mut more = fitting();
+    more.tuning.road = 2.5;
+    let bytes = Kept::of(&more, &buttons(), &present()).unwrap().write();
+    assert!(Kept::read(bytes.clone()).unwrap().on(&present()) == Some((more, buttons())));
+    assert!(refuses(String::from_utf8(bytes).unwrap().replace("road = 2.5", "road = 9")));
 }

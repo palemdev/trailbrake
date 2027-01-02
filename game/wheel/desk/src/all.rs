@@ -391,7 +391,7 @@ impl Desk {
         let half_range = USUAL_HALF_RANGE.min(rig.rim.half_turn);
         let strength = FIRST_STRENGTH.min(base / ROOM);
         let tuning =
-            Tuning { half_range, strength, damping: 1.0, base, inertia: UNKNOWN_INERTIA, delay: UNKNOWN_DELAY };
+            Tuning { half_range, strength, damping: 1.0, road: 1.0, base, inertia: UNKNOWN_INERTIA, delay: UNKNOWN_DELAY };
         let buttons = self.fitted.map_or(WheelButtons::NONE, |(_, buttons)| buttons);
         self.fitted = Some((Fitting { rig, tuning, motor: None }, buttons));
         self.last_test = None;

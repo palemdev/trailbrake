@@ -3,6 +3,7 @@
 //! The setup finds out what a `Rig` says. `RigReader` belongs to the car's thread, which gets the axes in each tick.
 
 use super::controls::{Control, COUNT};
+use super::devices::softened;
 use math::{clamp, clamp_finite, divide_or};
 use tb_types::{AllWheelAxes, WheelId, WHEEL_BUTTONS_END, WHEEL_HATS};
 
@@ -49,6 +50,8 @@ pub struct Rig {
     pub rim: RimAxis,
     pub throttle: PedalAxis,
     pub brake: PedalAxis,
+    /// How softly the brake begins, 0 to 1. See `softened`.
+    pub soft_brake: f64,
 }
 
 /// Where the driver has hands and feet.
@@ -97,7 +100,7 @@ impl PedalAxis {
 impl Rig {
     /// Whether one can drive with it: every axis moves, and none does two things at once.
     pub fn is_valid(&self) -> bool {
-        let Rig { rim, throttle, brake } = self;
+        let Rig { rim, throttle, brake, soft_brake } = self;
         let shares = throttle.at == brake.at
             && (throttle.end as i32 - throttle.rest as i32 > 0) == (brake.end as i32 - brake.rest as i32 > 0);
         rim.at.axis < 8
@@ -109,6 +112,8 @@ impl Rig {
             && rim.at != throttle.at
             && rim.at != brake.at
             && !shares
+            && *soft_brake >= 0.0
+            && *soft_brake <= 1.0
     }
 
     pub fn uses(&self, wheel: WheelId) -> bool {
@@ -144,7 +149,7 @@ impl RigReader {
     }
 
     pub fn read(&mut self, all: &AllWheelAxes) -> Result<Hands, Lost> {
-        let Rig { rim, throttle, brake } = self.rig;
+        let Rig { rim, throttle, brake, soft_brake } = self.rig;
         // A device that comes back has forgotten where its pedals are, also if another one is still missing.
         let (right, left) = (value(all, throttle.at), value(all, brake.at));
         self.knows_throttle = knows(self.knows_throttle, &throttle, &right);
@@ -157,7 +162,7 @@ impl RigReader {
         Ok(Hands {
             angle: share * rim.half_turn,
             throttle: if self.knows_throttle { throttle.pressed(right) } else { 0.0 },
-            brake: if self.knows_brake { brake.pressed(left) } else { 0.0 },
+            brake: if self.knows_brake { softened(brake.pressed(left), soft_brake) } else { 0.0 },
         })
     }
 }

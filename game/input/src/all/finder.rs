@@ -139,7 +139,7 @@ impl RigFinder {
     }
 
     fn found(&self) -> Option<Rig> {
-        let rig = Rig { rim: self.rim?, throttle: self.throttle?, brake: self.brake? };
+        let rig = Rig { rim: self.rim?, throttle: self.throttle?, brake: self.brake?, soft_brake: 0.0 };
         if rig.is_valid() { Some(rig) } else { None }
     }
 

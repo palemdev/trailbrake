@@ -3,7 +3,7 @@
 use super::{Desk, Job, Motor, Next, Present, Stage, Trouble, Waiting, PATIENCE};
 use input::{label, Again, Ask, Control, MenuControl, RigFinder, WheelButton};
 use menu::{wheel_button_name, Answer, Id, Item, Kind, Page, Place};
-use wheel::{Failure, ROAD_MOST, SLOW};
+use wheel::{Failure, LEAST_MOST, ROAD_MOST, SLOW};
 use wheel_seat::Fitting;
 
 /// How far the rim turns, or how far the car's does, from one end to the other, in degrees.
@@ -49,6 +49,8 @@ const BRAKE_REST: Id = 15;
 const FORGET: Id = 16;
 const DONE: Id = 17;
 const ROAD: Id = 18;
+const LEAST: Id = 19;
+const SOFT_BRAKE: Id = 20;
 const BUTTONS: Id = 100;
 const MENU_BUTTONS: Id = 200;
 
@@ -237,6 +239,10 @@ fn overview(desk: &Desk) -> (String, Vec<Item>) {
             .with_help("100% is as in the car. More makes only them stronger, up to the same limit. Less, if the wheel rattles or swings."),
     );
     items.push(
+        slider(LEAST, "Minimum force", 100.0 * tuning.least, 0.0, 100.0 * LEAST_MOST, 1.0, "%")
+            .with_help("For small wheels with gears or belts, which swallow weak forces. Less, if the wheel swings. Leave it at 0 with direct drive. It does less the higher the strength, and nothing from 80% on."),
+    );
+    items.push(
         Item::new(RANGE, "The car's wheel turns by", Kind::Choice { options: turns(), at: nearest(tuning.half_range) })
             .with_help("Less makes the steering quicker and heavier. A usual car has 900 degrees."),
     );
@@ -244,6 +250,10 @@ fn overview(desk: &Desk) -> (String, Vec<Item>) {
     items.push(
         slider(FULL_BRAKE, "Full brake at", 100.0 * brake.to, 40.0, 100.0, 1.0, "%")
             .with_help("Of the way, or of the force, that the setup saw as all."),
+    );
+    items.push(
+        slider(SOFT_BRAKE, "Soft start of the brake", 100.0 * fitting.rig.soft_brake, 0.0, 100.0, 10.0, "%")
+            .with_help("More makes light braking finer. The whole pedal still brakes fully."),
     );
     let help = "The first part of the way, which does nothing.";
     items.push(slider(THROTTLE_REST, "Throttle's dead zone", 100.0 * throttle.from, 0.0, 20.0, 1.0, "%").with_help(help));
@@ -364,6 +374,7 @@ pub(super) fn answer(desk: &mut Desk, answer: &Answer) -> Next {
         Answer::Second(id) => match id {
             STRENGTH => set(desk, id, super::FIRST_STRENGTH),
             DAMPING | ROAD => set(desk, id, 1.0),
+            LEAST | SOFT_BRAKE => set(desk, id, 0.0),
             FULL_BRAKE => set(desk, id, 0.97),
             THROTTLE_REST | BRAKE_REST => set(desk, id, 0.03),
             _ => {
@@ -435,6 +446,8 @@ fn set(desk: &mut Desk, id: Id, value: f64) {
         STRENGTH => fitting.tuning.strength = math::clamp(value, 0.0, 1.0),
         DAMPING => fitting.tuning.damping = math::clamp(value, 0.0, 2.0),
         ROAD => fitting.tuning.road = math::clamp(value, 1.0, ROAD_MOST),
+        LEAST => fitting.tuning.least = math::clamp(value, 0.0, LEAST_MOST),
+        SOFT_BRAKE => fitting.rig.soft_brake = math::clamp(value, 0.0, 1.0),
         FULL_BRAKE => fitting.rig.brake.to = math::clamp(value, 0.4, 1.0),
         THROTTLE_REST => fitting.rig.throttle.from = math::clamp(value, 0.0, 0.2),
         BRAKE_REST => fitting.rig.brake.from = math::clamp(value, 0.0, 0.2),

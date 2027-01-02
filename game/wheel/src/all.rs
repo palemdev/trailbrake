@@ -41,6 +41,13 @@ const ROAD_FROM: f64 = 5.0;
 /// The most that `Tuning::road` may be.
 pub const ROAD_MOST: f64 = 4.0;
 
+/// The most that `Tuning::least` may be, and the most in N m that it ever gives.
+pub const LEAST_MOST: f64 = 0.2;
+const LEAST_TORQUE: f64 = 1.5;
+/// Near the middle, a minimum force makes the force grow as steeply as at this strength, and no steeper, or a rim that
+/// nobody holds would swing. Then it is 80% of the steepest that `simlab/wheel` finds calm, which is less on a slow device.
+const LEAST_STEEPEST: f64 = 0.8;
+
 /// The part of the car that turns the rack's force into torque.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Steering {
@@ -61,6 +68,8 @@ pub struct Tuning {
     pub damping: f64,
     /// How strong bumps and kerbs are, where 1 is as in the car. Nothing else of the force changes.
     pub road: f64,
+    /// A share of the base's strength that even a weak force gets on top, for a motor that swallows weak ones. See `Rim::lift`.
+    pub least: f64,
     /// The most that the base can do in N m, as the player says.
     pub base: f64,
     /// Of the rim and the motor in kg m^2.
@@ -81,6 +90,7 @@ impl Tuning {
             strength: if delay > SLOW { strength.min(SLOW_STRENGTH) } else { strength },
             damping: or(self.damping, 0.0, 2.0, 1.0),
             road: or(self.road, 1.0, ROAD_MOST, 1.0),
+            least: or(self.least, 0.0, LEAST_MOST, 0.0),
             base,
             inertia: or(self.inertia, 0.01, 0.3, 0.03),
             delay,
@@ -183,6 +193,21 @@ impl Rim {
         self.more = (self.tuning.road - 1.0) * quick;
     }
 
+    /// What a minimum force adds to the car's torque, in N m. It is there in full once the car's own is large enough, and goes
+    /// through the middle as a line, since a step there would throw the rim from side to side. The stronger the force is set,
+    /// the longer that line, and at `LEAST_STEEPEST` nothing is added.
+    fn lift(&self, by_car: f64) -> f64 {
+        let Tuning { least, base, strength, delay, .. } = self.tuning;
+        let most = (least * base).min(LEAST_TORQUE);
+        let steepest = if delay > SLOW { LEAST_STEEPEST * SLOW_STRENGTH } else { LEAST_STEEPEST };
+        // So many times as steep as the car's own torque, on top of it.
+        let more = divide_or(steepest, strength, 0.0) - 1.0;
+        if !(more > 0.0) || !(most > 0.0) {
+            return 0.0;
+        }
+        clamp_finite(by_car * more, -most, most)
+    }
+
     fn by_car(&self, rack_force: f64) -> f64 {
         clamp_finite(rack_force, -1e5, 1e5) * self.ratio
     }
@@ -195,7 +220,8 @@ impl Rim {
     /// The torque for this force in the rack in N, positive if it turns the wheels to the left, at this speed in m/s.
     pub fn push(&self, rack_force: f64, speed: f64) -> Push {
         let Some(angle) = self.angle else { return Push::default() };
-        let by_car = self.by_car(rack_force) + self.more;
+        let by_car = self.by_car(rack_force);
+        let by_car = by_car + self.lift(by_car) + self.more;
         let past = angle - clamp(angle, -self.tuning.half_range, self.tuning.half_range);
         let by_stop = -STOP * past * self.tuning.strength.min(1.0);
         let force = by_car + by_stop;

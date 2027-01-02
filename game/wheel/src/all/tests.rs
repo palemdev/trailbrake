@@ -3,7 +3,7 @@ mod trial;
 use super::*;
 
 const TUNING: Tuning =
-    Tuning { half_range: 7.854, strength: 1.0, damping: 1.0, road: 1.0, base: 25.0, inertia: 0.05, delay: 0.008 };
+    Tuning { half_range: 7.854, strength: 1.0, damping: 1.0, road: 1.0, least: 0.0, base: 25.0, inertia: 0.05, delay: 0.008 };
 const ROADSTER: Steering = Steering { lock: 0.5585, arm: 0.12 };
 
 fn rim_at(tuning: Tuning, angle: f64) -> Rim {
@@ -119,7 +119,7 @@ fn no_number_breaks_it() {
     for a in odd {
         for b in odd {
             for c in odd {
-                let tuning = Tuning { half_range: a, strength: b, damping: c, road: 1.0, base: a, inertia: b, delay: c };
+                let tuning = Tuning { half_range: a, strength: b, damping: c, road: 1.0, least: a, base: a, inertia: b, delay: c };
                 let mut rim = Rim::new(&tuning, &Steering { lock: a, arm: c });
                 for angle in [a, b, c, 0.1] {
                     rim.see(angle, 1e-3);
@@ -162,4 +162,31 @@ fn only_what_is_quick_gets_stronger() {
         rim.roll(0.0, wrong);
         assert!(rim.push(0.0, 30.0).torque.is_finite());
     }
+}
+
+/// A weak motor turns none of what is below its friction into a movement, so the player lifts it. It may never get steeper
+/// than what keeps a rim calm, and changes nothing at a high strength.
+#[test]
+fn a_minimum_force_lifts_only_what_is_weak() {
+    let torque = |strength: f64, least: f64, delay: f64, force: f64| {
+        let tuning = Tuning { strength, least, delay, base: 5.0, ..TUNING };
+        rim_at(tuning, 0.0).push(force, 30.0).torque
+    };
+    for side in [1.0, -1.0] {
+        // 20% of 5 N m on top, and nothing without a force.
+        let (plain, lifted) = (torque(0.2, 0.0, 0.008, side * 800.0), torque(0.2, 0.2, 0.008, side * 800.0));
+        assert!((lifted - plain - side).abs() < 1e-9);
+        // In the middle as steep as at 80%, or at 40% on a slow device.
+        for (delay, steepest) in [(0.008, 0.8), (0.02, 0.4)] {
+            let wanted = torque(steepest, 0.0, delay, side * 10.0);
+            assert!((torque(0.2, 0.2, delay, side * 10.0) - wanted).abs() < 1e-9);
+        }
+        assert!(torque(0.8, 0.2, 0.008, side * 800.0) == torque(0.8, 0.0, 0.008, side * 800.0));
+        assert!(torque(1.0, 0.2, 0.008, side * 800.0) == torque(1.0, 0.0, 0.008, side * 800.0));
+        // Of a strong base it is never more than 1.5 N m.
+        let strong = |least: f64| rim_at(Tuning { strength: 0.2, least, ..TUNING }, 0.0).push(side * 800.0, 30.0).torque;
+        assert!((strong(0.2) - strong(0.0) - 1.5 * side).abs() < 1e-9);
+    }
+    assert!(torque(0.2, 0.2, 0.008, 0.0) == 0.0 && torque(0.0, 0.2, 0.008, 800.0) == 0.0);
+    assert!(torque(0.2, f64::NAN, 0.008, 800.0) == torque(0.2, 0.0, 0.008, 800.0));
 }

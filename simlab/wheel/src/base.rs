@@ -108,7 +108,7 @@ pub struct Wheel {
 /// What a setup finds out if it measures well.
 pub fn tuning_of(base: &Base, strength: f64) -> Tuning {
     let delay = (base.there + base.back + base.every + base.reports - 1) as f64 * DT + LAG;
-    Tuning { half_range: HALF_RANGE, strength, damping: 1.0, road: 1.0, base: base.most, inertia: base.inertia, delay }
+    Tuning { half_range: HALF_RANGE, strength, damping: 1.0, road: 1.0, least: 0.0, base: base.most, inertia: base.inertia, delay }
 }
 
 impl Wheel {

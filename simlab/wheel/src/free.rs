@@ -112,6 +112,13 @@ pub fn hands_off(car: &Car, report: &mut Report) {
             check(&name, link, strength, 0, &|tuning| Tuning { road: wheel::ROAD_MOST, ..tuning });
         }
     }
+    // A minimum force makes the force steeper near the middle. With the strongest bumps, which the player may add to it.
+    for (delay, link) in [("3 + 3 ms", quick), ("5 + 5 ms", middling), ("10 + 10 ms", slow)] {
+        for strength in [0.4, 0.15] {
+            let name = format!("{delay}, {:.0}%, the most minimum force", 100.0 * strength);
+            check(&name, link, strength, 0, &|tuning| Tuning { least: wheel::LEAST_MOST, road: wheel::ROAD_MOST, ..tuning });
+        }
+    }
     // Older wheels tell their angle only every 4 to 16 ms.
     for reports in [4, 8, 16] {
         check(&format!("a report every {reports} ms, 40%"), Base { reports, ..quick }, 0.4, 0, &right);

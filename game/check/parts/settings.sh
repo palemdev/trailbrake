@@ -24,9 +24,8 @@ is_set "cockpit_gauges = screen" "without a choice"
 sed -i "s/^cockpit_gauges = screen$/cockpit_gauges = car/" "$player/settings.txt"
 handed by-keys --data "$player" --recordings "$out/recordings"
 # Beside the page for the cockpit, the world shows each step at once.
-beside() { # GO: a picture once nothing moves there any more
+beside() { # A picture once nothing moves there any more.
     local last="" now
-    await by-keys.err "waiting for $1"
     for _ in $(seq 30); do
         now=$(grim -g "1000,300 500x400" -t ppm - | sha256sum)
         [ "$now" != "$last" ] || break
@@ -35,11 +34,13 @@ beside() { # GO: a picture once nothing moves there any more
     done
     echo "$now"
 }
-before=$(beside go1)
+await by-keys.err "waiting for go1"
+before=$(beside)
 touch "$out/by-keys.hands.go1"
-after=$(beside go2)
+await by-keys.err "waiting for go2"
+after=$(beside)
 touch "$out/by-keys.hands.go2"
-[ "$before" != "$after" ] || fail "the field of view doesn't reach the picture"
+[ "$before" != "$after" ] || late "the field of view doesn't reach the picture"
 finish by-keys 1700
 replays by-keys 0
 expect "$(state "$(recording_of by-keys)" 1500 y) > -39" "the new key for the throttle doesn't drive"

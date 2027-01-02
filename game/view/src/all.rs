@@ -597,6 +597,7 @@ impl Viewer {
         let views = match &self.monitors {
             _ if let Some(eyes) = &eyes => Views::worn(eyes),
             Some(monitors) if self.head.is_none() => Views::three(eye, monitors, self.is_real(), size),
+            _ if self.tripod.is_none() && shot.is_none() && self.angle == Angle::Cockpit => Views::one(eye, camera::cockpit_lens(eye.field, size)),
             _ => Views::one(eye, camera::lens(eye.field, size)),
         };
         shadows.look(views.onlookers());

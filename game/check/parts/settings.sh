@@ -19,10 +19,27 @@ is_set "cockpit_gauges = screen" "without a choice"
       4200:key:81 4250:key:81 4350:key:40 4500:key:79 4600:key:41 \
       4700:key:78 4750:key:78 4800:key:81 4850:key:81 \
       4900:key:81 4950:key:81 5000:key:81 5100:key:40 5300:key:44 5500:key:19 7000:key:30
-  printf '%s\n' "5700 key 44 1" "7500 quit 0 0"; } > "$out/by-keys.hands"
+  printf '%s\n' "4450 until 1 0" "4560 until 2 0" "5700 key 44 1" "7500 quit 0 0"; } > "$out/by-keys.hands"
 # The roadster has no display of its own, so the gauges stay on the screen.
 sed -i "s/^cockpit_gauges = screen$/cockpit_gauges = car/" "$player/settings.txt"
 handed by-keys --data "$player" --recordings "$out/recordings"
+# Beside the page for the cockpit, the world shows each step at once.
+beside() { # GO: a picture once nothing moves there any more
+    local last="" now
+    await by-keys.err "waiting for $1"
+    for _ in $(seq 30); do
+        now=$(grim -g "1000,300 500x400" -t ppm - | sha256sum)
+        [ "$now" != "$last" ] || break
+        last=$now
+        sleep 0.2
+    done
+    echo "$now"
+}
+before=$(beside go1)
+touch "$out/by-keys.hands.go1"
+after=$(beside go2)
+touch "$out/by-keys.hands.go2"
+[ "$before" != "$after" ] || fail "the field of view doesn't reach the picture"
 finish by-keys 1700
 replays by-keys 0
 expect "$(state "$(recording_of by-keys)" 1500 y) > -39" "the new key for the throttle doesn't drive"

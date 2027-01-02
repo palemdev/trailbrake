@@ -9,11 +9,8 @@ pub fn seat_of(values: &Values, options: &Options) -> Seat {
     if options.film || options.picture.is_some() {
         return Seat::STANDARD;
     }
-    Seat {
-        forward: 0.01 * values.number(Setting::CockpitForward),
-        up: 0.01 * values.number(Setting::CockpitHeight),
-        field: values.number(Setting::CockpitField),
-    }
+    let (forward, up, field) = values.cockpit();
+    Seat { forward, up, field }
 }
 
 /// `None` if the player has one monitor. A picture or a film for others is always as on one.

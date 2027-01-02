@@ -327,7 +327,7 @@ fn add_settings(items: &mut Vec<Item>, tab: Tab, settings: &Settings) {
         if setting.row().tab == tab {
             items.push(item(SETTINGS + i as Id, setting, settings));
             if setting == Setting::Camera {
-                let help = "The field of view, and where you sit.";
+                let help = "The field of view, and where you sit. Not for a headset.";
                 items.push(Item::button(COCKPIT, "View from the cockpit").with_help(help));
             }
             if setting == Setting::Monitors && settings.present().has_three_monitors() {

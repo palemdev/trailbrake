@@ -533,7 +533,7 @@ impl Setting {
                 tab: Tab::Cockpit,
                 name: "field_of_view",
                 label: "Field of view in degrees",
-                help: "From bottom to top. Less brings the road closer, and it widens a little with speed. Not with three monitors.",
+                help: "From bottom to top, and less in a very wide window. It widens a little with speed. Not with three monitors.",
                 range: Range::Measure { least: 30.0, most: 90.0, step: 1.0, unit: "" },
                 default: 56.0,
             },
@@ -542,7 +542,8 @@ impl Setting {
                 name: "seat_height",
                 label: "Seat, up and down",
                 help: "Higher or lower than the driver of this car sits.",
-                range: Range::Measure { least: -15.0, most: 15.0, step: 1.0, unit: "cm" },
+                // From 8 cm, the GT3's roof shows from outside if the seat is far forward.
+                range: Range::Measure { least: -15.0, most: 5.0, step: 1.0, unit: "cm" },
                 default: 0.0,
             },
             Setting::CockpitForward => Row {

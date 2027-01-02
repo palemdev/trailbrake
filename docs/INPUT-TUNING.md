@@ -1,6 +1,6 @@
 # More tuning for gamepads and wheels
 
-Status: 2027-01-02. A plan that waits for the owner's yes. Nothing of it is built.
+Status: 2027-01-02. Agreed by the owner and built that day, on the branch `input-tuning`. Not yet driven by anybody, and not yet felt on a real wheel.
 
 A player asked on Discord for more advanced tuning, and praised today's defaults. So **the defaults stay as they are, to the last bit,** and whoever never opens the new rows notices nothing. Touch controls stay out. No limit of a wheel's force is loosened.
 
@@ -35,8 +35,15 @@ With the constants changed by hand in `game/input/lab` (gt3, roadster, touring) 
 
 - **Steering speed:** all checks pass at 50 and 150%. At 200%, the rumble no longer fits what the front tyres do in two of three cars, so it ends at 150%.
 - **Near the centre:** 20 to 70% spins no car in any manoeuvre. At 20% the checks of how the stick feels at 30 km/h fail, as one would expect from a finer stick: they are for the default. At 100%, half the stick already gives up to 0.90 of the best turn.
-- **Both at their upper end** miss the same check of the rumble in two cars. To look into while building.
-- **A minimum force makes some rims swing by themselves.** With one of 0.5 N m, 11 of 60 rims still swing after 8 s at 100% strength, and 8 of 60 on a slow base. Without one it is none. At 40% strength, all pass with the roadster up to 1.5 N m, but not with the GT3. So it may only make the force near the middle steeper as far as the checks allow it: less the higher the strength, and less on a slow base. It goes in before the limiter, which keeps the last word, and the most that may go out stays the same. **If the checks can't be met without loosening one, it is left out, and the owner hears of it.**
+- **Both at their upper or lower end,** with the finished settings: in the dry, no check fails in any of the three cars. In the rain, the roadster misses the lab's limits at two of the four corners. Most direct and quickest, a slide at 55 km/h is caught, but is over after 5.6 s instead of 5.5 (5.4 by default). Most direct and slowest, the rumble out of a corner comes 0.13 off what the front tyres do instead of 0.10. The limits are those of the defaults, and stay.
+- **With the defaults,** the lab prints the same bytes as before for all three cars.
+- **A minimum force of a fixed size makes some rims swing by themselves:** with 0.5 N m, 11 of 60 still swing after 8 s at 100% strength, and 8 of 60 on a slow base. Without one it is none.
+
+## How the minimum force stays calm
+
+It makes the force near the middle steeper instead of adding a fixed amount, and no steeper than it is at 80% strength without this setting, or at 40% on a slow base. So it does less the higher the strength is set. **From 80% strength on it adds nothing, and on a slow base from 40% on.** It is for a small wheel at a low strength, where weak forces get lost.
+
+It goes in before the limiter, which keeps the last word, and no limit has changed. `wheel_lab check` lets go of 60 rims with the most of it, at 15 and 40% strength and for three delays.
 
 ## Left out, and why
 

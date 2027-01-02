@@ -268,6 +268,8 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 - What is quick also comes from the rim itself. `wheel_lab check` lets go of 60 rims at 400% for three delays, and none of them swings. A lap with loose hands stays on the line.
 - Smooth kerbs stay smooth: entries and the apexes of slow corners have no ribs, by [M2-KERBS.md](M2-KERBS.md).
 
+**"Minimum force" and "Soft start of the brake",** since 2027-01-02, both 0 by default: see [INPUT-TUNING.md](INPUT-TUNING.md). `steering-wheel.txt` has them only if they aren't 0, since an older game refuses a file with a field that it doesn't know.
+
 **What the stand-in for Linux needs,** since it took a few attempts: two `--device-cgroup-rule`, but not `privileged`; device files by `mknod`; and, without udev, `SDL_JOYSTICK_DISABLE_UDEV=1` and `SDL_JOYSTICK_DEVICE`. SDL takes a device for a joystick only if it also has a Y axis and a trigger or a further axis.
 
 **What step 4 has so far:** the types, the Rust side of the backend, and in `game/input` the calibration (`RigReader`), the buttons, and how a wheel takes over from other devices.

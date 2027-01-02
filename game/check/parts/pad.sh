@@ -11,10 +11,15 @@ echo "  the car is $across m aside"
 awk "BEGIN { exit !(\"$across\" != \"\" && $across < 0.3 && $across > -0.3) }" || late "a mouse that moved in a pause steered the car"
 
 echo "== ABS and traction control by the D-pad and the keys, held for a while, from both off"
+# The right trigger is a quarter down all the while, which is within the dead zone that the player has set.
+mkdir -p "$out/players/switches"
+printf '[gamepad]\ntrigger_dead_zone = 30\n' > "$out/players/switches/settings.txt"
 options=(--no-abs --no-tc)
-hands switches 3000 "4000 button 6 1" "4100 button 6 0" "5000 button 13 1" "5600 button 13 0" "6000 key 31 1" \
+hands switches 3000 "4000 button 6 1" "4100 button 6 0" "4500 axis 5 -16384" "5000 button 13 1" "5600 button 13 0" "6000 key 31 1" \
     "6600 key 31 0" "7000 key 30 1" "7100 key 30 0" "7500 button 14 1" "7600 button 14 0" "8000 quit 0 0"
 options=()
 [ "$(switches switches ABS)" = "on off " ] || late "ABS went $(switches switches ABS)"
 [ "$(switches switches "Traction control")" = "on off " ] ||
     late "traction control went $(switches switches "Traction control")"
+read -r from to <<< "$(echo $(state "$(recording_of switches)" 100 y) $(state "$(recording_of switches)" 2900 y))"
+expect "$to - $from < 0.05 && $from - $to < 0.05" "the car drives by a trigger within its dead zone, from $from to $to"

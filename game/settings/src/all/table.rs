@@ -83,6 +83,14 @@ pub enum Setting {
     TyreVolume,
     Rumble,
     MouseSpeed,
+    /// These five are for the gamepad: how direct the stick is near its centre.
+    StickCentre,
+    /// How quickly the car turns in.
+    StickSpeed,
+    StickDead,
+    TriggerDead,
+    /// How softly the brake begins.
+    PadBrake,
     Opponents,
     RaceLaps,
     Strength,
@@ -93,7 +101,7 @@ pub enum Setting {
 /// How far the first drive is: the two in the middle are the parts that one can go on with.
 const FIRST_DRIVE: [&str; 4] = ["not_yet", "lap", "corner", "done"];
 
-pub(super) const COUNT: usize = 58;
+pub(super) const COUNT: usize = 63;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -151,6 +159,11 @@ impl Setting {
         Setting::TyreVolume,
         Setting::Rumble,
         Setting::MouseSpeed,
+        Setting::StickCentre,
+        Setting::StickSpeed,
+        Setting::StickDead,
+        Setting::TriggerDead,
+        Setting::PadBrake,
         Setting::Opponents,
         Setting::RaceLaps,
         Setting::Strength,
@@ -609,6 +622,46 @@ impl Setting {
                 range: Range::Percent { least: 25.0, most: 400.0, step: 5.0 },
                 default: 100.0,
             },
+            Setting::StickCentre => Row {
+                tab: Tab::Pad,
+                name: "near_the_centre",
+                label: "Steering near the centre",
+                help: "How much the car steers for a small push of the stick. Less is finer, more is more direct. Full stick does the same either way.",
+                range: Range::Percent { least: 20.0, most: 70.0, step: 5.0 },
+                default: 35.0,
+            },
+            Setting::StickSpeed => Row {
+                tab: Tab::Pad,
+                name: "steering_speed",
+                label: "Steering speed",
+                help: "How quickly the front wheels follow the stick into a corner. Less is calmer. Catching a slide is always as quick.",
+                range: Range::Percent { least: 50.0, most: 150.0, step: 5.0 },
+                default: 100.0,
+            },
+            Setting::StickDead => Row {
+                tab: Tab::Pad,
+                name: "stick_dead_zone",
+                label: "Stick's dead zone",
+                help: "The first part of the way, which does nothing. More, if the car steers by itself.",
+                range: Range::Percent { least: 0.0, most: 30.0, step: 1.0 },
+                default: 12.0,
+            },
+            Setting::TriggerDead => Row {
+                tab: Tab::Pad,
+                name: "trigger_dead_zone",
+                label: "Triggers' dead zone",
+                help: "The same for throttle and brake. More, if the car brakes or drives by itself.",
+                range: Range::Percent { least: 0.0, most: 30.0, step: 1.0 },
+                default: 4.0,
+            },
+            Setting::PadBrake => Row {
+                tab: Tab::Pad,
+                name: "soft_brake",
+                label: "Soft start of the brake",
+                help: "More makes light braking finer. The whole trigger still brakes fully.",
+                range: Range::Percent { least: 0.0, most: 100.0, step: 10.0 },
+                default: 0.0,
+            },
             Setting::Opponents => Row {
                 tab: Tab::Race,
                 name: "opponents",
@@ -670,6 +723,8 @@ pub(super) enum Tab {
     Headset,
     Sound,
     Controls,
+    /// Has a page of its own, which `sheet::PAD` opens.
+    Pad,
     /// Has a page of its own, from which a race begins.
     Race,
 }
@@ -688,6 +743,7 @@ impl Tab {
             Tab::Headset => "VR",
             Tab::Sound => "Sound",
             Tab::Controls => "Controls",
+            Tab::Pad => "Gamepad",
             Tab::Race => "Race",
         }
     }
@@ -702,6 +758,7 @@ impl Tab {
             Tab::Headset => "vr",
             Tab::Sound => "sound",
             Tab::Controls => "controls",
+            Tab::Pad => "gamepad",
             Tab::Race => "race",
         }
     }

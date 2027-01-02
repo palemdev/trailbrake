@@ -4,7 +4,7 @@
 //! it takes from the car's motion is only how far a hand may go. `game/input/lab` shows what the constants do to the car.
 
 use math::{blend, clamp, clamp_finite, divide_or, smooth_step, toward};
-use tb_types::{CarInfo, ControlInput, GripLeft, RawInput, Source};
+use tb_types::{CarInfo, ControlInput, GripLeft, RawInput, Source, StickFeel};
 
 use super::motion::MOST_USED;
 use super::Motion;
@@ -40,10 +40,12 @@ const UNKNOWN_SPEED: f64 = 60.0;
 /// A tick is never longer than this, in s.
 const LONGEST_TICK: f64 = 0.1;
 
-/// The share of the stick's curve that is a straight line. The rest is a cube, which is flat around the centre.
-const STICK_LINEAR: f64 = 0.35;
-/// The same for a mouse. A hand on a table is finer than a thumb, and can't feel where the centre is.
-const MOUSE_LINEAR: f64 = 0.8;
+/// What the player may choose of `StickFeel`. The rest of the stick's curve is a cube, which is flat around the centre.
+/// `game/input/lab` drives at the corners of both.
+const STICK_LINEAR: (f64, f64) = (0.2, 0.7);
+const STICK_SPEED: (f64, f64) = (0.5, 1.5);
+/// The share of the curve that is a straight line for a mouse. A hand on a table is finer than a thumb, and can't feel where the centre is.
+const MOUSE_FEEL: StickFeel = StickFeel { linear: 0.8, speed: 1.0 };
 
 /// Seconds that the road wheels take from straight ahead to the limit of the grip.
 const STICK_TURN_IN: f64 = 0.4;
@@ -224,8 +226,8 @@ impl Filter {
             self.against = false;
         }
         match raw.source {
-            Source::Gamepad => self.steer_by_place(steering, STICK_LINEAR, &limits, dt),
-            Source::Mouse => self.steer_by_place(steering, MOUSE_LINEAR, &limits, dt),
+            Source::Gamepad => self.steer_by_place(steering, &checked(&raw.stick), &limits, dt),
+            Source::Mouse => self.steer_by_place(steering, &MOUSE_FEEL, &limits, dt),
             Source::Keyboard => self.steer_by_key(steering, &limits, dt),
             // The rim is tied to the road wheels, as in a car. Anything between them would feel like a loose joint.
             Source::Wheel => self.angle = steering * self.car.lock,
@@ -259,7 +261,7 @@ impl Filter {
     }
 
     /// One place of the stick or the mouse ends at one angle of the road wheels, at one speed.
-    fn steer_by_place(&mut self, place: f64, linear: f64, limits: &Limits, dt: f64) {
+    fn steer_by_place(&mut self, place: f64, feel: &StickFeel, limits: &Limits, dt: f64) {
         let size = place.abs();
         let square = size * size;
         let cube = size * square;
@@ -268,10 +270,11 @@ impl Filter {
         let share = square * square;
         let settled = if self.against { smooth_step(0.0, 1.0, math::sign(place) * self.side) } else { 1.0 };
         let reserve = (limits.most - limits.grip) * limits.slide.max(settled);
-        let goal = limits.grip * (linear * size + (1.0 - linear) * cube) + reserve * share * share;
+        let goal = limits.grip * (feel.linear * size + (1.0 - feel.linear) * cube) + reserve * share * share;
         let goal = if place < 0.0 { -goal } else { goal };
         let turn_in = limits.grip / STICK_TURN_IN;
-        let outwards = if self.against { limits.counter_rate.max(turn_in) } else { turn_in };
+        // The player's own speed is for turning in. A slide is caught as quickly as ever.
+        let outwards = if self.against { limits.counter_rate.max(turn_in) } else { turn_in * feel.speed };
         let goal = if self.against { goal * limits.swing } else { goal };
         self.steer(goal, outwards, QUICKEST, dt);
     }
@@ -322,6 +325,15 @@ impl Filter {
             let eased = (self.brake + change).max(0.0);
             if goal < self.brake { followed.min(eased) } else { eased }
         };
+    }
+}
+
+/// Within what may be chosen, and as usual for what isn't a number.
+fn checked(feel: &StickFeel) -> StickFeel {
+    let or = |x: f64, range: (f64, f64), usual: f64| if x.is_finite() { clamp(x, range.0, range.1) } else { usual };
+    StickFeel {
+        linear: or(feel.linear, STICK_LINEAR, StickFeel::USUAL.linear),
+        speed: or(feel.speed, STICK_SPEED, StickFeel::USUAL.speed),
     }
 }
 

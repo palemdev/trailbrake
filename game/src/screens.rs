@@ -18,6 +18,7 @@ mod laps;
 mod monitors;
 mod multiplayer;
 mod online;
+mod pad;
 mod pause;
 mod quit;
 mod race_page;
@@ -75,6 +76,8 @@ pub enum Screen {
     GraphicsTest,
     /// The steering wheel's.
     Wheel,
+    /// How a gamepad steers and brakes.
+    Pad,
     /// The measures of three.
     Monitors,
     /// The seat and the display in VR.
@@ -215,6 +218,7 @@ impl Screen {
             Screen::Graphics => graphics::page(game),
             Screen::GraphicsTest => graphics_test::page(game),
             Screen::Wheel => game.wheel.desk.page(),
+            Screen::Pad => pad::page(game),
             Screen::Monitors => monitors::page(game),
             Screen::Headset => headset::page(game),
             Screen::Display => display::page(game),
@@ -253,6 +257,7 @@ impl Screen {
             Screen::Graphics => graphics::answer(answer, game),
             Screen::GraphicsTest => graphics_test::answer(answer, game),
             Screen::Wheel => wheel::answer(answer, game),
+            Screen::Pad => pad::answer(answer, game),
             Screen::Monitors => monitors::answer(answer, game),
             Screen::Headset => headset::answer(answer, game),
             Screen::Display => display::answer(answer, game),
@@ -792,6 +797,7 @@ impl Pages {
                         | Screen::Graphics
                         | Screen::GraphicsTest
                         | Screen::Wheel
+                        | Screen::Pad
                         | Screen::Monitors
                         | Screen::Headset
                         | Screen::Display

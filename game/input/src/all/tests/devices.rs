@@ -1,8 +1,8 @@
 //! Keys, buttons and axes go by SDL's numbers.
 
 use super::super::devices::{axis_of, Axis};
-use super::super::Devices;
-use tb_types::{Command, Event, PadId, PadKind, RawInput, Source};
+use super::super::{Devices, PadTuning};
+use tb_types::{Command, Event, PadId, PadKind, RawInput, Source, StickFeel};
 
 const A: u32 = 4;
 const C: u32 = 6;
@@ -479,4 +479,55 @@ fn numbers_are_those_of_sdl() {
     assert!(axis_of(0) == Some(Axis::StickRight) && axis_of(4) == Some(Axis::LeftTrigger));
     assert!(axis_of(5) == Some(Axis::RightTrigger));
     assert!(axis_of(1).is_none() && axis_of(2).is_none() && axis_of(3).is_none() && axis_of(6).is_none());
+}
+
+/// The player does this because the car steers by itself, and a stick that rests says nothing new.
+#[test]
+fn a_larger_dead_zone_counts_at_once() {
+    let mut devices = with_pads(1);
+    axis(&mut devices, 1, STICK_RIGHT, 0.5);
+    axis(&mut devices, 1, STICK_RIGHT, 0.2);
+    assert!(devices.raw().steering < 0.0);
+    let tuning = PadTuning { stick_from: 0.25, trigger_from: 0.1, soft_brake: 1.0, stick: StickFeel { linear: 0.5, speed: 1.5 } };
+    devices.set_pad_tuning(&tuning);
+    assert!(devices.raw().steering == 0.0 && devices.raw().stick == tuning.stick);
+    // Halfway from 0.25 to 0.97, and from 0.1 to 0.98. Half of a soft brake is a quarter, and all of it is all.
+    axis(&mut devices, 1, STICK_RIGHT, 0.61);
+    axis(&mut devices, 1, RIGHT_TRIGGER, 0.54);
+    axis(&mut devices, 1, LEFT_TRIGGER, 0.54);
+    let raw = devices.raw();
+    assert!(near(raw.steering, -0.5) && near(raw.throttle, 0.5) && near(raw.brake, 0.25));
+    axis(&mut devices, 1, LEFT_TRIGGER, 1.0);
+    assert!(devices.raw().brake == 1.0);
+}
+
+/// Neither by a stick that rests beside its centre without a dead zone, nor by what changes in the settings.
+#[test]
+fn a_finer_stick_does_not_take_over_by_itself() {
+    let mut devices = with_pads(1);
+    let fine = PadTuning { stick_from: 0.0, trigger_from: 0.0, ..PadTuning::USUAL };
+    devices.set_pad_tuning(&fine);
+    key(&mut devices, W, true);
+    for value in [0.1, -0.11, 0.09] {
+        axis(&mut devices, 1, STICK_RIGHT, value);
+        assert!(devices.raw().source == Source::Keyboard);
+    }
+    axis(&mut devices, 1, STICK_RIGHT, 0.3);
+    assert!(devices.raw().source == Source::Gamepad);
+    axis(&mut devices, 1, STICK_RIGHT, 0.05);
+    assert!(near(devices.raw().steering, -0.05 / 0.97));
+    // A wide dead zone hides the held stick, and the usual one shows it again.
+    axis(&mut devices, 1, STICK_RIGHT, 0.28);
+    key(&mut devices, W, false);
+    key(&mut devices, W, true);
+    for tuning in [PadTuning { stick_from: 0.3, ..fine }, fine] {
+        devices.set_pad_tuning(&tuning);
+        axis(&mut devices, 1, STICK_RIGHT, 0.281);
+        assert!(devices.raw().source == Source::Keyboard);
+    }
+    // Numbers that are none leave all as usual.
+    devices.set_pad_tuning(&PadTuning { stick_from: f64::NAN, trigger_from: f64::INFINITY, soft_brake: f64::NAN, ..fine });
+    axis(&mut devices, 1, STICK_RIGHT, 0.545);
+    axis(&mut devices, 1, LEFT_TRIGGER, 0.51);
+    assert!(near(devices.raw().steering, -0.5) && devices.raw().brake.is_finite());
 }

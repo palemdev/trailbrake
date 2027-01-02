@@ -3,12 +3,13 @@
 use super::controls::{fixed_button, fixed_key, Control, Controls};
 use super::rig::{Rig, WheelButton, WheelButtons};
 use math::clamp_finite;
-use tb_types::{Aids, Command, Event, PadId, PadKind, RawInput, Source, WheelId};
+use tb_types::{Aids, Command, Event, PadId, PadKind, RawInput, Source, StickFeel, WheelId};
 
-/// The stick has no effect up to the first share of its way, which hides that it never comes back quite to the
-/// centre, and has its full effect from the second one on, which a worn stick may just reach.
-const STICK_RANGE: (f64, f64) = (0.12, 0.97);
-const TRIGGER_RANGE: (f64, f64) = (0.04, 0.98);
+/// The stick and the triggers have their full effect from this share of their way on, which a worn one may just reach.
+const STICK_END: f64 = 0.97;
+const TRIGGER_END: f64 = 0.98;
+/// The largest dead zone that the player can choose.
+const MOST_DEAD: f64 = 0.3;
 /// A gamepad takes over once a stick or a trigger is this much further out than when it was last let go or left.
 const TAKE_OVER: f64 = 0.05;
 /// How far the mouse moves from straight ahead to full steering, in pixels. The filter makes less of it the faster the
@@ -92,35 +93,93 @@ impl Held {
     }
 }
 
+/// What the player has chosen for all gamepads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PadTuning {
+    /// The stick has no effect up to this share of its way, which hides that it never comes back quite to the centre.
+    pub stick_from: f64,
+    pub trigger_from: f64,
+    /// See `softened`.
+    pub soft_brake: f64,
+    pub stick: StickFeel,
+}
+
+impl PadTuning {
+    pub const USUAL: PadTuning =
+        PadTuning { stick_from: 0.12, trigger_from: 0.04, soft_brake: 0.0, stick: StickFeel::USUAL };
+
+    fn checked(&self) -> PadTuning {
+        let or = |x: f64, usual: f64| if x.is_finite() { clamp_finite(x, 0.0, MOST_DEAD) } else { usual };
+        PadTuning {
+            stick_from: or(self.stick_from, PadTuning::USUAL.stick_from),
+            trigger_from: or(self.trigger_from, PadTuning::USUAL.trigger_from),
+            ..*self
+        }
+    }
+}
+
+/// A brake pedal at `way`, 0 to 1, that brakes less at first and all at its end. `soft` is from 0, which changes nothing, to
+/// 1, where half the way is a quarter of the brakes.
+pub(super) fn softened(way: f64, soft: f64) -> f64 {
+    way - clamp_finite(soft, 0.0, 1.0) * way * (1.0 - way)
+}
+
 struct Pad {
     id: PadId,
     kind: PadKind,
-    /// On the stick and the triggers.
+    /// What the device said last of the stick, positive to the right, and of the left and the right trigger.
+    said: [f64; 3],
+    /// On the stick and the triggers, for the car.
     held: Held,
-    /// What was held when another device took over, or less if it has come back since.
+    /// The same for taking over, where the dead zones are never smaller than usual. So a stick that the player has made
+    /// finer still doesn't take over by resting.
+    reached: Held,
+    /// What was `reached` when another device took over, or less if it has come back since.
     left_at: Held,
     /// Buttons that are down and mean something, the last one pressed at the end.
     pressed: Vec<u32>,
 }
 
 impl Pad {
+    fn new(id: PadId, kind: PadKind) -> Pad {
+        Pad { id, kind, said: [0.0; 3], held: NOTHING, reached: NOTHING, left_at: NOTHING, pressed: Vec::new() }
+    }
+
     fn release(&mut self) {
+        self.said = [0.0; 3];
         self.held = NOTHING;
+        self.reached = NOTHING;
         self.left_at = NOTHING;
         self.pressed.clear();
     }
 
-    fn set(&mut self, axis: Axis, value: f64) {
-        match axis {
-            Axis::StickRight => self.held.steering = -beyond(value, STICK_RANGE),
-            Axis::LeftTrigger => self.held.brake = beyond(value, TRIGGER_RANGE).max(0.0),
-            Axis::RightTrigger => self.held.throttle = beyond(value, TRIGGER_RANGE).max(0.0),
-        }
+    fn set(&mut self, axis: Axis, value: f64, tuning: &PadTuning) {
+        self.said[match axis {
+            Axis::StickRight => 0,
+            Axis::LeftTrigger => 1,
+            Axis::RightTrigger => 2,
+        }] = value;
+        self.tune(tuning);
+    }
+
+    /// Goes by what the device said last. A stick that rests beside its centre says nothing more, and the player who makes the
+    /// dead zone larger for it has to get that at once.
+    fn tune(&mut self, tuning: &PadTuning) {
+        let [right, brake, throttle] = self.said;
+        let held = |stick_from: f64, trigger_from: f64| Held {
+            steering: -beyond(right, (stick_from, STICK_END)),
+            throttle: beyond(throttle, (trigger_from, TRIGGER_END)).max(0.0),
+            brake: beyond(brake, (trigger_from, TRIGGER_END)).max(0.0),
+        };
+        let usual = PadTuning::USUAL;
+        self.reached = held(tuning.stick_from.max(usual.stick_from), tuning.trigger_from.max(usual.trigger_from));
+        self.held = held(tuning.stick_from, tuning.trigger_from);
+        self.held.brake = softened(self.held.brake, tuning.soft_brake);
     }
 
     /// Whether the driver moved something out, and not just let it go or left it where it was.
     fn takes_over(&mut self) -> bool {
-        let (held, left) = (self.held, self.left_at);
+        let (held, left) = (self.reached, self.left_at);
         self.left_at = Held {
             steering: nearer(held.steering, left.steering),
             throttle: nearer(held.throttle, left.throttle),
@@ -229,6 +288,7 @@ pub struct Devices {
     /// Scancodes of the keys that are down and mean something, the last one pressed at the end.
     keys: Vec<u32>,
     pads: Vec<Pad>,
+    pad_tuning: PadTuning,
     mouse: Mouse,
     mouse_speed: f64,
     wheel: Option<Wheel>,
@@ -245,6 +305,7 @@ impl Devices {
             controls: Controls::standard(),
             keys: Vec::new(),
             pads: Vec::new(),
+            pad_tuning: PadTuning::USUAL,
             mouse: Mouse::LET_GO,
             mouse_speed: 1.0,
             wheel: None,
@@ -267,6 +328,21 @@ impl Devices {
             self.keys.clear();
             for i in 0..self.pads.len() {
                 self.pads[i].pressed.clear();
+            }
+        }
+    }
+
+    /// What is held stays so, by the new measure, and no gamepad takes over by it.
+    pub fn set_pad_tuning(&mut self, tuning: &PadTuning) {
+        let tuning = tuning.checked();
+        if self.pad_tuning == tuning {
+            return;
+        }
+        self.pad_tuning = tuning;
+        for pad in &mut self.pads {
+            pad.tune(&tuning);
+            if self.used != Device::Pad(pad.id) {
+                pad.left_at = pad.reached;
             }
         }
     }
@@ -393,6 +469,7 @@ impl Devices {
             source,
             aids: Aids::NONE,
             is_automatic: false,
+            stick: self.pad_tuning.stick,
         }
     }
 
@@ -417,7 +494,7 @@ impl Devices {
             }
             Event::PadAdded { pad: id, kind } => {
                 if self.place_of(id).is_none() {
-                    self.pads.push(Pad { id, kind, held: NOTHING, left_at: NOTHING, pressed: Vec::new() });
+                    self.pads.push(Pad::new(id, kind));
                 }
             }
             Event::PadRemoved(id) => self.remove(id, commands),
@@ -570,7 +647,7 @@ impl Devices {
 
     fn axis(&mut self, id: PadId, axis: Axis, value: f64) {
         let Some(place) = self.place_of(id) else { return };
-        self.pads[place].set(axis, value);
+        self.pads[place].set(axis, value, &self.pad_tuning);
         if self.used != Device::Pad(id) && self.pads[place].takes_over() {
             self.use_device(Device::Pad(id));
         }
@@ -610,7 +687,7 @@ impl Devices {
         }
         if let Device::Pad(id) = self.used {
             if let Some(place) = self.place_of(id) {
-                self.pads[place].left_at = self.pads[place].held;
+                self.pads[place].left_at = self.pads[place].reached;
             }
         }
         if self.has_wheel() {

@@ -95,7 +95,7 @@ fn place_for(bench: &Bench, angle: f64) -> f64 {
 
 fn angle_at(bench: &Bench, place: f64) -> f64 {
     let mut filter: Filter = bench.filter;
-    let raw = RawInput { steering: place, source: bench.raw.source, ..RawInput::NONE };
+    let raw = RawInput { steering: place, source: bench.raw.source, stick: bench.raw.stick, ..RawInput::NONE };
     let motion = Motion::of(&bench.latest);
     let mut steering = 0.0;
     for _ in 0..12 {

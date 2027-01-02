@@ -169,6 +169,7 @@ fn the_names_and_defaults_are_these() {
         [vr]\nseat_height = 0\nseat_forward = 0\ndisplay_size = 100\ndisplay_distance = 100\ndisplay_height = 0\nbumps = calm\n\n\
         [sound]\nvolume = 100\nengine = 100\ntyres = 100\n\n\
         [controls]\nrumble = 100\nmouse_speed = 100\n\n\
+        [gamepad]\nnear_the_centre = 35\nsteering_speed = 100\nstick_dead_zone = 12\ntrigger_dead_zone = 4\nsoft_brake = 0\n\n\
         [race]\nopponents = 7\nlaps = 3\nstrength = 70\ngrid = back\nrules = penalties\n\n\
         [keys]\nleft = 4, 80\nright = 7, 79\nthrottle = 26, 82\nbrake = 22, 81\nshift_up = 8\nshift_down = 20\n\
         back_on_the_track = 23\nback_to_the_start = 21\npause = 19\nnext_camera = 6\nabs = 30\ntraction_control = 31\n\

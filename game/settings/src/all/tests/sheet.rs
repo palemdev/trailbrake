@@ -1,5 +1,5 @@
-use super::super::sheet::{HEADSET, MONITORS, SCREEN};
-use super::super::{change, headset_items, leave_out_photo, monitor_items, race_items, screen_items, Names, Setting, Settings, Sheet};
+use super::super::sheet::{HEADSET, MONITORS, PAD, SCREEN};
+use super::super::{change, headset_items, leave_out_photo, monitor_items, pad_items, race_items, screen_items, Names, Setting, Settings, Sheet};
 use super::standard;
 use input::{Control, Controls};
 use menu::{Answer, Kind, Page};
@@ -93,12 +93,14 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
             }
         }
     }
-    // Those of a race have a page of their own, and so have the measures of three monitors, the headset and the display.
-    let pages = [race_items(&settings), monitor_items(&settings), headset_items(&settings), screen_items(&settings, false)];
+    // Those of a race have a page of their own, and so have the measures of three monitors, the headset, the display and the
+    // gamepad.
+    let pages = [race_items(&settings), pad_items(&settings), monitor_items(&settings), headset_items(&settings), screen_items(&settings, false)];
     for item in pages.into_iter().flatten() {
         let before = settings.clone();
         let answer = match &item.kind {
             Kind::Choice { options, at } => Answer::Picked(item.id, (at + 1) % options.len()),
+            Kind::Slider { value, step, least, .. } if value == least => Answer::Moved(item.id, value + step),
             Kind::Slider { value, step, .. } => Answer::Moved(item.id, value - step),
             Kind::Switch(is_on) => Answer::Switched(item.id, !is_on),
             _ => panic!(),
@@ -164,6 +166,24 @@ fn the_demo_has_only_what_works_on_a_page() {
     assert!(labels == ["Size", "Times and places", "Gap to the ghost", "Map", "Speed, gear and pedals", "Tyres and load", "Frame rate"]);
     // The caller opens it.
     assert!(!demo.answer(&Answer::Chosen(SCREEN), &mut standard(), false));
+}
+
+/// Whoever touches nothing drives as before these settings, to the last bit.
+#[test]
+fn a_gamepad_is_as_usual_until_somebody_changes_it() {
+    let mut settings = standard();
+    assert!(settings.present().pad_tuning() == input::PadTuning::USUAL);
+    let mut sheet = Sheet::new();
+    sheet.answer(&Answer::Tab(CONTROLS_TAB), &mut settings, false);
+    // The caller opens its page.
+    let id = find(&page(&sheet, &settings), "Gamepad").id;
+    assert!(id == PAD && !sheet.answer(&Answer::Chosen(PAD), &mut settings, false));
+    let new = [Setting::StickCentre, Setting::StickSpeed, Setting::StickDead, Setting::TriggerDead, Setting::PadBrake];
+    for (setting, value) in new.into_iter().zip([50.0, 150.0, 20.0, 10.0, 30.0]) {
+        settings.choose(setting, value);
+    }
+    let stick = tb_types::StickFeel { linear: 0.5, speed: 1.5 };
+    assert!(settings.present().pad_tuning() == input::PadTuning { stick_from: 0.2, trigger_from: 0.1, soft_brake: 0.3, stick });
 }
 
 #[test]

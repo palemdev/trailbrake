@@ -1,6 +1,6 @@
 use super::super::*;
 use super::{car, near};
-use tb_types::{Aids, CarInfo, ControlInput, GripLeft, RawInput, Source};
+use tb_types::{Aids, CarInfo, ControlInput, GripLeft, RawInput, Source, StickFeel};
 
 const LOCK: f64 = 0.5585;
 /// 100 km/h.
@@ -451,6 +451,7 @@ fn never_jumps_or_leaves_its_range() {
             source,
             aids: Aids { has_abs: i % 2 == 0, has_traction_control: i % 3 == 0 },
             is_automatic: false,
+            stick: StickFeel { linear: value, speed: value },
         };
         let motion = Motion {
             forward: if i % 7 == 0 { value } else { 20.0 },
@@ -519,4 +520,34 @@ fn in_the_wet_the_hands_ask_for_the_grip_that_is_left() {
     assert!(near(after(&both, 0.25).throttle, 0.6 * dry(&both, 0.25).throttle));
     let aided = RawInput { aids: Aids::ALL, ..both };
     assert!(after(&aided, 0.1) == dry(&aided, 0.1));
+}
+
+/// At 100 km/h. The curve is `linear * size + (1 - linear) * size^3`, and the reserve is there from the last fifth on.
+#[test]
+fn the_player_chooses_how_the_stick_steers() {
+    let with = |linear: f64, speed: f64, steering: f64| RawInput { stick: StickFeel { linear, speed }, ..stick(steering) };
+    let angle = |raw: &RawInput, seconds: f64| after(raw, FAST, seconds).steering * LOCK;
+    let reserve = RESERVE * 0.5_f64.powi(8);
+    for (linear, half) in [(0.2, 0.2), (0.35, 0.25625), (0.7, 0.3875)] {
+        assert!(near(angle(&with(linear, 1.0, 0.5), 2.0), half * GRIP + reserve));
+        // Full stick is the same.
+        assert!(near(angle(&with(linear, 1.0, 1.0), 2.0), GRIP + RESERVE));
+    }
+    // On the way into a corner.
+    let usual = angle(&stick(1.0), 0.1);
+    assert!(near(usual, 0.25 * GRIP));
+    assert!(near(angle(&with(0.35, 0.5, 1.0), 0.1), 0.5 * usual) && near(angle(&with(0.35, 1.5, 1.0), 0.1), 1.5 * usual));
+    // Against a slide, the slowest is as quick as the usual one.
+    let caught = |raw: &RawInput, other: &RawInput| {
+        let mut filter = fresh();
+        run(&mut filter, other, FAST, 2.0);
+        run(&mut filter, raw, FAST, 0.2).steering
+    };
+    assert!(caught(&with(0.35, 0.5, -1.0), &stick(1.0)) == caught(&stick(-1.0), &stick(1.0)));
+    // Whatever somebody writes into the file, or no number at all.
+    assert!(angle(&with(9.0, 9.0, 0.5), 0.1) == angle(&with(0.7, 1.5, 0.5), 0.1));
+    assert!(angle(&with(f64::NAN, f64::INFINITY, 0.5), 0.1) == angle(&stick(0.5), 0.1));
+    // It is for a stick alone.
+    let as_mouse = RawInput { stick: StickFeel { linear: 0.7, speed: 1.5 }, ..mouse(0.5) };
+    assert!(angle(&as_mouse, 0.1) == angle(&mouse(0.5), 0.1));
 }

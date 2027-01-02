@@ -364,6 +364,7 @@ pub(super) mod tests {
             place: Some(0),
             is_caster: false,
             board: Some(Arc::new(board)),
+            ping: None,
             tick: 1000,
             followed: None,
             standings: Vec::new(),

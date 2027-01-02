@@ -5,7 +5,7 @@
 //!
 //! At the bottom right is what the driver does: revs, gear, speed, the aids, brake, throttle and steering. At the
 //! bottom left is what the car does with it: load, slip, temperature and wear of each tyre, and the acceleration. At the top left are the
-//! lap times, with the others on a server below them, and at the top right a map of the track. At the top in the middle is
+//! lap times, with the others on a server below them, and at the top right a map of the track, with the ping above it. At the top in the middle is
 //! the gap to the ghost, or the rear-view mirror while there are other cars. Below that, the radar comes and goes with the
 //! cars around the player's. The rest of the middle stays free but for messages. In a race, the place and the gaps to
 //! others replace the lap times, and the starting lights the mirror for a moment. An exercise replaces the lap times and the
@@ -21,6 +21,7 @@ mod map;
 mod messages;
 mod mirror;
 mod notice;
+mod ping;
 mod places;
 mod practice;
 mod race;
@@ -78,10 +79,12 @@ pub struct Parts {
     pub has_tyres: bool,
     /// Who is on the server.
     pub has_table: bool,
+    /// To the server.
+    pub has_ping: bool,
 }
 
 impl Parts {
-    pub const ALL: Parts = Parts { has_times: true, has_gap: true, has_map: true, has_speed: true, has_tyres: true, has_table: true };
+    pub const ALL: Parts = Parts { has_times: true, has_gap: true, has_map: true, has_speed: true, has_tyres: true, has_table: true, has_ping: true };
 }
 
 pub struct Hud {
@@ -118,6 +121,7 @@ pub struct Hud {
     banner: Option<Banner>,
     tags: Vec<Tag>,
     table: Option<Table>,
+    ping: Option<u32>,
     force: Option<Force>,
 }
 
@@ -183,6 +187,7 @@ impl Hud {
             banner: None,
             tags: Vec::new(),
             table: None,
+            ping: None,
             force: None,
         }
     }
@@ -358,6 +363,11 @@ impl Hud {
         self.table = table;
     }
 
+    /// How long a packet takes to the server and back, in ms, until the next call. `None` when driving alone.
+    pub fn set_ping(&mut self, ping: Option<u32>) {
+        self.ping = ping;
+    }
+
     /// Points of the track's centreline in the world, in the order of driving. The first is on the start line, and the
     /// last is joined to it. Some hundred are enough. Without any, there is no map.
     pub fn set_map(&mut self, outline: Vec<Vec3>) {
@@ -461,6 +471,11 @@ impl Hud {
                     let others = self.race_view.as_ref().map_or(&[][..], |view| &view.dots);
                     let practice = self.practice.as_ref().filter(|_| self.race_view.is_none());
                     map::draw(map, canvas, snapshot.body.position, others, practice, grid);
+                }
+            }
+            Part::Ping => {
+                if let (Some(ping), true) = (self.ping, self.parts.has_ping) {
+                    ping::draw(canvas, ping, grid);
                 }
             }
             Part::Speed | Part::Tyres => {}

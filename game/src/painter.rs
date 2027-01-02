@@ -99,6 +99,8 @@ pub struct Painter {
     pub style: Style,
     /// What the player wants to see of the display, and how large it is: 1 as it was made. A headset has another size.
     pub parts: Parts,
+    /// To the server, in ms.
+    pub ping: Option<u32>,
     pub size: f64,
     /// Where they have put its parts: in the window, and in a headset.
     pub layouts: [Layout; 2],
@@ -194,6 +196,7 @@ impl Painter {
             pools: None,
             style: Style { is_mph: false, has_frame_rate: true, throttle: String::new() },
             parts: Parts::ALL,
+            ping: None,
             size: 1.0,
             layouts: [Layout::USUAL; 2],
             arranged: None,
@@ -511,6 +514,7 @@ impl Painter {
         let is_bare = !seen.has_display || seen.watch.as_ref().is_some_and(|watch| watch.told.is_some());
         look.hud.set_arranged(self.arranged.map(|(parts, chosen)| Arranged { parts, chosen, has_mirror: self.has_mirror, is_bare }));
         look.hud.set_table(seen.table.clone());
+        look.hud.set_ping(self.ping);
         // Viewers have the graphics in its place.
         let is_told = seen.watch.as_ref().is_some_and(|watch| watch.told.is_some());
         let is_there = seen.has_display && !is_told && look.viewer.is_on_car() && self.track.is_some() && !seen.others.is_empty();

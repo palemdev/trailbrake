@@ -514,7 +514,7 @@ mod tests {
             let (name, players) = (String::from("Home"), players.clone());
             let board = Board { name, phase, ends: Some(64_000), go_at: 0, laps: 3, has_contact: false, level: wire::Level::Off, has_qualifying: false, casters: 1, minute: 900, players };
             let (connection, board) = (Connection::Online, Some(Arc::new(board)));
-            OnlineNow { connection, place: Some(3), is_caster: false, board, tick: 1000, followed: Some(5), standings: Vec::new() }
+            OnlineNow { connection, place: Some(3), is_caster: false, board, ping: None, tick: 1000, followed: Some(5), standings: Vec::new() }
         };
         let race = in_phase(race(5000, |_| Fate::Out), Phase::Over);
         let told = |phase: OnlinePhase| story(&race, &Gaps::new(), Lights::None, Some(&now(phase)), &moment(&[]));

@@ -52,6 +52,8 @@ pub enum Setting {
     TyreGauge,
     /// Who is on the server.
     Players,
+    /// The way to the server and back.
+    Ping,
     Attempts,
     Radar,
     Mirror,
@@ -98,7 +100,7 @@ pub enum Setting {
 /// How far the first drive is: the two in the middle are the parts that one can go on with.
 const FIRST_DRIVE: [&str; 4] = ["not_yet", "lap", "corner", "done"];
 
-pub(super) const COUNT: usize = 61;
+pub(super) const COUNT: usize = 62;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -134,6 +136,7 @@ impl Setting {
         Setting::Speed,
         Setting::TyreGauge,
         Setting::Players,
+        Setting::Ping,
         Setting::Attempts,
         Setting::Radar,
         Setting::Mirror,
@@ -440,6 +443,14 @@ impl Setting {
                 help: "Who is there and how they do, below the times.",
                 range: Range::Switch,
                 default: 1.0,
+            },
+            Setting::Ping => Row {
+                tab: Tab::Screen,
+                name: "ping",
+                label: "Ping on a server",
+                help: "Above the map: how long a message takes to the server and back. Less is better.",
+                range: Range::Switch,
+                default: 0.0,
             },
             Setting::Attempts => Row {
                 tab: Tab::Screen,

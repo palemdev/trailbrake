@@ -17,7 +17,7 @@ const NONE: &str = "none";
 /// Where the player has put the parts of the display: in the window, and in VR.
 const LAYOUTS: [(&str, bool); 2] = [("places", false), ("places_in_vr", true)];
 /// In the order of `hud::Part::ALL`.
-const PARTS: [&str; PLACES] = ["times", "list", "map", "tyres", "speed", "radar", "mirror"];
+const PARTS: [&str; PLACES] = ["times", "list", "map", "tyres", "speed", "radar", "mirror", "ping"];
 /// How many controls there are. `Controls::new` takes no other number.
 const CONTROLS: usize = 16;
 /// For a control whose own key has another job: the letters and the digits.

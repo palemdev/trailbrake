@@ -437,21 +437,22 @@ fn the_menus_follow_the_wheel_but_the_setup_does_not() {
 fn what_the_player_chooses_holds_and_stays_within_its_limits() {
     let mut player = Player::fitted(None);
     for value in [-500.0, 0.0, 37.0, 1e9, f64::NAN, f64::INFINITY] {
-        for name in ["Strength", "Damping", "Full brake at", "Throttle's dead zone", "Brake's dead zone"] {
+        for name in ["Strength", "Damping", "Bumps and kerbs", "Full brake at", "Throttle's dead zone", "Brake's dead zone"] {
             player.slide(name, value);
             let fitting = fitting_of(&player.desk);
             assert!(fitting.rig.is_valid() && fitting.tuning.strength <= 1.0 && fitting.tuning.damping <= 2.0);
+            assert!(fitting.tuning.road >= 1.0 && fitting.tuning.road <= wheel::ROAD_MOST);
         }
     }
     let range = player.id_of("The car's wheel turns by");
     player.desk.answer(&Answer::Picked(range, 2));
     assert!((fitting_of(&player.desk).tuning.half_range.to_degrees() - 270.0).abs() < 1e-9);
-    for name in ["Strength", "Damping", "Full brake at"] {
+    for name in ["Strength", "Damping", "Bumps and kerbs", "Full brake at"] {
         let id = player.id_of(name);
         player.desk.answer(&Answer::Second(id));
     }
     let fitting = fitting_of(&player.desk);
-    assert!(fitting.tuning.strength == 0.4 && fitting.tuning.damping == 1.0 && fitting.rig.brake.to == 0.97);
+    assert!(fitting.tuning.strength == 0.4 && fitting.tuning.damping == 1.0 && fitting.tuning.road == 1.0 && fitting.rig.brake.to == 0.97);
     player.choose("Forget the wheel");
     assert!(player.desk.want() == Want::Nothing && player.desk.filing(true) == Some(Filing::Delete));
 }
@@ -511,7 +512,7 @@ fn the_backend_gives_no_more_than_is_needed() {
         throttle: pedal(1),
         brake: pedal(2),
     };
-    let tuning = Tuning { half_range: 7.0, strength: 0.4, damping: 1.0, base: 20.0, inertia: 0.05, delay: 0.005 };
+    let tuning = Tuning { half_range: 7.0, strength: 0.4, damping: 1.0, road: 1.0, base: 20.0, inertia: 0.05, delay: 0.005 };
     let found = Found { is_reversed: false, inertia: 0.05, delay: 0.005, friction: 0.1 };
     let fitting = Fitting { rig, tuning, motor: Some(found) };
     // 40% of 16 N m on a base of 20, and 1.5 N m for the test.

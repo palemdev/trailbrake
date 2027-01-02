@@ -20,6 +20,7 @@ pub const STRONGEST_BASE: f64 = 40.0;
 /// More delay than this there and back in s, and the full force makes the rim swing.
 pub const SLOW: f64 = 0.012;
 const SLOW_STRENGTH: f64 = 0.5;
+const SLOW_ROAD: f64 = 2.0;
 
 /// Up to this speed in m/s the car's own force is too weak to hold the rim, so it is damped like a parked car's.
 const PARKED: f64 = 3.0;
@@ -35,6 +36,12 @@ const SMOOTHING: f64 = 0.005;
 const OVERDUE: f64 = 0.004;
 /// The longest time in s between two angles that belong to one movement.
 const LONGEST_REPORT: f64 = 0.05;
+
+/// Most of what the road does to the rack is quicker than this in Hz, and most of what the driver does is slower.
+const ROAD_FROM: f64 = 5.0;
+/// The most that `Tuning::road` may be. At 4, a rim that nobody holds swings by itself in the GT3, and with a slow base from
+/// 2.5, by `wheel_lab check`.
+pub const ROAD_MOST: f64 = 3.0;
 
 /// The part of the car that turns the rack's force into torque.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,6 +61,8 @@ pub struct Tuning {
     pub strength: f64,
     /// The share of the damping that a calm rim needs.
     pub damping: f64,
+    /// How strong bumps and kerbs are, where 1 is as in the car. Nothing else of the force changes.
+    pub road: f64,
     /// The most that the base can do in N m, as the player says.
     pub base: f64,
     /// Of the rim and the motor in kg m^2.
@@ -69,10 +78,12 @@ impl Tuning {
         let delay = or(self.delay, 0.002, 0.1, 0.1);
         let base = or(self.base, 0.5, STRONGEST_BASE, STRONGEST_BASE);
         let strength = or(self.strength, 0.0, 1.0, 0.0);
+        let road = or(self.road, 1.0, ROAD_MOST, 1.0);
         Tuning {
             half_range: or(self.half_range, 1.0, 20.0, 7.854),
             strength: if delay > SLOW { strength.min(SLOW_STRENGTH) } else { strength },
             damping: or(self.damping, 0.0, 2.0, 1.0),
+            road: if delay > SLOW { road.min(SLOW_ROAD) } else { road },
             base,
             inertia: or(self.inertia, 0.01, 0.3, 0.03),
             delay,
@@ -116,13 +127,17 @@ pub struct Rim {
     /// How long the device has told the same angle, and how long it told the one before, in s.
     same: f64,
     before: f64,
+    /// The car's torque without what is quick in it, after one filter and after two, in N m.
+    slow: [f64; 2],
+    /// What bumps and kerbs get on top, in N m.
+    more: f64,
 }
 
 impl Rim {
     pub fn new(tuning: &Tuning, steering: &Steering) -> Rim {
         let tuning = tuning.checked();
         let ratio = clamp_finite(steering.arm * steering.lock / tuning.half_range, 0.0, 0.1) * tuning.strength;
-        Rim { tuning, ratio, angle: None, rate: 0.0, same: 0.0, before: 0.0 }
+        Rim { tuning, ratio, angle: None, rate: 0.0, same: 0.0, before: 0.0, slow: [0.0; 2], more: 0.0 }
     }
 
     /// The angle that the device has reported, `dt` s after the last one.
@@ -157,6 +172,24 @@ impl Rim {
         (self.rate, self.same, self.before) = (0.0, 0.0, 0.0);
     }
 
+    /// The force in the rack for the next `push`, `dt` s after the last one. It looks for what the road does.
+    pub fn roll(&mut self, rack_force: f64, dt: f64) {
+        if !(dt > 0.0) {
+            return;
+        }
+        let share = dt / (dt + 1.0 / (std::f64::consts::TAU * ROAD_FROM));
+        let mut quick = self.by_car(rack_force);
+        for slow in &mut self.slow {
+            *slow = clamp_finite(blend(*slow, quick, share), -1e4, 1e4);
+            quick -= *slow;
+        }
+        self.more = (self.tuning.road - 1.0) * quick;
+    }
+
+    fn by_car(&self, rack_force: f64) -> f64 {
+        clamp_finite(rack_force, -1e5, 1e5) * self.ratio
+    }
+
     /// In rad/s.
     pub fn rate(&self) -> f64 {
         self.rate
@@ -165,7 +198,7 @@ impl Rim {
     /// The torque for this force in the rack in N, positive if it turns the wheels to the left, at this speed in m/s.
     pub fn push(&self, rack_force: f64, speed: f64) -> Push {
         let Some(angle) = self.angle else { return Push::default() };
-        let by_car = clamp_finite(rack_force, -1e5, 1e5) * self.ratio;
+        let by_car = self.by_car(rack_force) + self.more;
         let past = angle - clamp(angle, -self.tuning.half_range, self.tuning.half_range);
         let by_stop = -STOP * past * self.tuning.strength.min(1.0);
         let force = by_car + by_stop;

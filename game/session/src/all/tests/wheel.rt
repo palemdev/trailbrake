@@ -101,7 +101,7 @@ fn rig() -> Rig {
 fn fitting() -> Fitting {
     Fitting {
         rig: rig(),
-        tuning: Tuning { half_range: HALF_TURN, strength: 0.4, damping: 1.0, base: BASE, inertia: 0.3, delay: 0.1 },
+        tuning: Tuning { half_range: HALF_TURN, strength: 0.4, damping: 1.0, road: 1.0, base: BASE, inertia: 0.3, delay: 0.1 },
         motor: Some(Found { is_reversed: false, inertia: 0.05, delay: 0.004, friction: 0.1 }),
     }
 }

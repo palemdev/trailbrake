@@ -261,6 +261,19 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 
 **Known limits:** SDL holds a lock while it *opens* a device's force. A base that hangs just then would stop the main thread too, which can happen in the setup or at the start, but not while driving.
 
+**Bases that let the force go,** since 2027-01-02: a player with a Simagic Alpha Mini reported that the force fades after a few seconds. With a test version that does what is below, they drove a whole session without "changes or gaps". The likely cause:
+
+- SDL 3.4 counts an effect's length in us with 32 bits. On Windows and the Mac, an endless one becomes one of 4,294,966,296 us. By [another game's report](https://github.com/OverkillLabs3/driveclub-recomp/issues/239) with the same base, its driver keeps only 16 bits of that in ms, and lets go after about 35 s. Starting the effect again helped there.
+- So the motor starts the effect again after 5 s, as soon as the force is weak, and after 10 s at the latest. Linux has a true endless effect and doesn't need it.
+- The case `lasting` in `backend/tests/wheel_test.c` checks the times.
+
+**"Bumps and kerbs",** since 2027-01-02: the player with the Simagic Alpha Mini found the road "quite flat". On the Falkenbruchring, the bumps of the road shake the rim on a straight by 0.05 to 0.12 N m at full strength, and by 40% of that at the start strength.
+
+- The setting makes what is quicker than about 5 Hz in the car's force up to three times as strong, and twice for a base that is slower than 12 ms. Nothing in the car changes, so best times stay. At 100% the force is the same to the last bit.
+- At 300%, 2.0 to 2.4 times as much shake reaches the rim, by `wheel_lab road`. The limiter has the last word as before.
+- What is quick also comes from the rim itself. `wheel_lab check` lets go of 60 rims at the most for four delays, and with none of the three cars does one swing. At 400%, one to five of them did in the GT3 and the touring car, and with a slow base one did from 250%: hence these limits. A lap with loose hands stays on the line.
+- Smooth kerbs stay smooth: entries and the apexes of slow corners have no ribs, by [M2-KERBS.md](M2-KERBS.md).
+
 **What the stand-in for Linux needs,** since it took a few attempts: two `--device-cgroup-rule`, but not `privileged`; device files by `mknod`; and, without udev, `SDL_JOYSTICK_DISABLE_UDEV=1` and `SDL_JOYSTICK_DEVICE`. SDL takes a device for a joystick only if it also has a Y axis and a trigger or a further axis.
 
 **What step 4 has so far:** the types, the Rust side of the backend, and in `game/input` the calibration (`RigReader`), the buttons, and how a wheel takes over from other devices.

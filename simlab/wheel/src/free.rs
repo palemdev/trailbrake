@@ -105,6 +105,15 @@ pub fn hands_off(car: &Car, report: &mut Report) {
             check(&format!("{delay}, {:.0}%", 100.0 * strength), link, strength, most, &right);
         }
     }
+    // What is quick in the force also comes from the rim itself, and then it could push itself on.
+    // With 4 + 4 ms, the base is just quick enough for the most. The slower ones are held to less.
+    let barely = Base { there: 4, back: 4, ..USUAL };
+    for (delay, link) in [("3 + 3 ms", quick), ("4 + 4 ms", barely), ("5 + 5 ms", middling), ("10 + 10 ms", slow)] {
+        for strength in [1.0, 0.25] {
+            let name = format!("{delay}, {:.0}%, the strongest bumps", 100.0 * strength);
+            check(&name, link, strength, 0, &|tuning| Tuning { road: wheel::ROAD_MOST, ..tuning });
+        }
+    }
     // Older wheels tell their angle only every 4 to 16 ms.
     for reports in [4, 8, 16] {
         check(&format!("a report every {reports} ms, 40%"), Base { reports, ..quick }, 0.4, 0, &right);

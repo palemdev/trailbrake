@@ -42,9 +42,11 @@ struct Felt {
     took: f64,
 }
 
-fn lap(car: &Car, track: &Track, plan: &Plan, limits: &Limits) -> Felt {
+fn lap(car: &Car, track: &Track, plan: &Plan, limits: &Limits, share: f64) -> Felt {
     let steering = steering_of(car);
-    let ratio = steering.arm * steering.lock / HALF_RANGE;
+    // A rim that somebody holds still, with the whole force.
+    let mut rim = wheel::Rim::new(&wheel::Tuning { road: share, ..tuning_of(&USUAL, 1.0) }, &steering);
+    rim.see(0.0, DT);
     let mut state = sim::standing(car, track, track.info().start, track.info().start_facing);
     let mut observer = Observer::new(car);
     let mut snapshot = observer.begin(car, track, &state);
@@ -61,7 +63,8 @@ fn lap(car: &Car, track: &Track, plan: &Plan, limits: &Limits) -> Felt {
         steps += 1.0;
         let Ok(feedback) = result else { break };
         snapshot = observer.after(car, track, &state, &input, &feedback);
-        let torque = feedback.rack_force * ratio;
+        rim.roll(feedback.rack_force, DT);
+        let torque = rim.push(feedback.rack_force, 0.0).torque;
         let rest = quick.next(torque);
         let times = timer.after(&snapshot);
         if let Lap::Timed { ticks, .. } = times.lap {
@@ -254,11 +257,12 @@ pub fn road(name: &str, place: &str) {
     }
     println!("{name} at {place}; straight of {longest} m from {from}");
     println!("road   |  lap s | rim N m at 100%, above 5 Hz: straight corner brakes | jump/ms  most | air ms off ms | us/step");
-    for (word, track) in roads {
-        let felt = lap(&car, track, &plan, &limits);
+    let shares = [("at 200%", &own, 2.0), ("at 300%", &own, 3.0)];
+    for (word, track, share) in roads.iter().map(|(word, track)| (*word, *track, 1.0)).chain(shares) {
+        let felt = lap(&car, track, &plan, &limits, share);
         let rms = |part: usize| (felt.sums[part] / felt.counts[part].max(1.0)).sqrt();
         println!(
-            "{word:6} | {:6.2} | {:36.3} {:6.3} {:6.3} | {:7.3} {:5.1} | {:6} {:6} | {:.3}",
+            "{word:7} | {:6.2} | {:36.3} {:6.3} {:6.3} | {:7.3} {:5.1} | {:6} {:6} | {:.3}",
             felt.time, rms(0), rms(1), rms(2), felt.jump, felt.most, felt.air, felt.off, felt.took
         );
     }
@@ -285,7 +289,7 @@ pub fn road(name: &str, place: &str) {
         for (hands, is_firm) in [("firm", true), ("loose", false)] {
             for strength in [0.4, 1.0] {
                 let arms = if is_firm { crate::laps::FIRM } else { crate::laps::LOOSE };
-                let driven = crate::laps::drive(&car, track, &plan, &limits, Some((base, strength, arms)));
+                let driven = crate::laps::drive(&car, track, &plan, &limits, Some((base, strength, 1.0, arms)));
                 println!("{word:6} {hands:5} {strength} | {:.2} | {:.2} | {} | {}", driven.time.unwrap_or(f64::NAN), driven.worst, driven.off_ticks, driven.locked);
             }
         }

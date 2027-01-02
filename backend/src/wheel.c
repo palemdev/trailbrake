@@ -24,6 +24,7 @@
 #include "tb_internal.h"
 #include <math.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef __APPLE__
 #include <mach/mach.h>
@@ -42,6 +43,20 @@
 #define MOST_EVERY 4u
 // So many failures in a row, and the device doesn't want this force.
 #define MOST_FAILURES 10u
+// SDL 3.4 gives DirectInput and macOS an endless effect as one of 4,294,966,296 us, since it counts in 32 bits. Some
+// bases, such as Simagic's, keep only 16 bits of it in ms, and let the force go after 35 s. So the effect is started again
+// after CALM_NS, as soon as the force is too weak for anybody to feel a gap, and after RESTART_NS at the latest. Linux
+// has an endless effect of its own. The tests set the times themselves.
+#ifndef TB_RESTART_MS
+#if defined(_WIN32) || defined(__APPLE__)
+#define TB_RESTART_MS 10000
+#else
+#define TB_RESTART_MS 0 // never
+#endif
+#endif
+#define RESTART_NS ((uint64_t)TB_RESTART_MS * SDL_NS_PER_MS)
+#define CALM_NS (RESTART_NS / 2)
+#define CALM_LEVEL 1000 // of 32767
 
 enum { FREE, OPEN, LEAVING, LET_GO, GONE };
 
@@ -95,6 +110,7 @@ typedef struct Force {
     int most;
     uint32_t failures;
     uint32_t slowness;
+    uint64_t started_ns; // when the effect was last started
 } Force;
 
 static void note(_Atomic uint64_t *highest, uint64_t value) {
@@ -154,6 +170,20 @@ static bool force_send(Force *force, int level) {
     return sent;
 }
 
+#if TB_RESTART_MS > 0
+// Starts the effect again before the base lets it go. It keeps its level.
+static void force_keep(Force *force) {
+    const uint64_t began = SDL_GetTicksNS(), since = began - force->started_ns;
+    if (since < CALM_NS || (since < RESTART_NS && abs(force->sent) > CALM_LEVEL)) return;
+    // If it fails, the next try has as much time as after a start, so that a base that refuses isn't asked all the time.
+    force->started_ns = began;
+    if (!SDL_RunHapticEffect(force->haptic, force->effect, 1)) {
+        tb_log("the wheel's force can't be started again: %s", SDL_GetError());
+    }
+    note(&longest_send_ns, SDL_GetTicksNS() - began);
+}
+#endif
+
 static void force_open(Force *force, SDL_Joystick *joystick) {
     atomic_store(&force_state, TB_FORCE_OPENING);
     const char *step = "opening it";
@@ -175,6 +205,7 @@ static void force_open(Force *force, SDL_Joystick *joystick) {
             step = "starting the effect";
             force->effect = SDL_CreateHapticEffect(force->haptic, &force->data);
             if (force->effect >= 0 && SDL_RunHapticEffect(force->haptic, force->effect, 1)) {
+                force->started_ns = SDL_GetTicksNS();
                 atomic_store_explicit(&send_every, 1, memory_order_relaxed);
                 atomic_store(&force_state, TB_FORCE_READY);
                 return;
@@ -247,6 +278,9 @@ static int SDLCALL run_motor(void *unused) {
                 force_close(&force, TB_FORCE_REFUSED);
             }
         }
+#if TB_RESTART_MS > 0
+        if (force.haptic != NULL) force_keep(&force);
+#endif
         atomic_store_explicit(&motor_ns, SDL_GetTicksNS(), memory_order_relaxed);
         keep_pace(&due, &last);
     }

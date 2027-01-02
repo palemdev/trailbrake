@@ -3,7 +3,7 @@ mod trial;
 use super::*;
 
 const TUNING: Tuning =
-    Tuning { half_range: 7.854, strength: 1.0, damping: 1.0, base: 25.0, inertia: 0.05, delay: 0.008 };
+    Tuning { half_range: 7.854, strength: 1.0, damping: 1.0, road: 1.0, base: 25.0, inertia: 0.05, delay: 0.008 };
 const ROADSTER: Steering = Steering { lock: 0.5585, arm: 0.12 };
 
 fn rim_at(tuning: Tuning, angle: f64) -> Rim {
@@ -110,6 +110,8 @@ fn what_nobody_knows_makes_it_weaker() {
     assert!(level(5.0, 8.0, true) == -level(5.0, 8.0, false));
     assert!(Tuning { strength: f64::NAN, ..TUNING }.most() == 0.0);
     assert!(Tuning { delay: 0.02, ..TUNING }.most() == 8.0 && TUNING.most() == 16.0);
+    let strongest = Tuning { road: 9.0, ..TUNING };
+    assert!(strongest.checked().road == 3.0 && Tuning { delay: 0.02, ..strongest }.checked().road == 2.0);
     assert!(Tuning { base: 2.5, ..TUNING }.most() == 2.5);
 }
 
@@ -119,7 +121,7 @@ fn no_number_breaks_it() {
     for a in odd {
         for b in odd {
             for c in odd {
-                let tuning = Tuning { half_range: a, strength: b, damping: c, base: a, inertia: b, delay: c };
+                let tuning = Tuning { half_range: a, strength: b, damping: c, road: 1.0, base: a, inertia: b, delay: c };
                 let mut rim = Rim::new(&tuning, &Steering { lock: a, arm: c });
                 for angle in [a, b, c, 0.1] {
                     rim.see(angle, 1e-3);
@@ -129,5 +131,37 @@ fn no_number_breaks_it() {
                 assert!(tuning.most().is_finite() && level(a, b, false).abs() <= 1.0 && steering(b, c).abs() <= 1.0);
             }
         }
+    }
+}
+
+/// A bump comes through as strong as the player wants it, and what lasts, such as a bend, as before.
+#[test]
+fn only_what_is_quick_gets_stronger() {
+    let felt = |road: f64, force: &dyn Fn(f64) -> f64| {
+        let mut rim = rim_at(Tuning { road, ..TUNING }, 0.0);
+        let mut most = 0.0_f64;
+        for i in 0..3000 {
+            let force = force(i as f64 * 1e-3);
+            rim.roll(force, 1e-3);
+            if i >= 2000 {
+                most = most.max(rim.push(force, 30.0).torque.abs());
+            }
+        }
+        most
+    };
+    let wave = |rate: f64| move |time: f64| 100.0 * (std::f64::consts::TAU * rate * time).sin();
+    let share = |rate: f64| felt(3.0, &wave(rate)) / felt(1.0, &wave(rate));
+    assert!(share(40.0) > 2.6 && share(40.0) < 3.1, "{}", share(40.0));
+    assert!(share(0.5) < 1.1, "{}", share(0.5));
+    assert!((felt(3.0, &|_| 1000.0) - felt(1.0, &|_| 1000.0)).abs() < 1e-6);
+    // As it comes, not a bit of the force is another, and a wrong number counts as that.
+    let mut rim = rim_at(Tuning { road: f64::NAN, ..TUNING }, 0.0);
+    rim.roll(1402.0, 1e-3);
+    assert!(rim.push(1402.0, 30.0) == rim_at(TUNING, 0.0).push(1402.0, 30.0));
+    for wrong in [f64::NAN, f64::INFINITY, -1e300] {
+        let mut rim = rim_at(Tuning { road: 3.0, ..TUNING }, 0.0);
+        rim.roll(wrong, 1e-3);
+        rim.roll(0.0, wrong);
+        assert!(rim.push(0.0, 30.0).torque.is_finite());
     }
 }

@@ -83,6 +83,15 @@ pub(super) fn cockpit<R: Road>(places: &Places, body: &Body, feel: &Feel, site: 
     onboard(places.eye + feel.head + vec3(seat.forward, 0.0, seat.up), 0.085, seat.field, body, site)
 }
 
+/// Nothing nearer than this is drawn in the cockpit, in m: a high seat is close to the roof, and the corners of a wide
+/// field would look through it.
+const COCKPIT_NEAR: f64 = 0.03;
+
+/// As `lens`, for the cockpit.
+pub(super) fn cockpit_lens(field: f64, size: (u32, u32)) -> Lens {
+    Lens { near: COCKPIT_NEAR, ..lens(field, size) }
+}
+
 /// From above the bonnet.
 pub(super) fn bonnet<R: Road>(places: &Places, body: &Body, site: &Site<R>) -> Eye {
     onboard(places.bonnet_camera, 0.075, 58.0, body, site)
